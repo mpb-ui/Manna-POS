@@ -527,8 +527,6 @@ body{font-size:15.5px}
 .sticky-summary .summary-row.total{background:#e9f3ff;color:var(--blue);border:0;border-radius:10px;padding:15px 12px;margin-top:16px;font-size:23px}
 .sticky-summary .order-form .form-grid{grid-template-columns:1fr}
 .image-size-note{color:#264e79!important;font-weight:600}
-@keyframes cart-total-blink{0%,100%{background:#e9f3ff;box-shadow:none}40%{background:#c6e1ff;box-shadow:0 0 0 3px rgba(23,105,234,.17)}}
-.summary-row.total.total-added{animation:cart-total-blink .55s ease-out 3}
 .configurator-dialog{width:min(840px,95vw);max-height:90dvh;overflow:auto;margin:auto}
 .configurator-dialog::backdrop{background:rgba(15,25,41,.58);backdrop-filter:blur(2px)}
 .configurator-dialog .configurator-head{position:sticky;top:0;z-index:3;background:#fff;padding:18px 22px;align-items:flex-start}
@@ -585,7 +583,6 @@ input[name="deadline"]{cursor:pointer}
 @media(max-width:980px){.view-grid{grid-template-columns:1fr}.view-grid .product-grid,.view-grid .catalog-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:760px){.view-grid .product-grid,.view-grid .catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.configurator-dialog .configurator-head{padding:15px}.configurator-dialog .configurator-body{padding:15px 15px 0}.configurator-body .item-action-bar{margin:18px -15px 0;padding:12px 15px}.configurator-body .item-action-bar #add-item{min-width:0;font-size:12px}.measurement-row{gap:14px}.configurator-head h2{font-size:19px}}
 @media(max-width:480px){.view-grid .product-grid,.view-grid .catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.measurement-row>.field:first-child{width:150px;flex-basis:150px}.measurement-row>.field:last-child{min-width:150px}.measurement-row #billed-length{width:150px}.measurement-row .chip label{padding:8px}.finish-dropdown-main small{min-width:70px}.sticky-summary .summary-row.total{font-size:20px}}
-@media(prefers-reduced-motion:reduce){.summary-row.total.total-added{animation:none;outline:2px solid #a9d1ff}}
 .view-grid>section,.view-grid>aside{min-width:0}
 @media(max-width:980px){.view-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:620px){

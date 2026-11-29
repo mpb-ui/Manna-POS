@@ -63,6 +63,12 @@
 .pos-layout .sticky-summary .checkout-customer{padding:20px;margin:0 -20px;background:#fff;border-block:1px solid #d7dfe9}
 .pos-layout .sticky-summary .checkout-footer{position:sticky;bottom:-20px;z-index:2;display:flex;flex-direction:column;gap:8px;flex-shrink:0;margin:-20px -20px -20px;padding:20px 24px calc(24px + env(safe-area-inset-bottom,0px));background:#fff;border-top:1px solid #D7DFE9;box-shadow:0 -3px 8px rgba(0,0,0,.1);border-radius:0 0 12px 12px}
 .pos-layout .sticky-summary .checkout-footer .summary-row.total{min-height:0;padding:0;margin:0;background:transparent;border:0;font-size:18px;line-height:22px}
+.pos-layout .sticky-summary .checkout-footer .summary-row[data-cart-total-row]{border-radius:7px}
+.animated-currency{display:flex;justify-content:safe flex-end;white-space:pre;font-variant-numeric:tabular-nums;overflow-x:auto;scrollbar-width:none}
+.animated-currency>span{flex:none}
+.currency-digit{position:relative;width:1ch;height:1lh;overflow:hidden;text-align:center}
+.currency-frame,.currency-glyph{position:absolute;inset:0}
+.currency-frame{overflow:hidden}
 .pos-layout .sticky-summary .checkout-footer .checkout-tax-total[hidden]{display:none}
 .pos-layout .sticky-summary .checkout-footer .checkout-tax-action{padding:0;font-family:inherit;font-size:12px;font-weight:700;line-height:15px}
 .pos-layout .sticky-summary .checkout-footer [data-tax-add]{color:#0A68F4}
