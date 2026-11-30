@@ -1,5 +1,7 @@
 # Manna Stock Scan V1
 
+Dokumen ini mencatat implementasi V1. Panduan barcode numerik, bahan Per Satuan, dan persiapan rilis ada di [Stock Scan V2](stock-scan-v2.md).
+
 ## A. Audit fondasi stok
 
 Baseline implementasi adalah `main` pada commit `3be1c2c`. Stok Bahan sudah memisahkan `ROLL` dan `UNIT`. `adjustPhysicalStock()` mengelola saldo dan mutasi manual, `recordPhysicalStockCount()` memvalidasi saldo lama lewat opname, dan `commitPhysicalStock()` melewati bahan roll ketika mengurangi bahan produksi otomatis.

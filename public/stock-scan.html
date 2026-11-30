@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Stock Scan · Manna Print</title>
   <link rel="icon" type="image/png" href="/favicon.png" sizes="266x266">
-  <link rel="stylesheet" href="/stock-scan.css">
-  <script type="module" src="/stock-scan.js"></script>
+  <link rel="stylesheet" href="/stock-scan.css?v=2">
+  <script type="module" src="/stock-scan.js?v=2"></script>
 </head>
 <body>
   <header class="scan-header">
@@ -55,7 +55,8 @@
             </div>
             <span id="scan-hint" class="scan-hint">Gunakan scanner mode HID Keyboard dengan akhiran Enter.</span>
           </div>
-          <button type="button" id="catalog-retry" class="secondary" hidden>Muat ulang bahan</button>
+          <button type="button" id="catalog-retry" class="secondary" hidden>Muat ulang scanner</button>
+          <p id="scan-pos-notice" class="scan-notice scan-unit-notice" hidden></p>
           <div id="scan-draft-list" aria-label="Bahan dipindai"></div>
         </div>
         <div class="draft-bottom">
@@ -69,7 +70,7 @@
           <label class="scan-note" for="scan-note">Catatan (opsional)</label>
           <input type="text" id="scan-note" maxlength="250" placeholder="Tambahkan catatan">
           <footer class="draft-footer">
-            <div class="draft-totals"><span id="scan-kind-count">0 jenis bahan</span><strong id="scan-roll-count">0 roll</strong></div>
+            <div class="draft-totals"><span id="scan-kind-count">0 jenis bahan</span><strong id="scan-quantity-totals">—</strong></div>
             <div class="scan-actions"><button type="button" id="scan-cancel" class="secondary">Batalkan</button><button type="button" id="scan-review" class="primary" disabled>Selesai Scan</button></div>
           </footer>
         </div>
@@ -83,8 +84,16 @@
       <p id="review-summary"></p>
     </div>
     <div class="review-content">
+      <p id="review-pos-notice" class="scan-notice scan-unit-notice" hidden></p>
+      <label id="review-reason-tools" class="review-reason-field" hidden>Terapkan alasan ke semua bahan Per Satuan
+        <select id="review-apply-reason"></select>
+      </label>
       <div id="review-items"></div>
       <p id="review-note" class="muted" hidden></p>
+      <label id="review-note-field" class="review-reason-field" hidden>Catatan untuk alasan Lainnya
+        <input type="text" id="review-note-input" maxlength="250" placeholder="Jelaskan alasan pengeluaran">
+      </label>
+      <p id="review-validation" class="scan-notice" role="status"></p>
       <p id="review-message" class="scan-notice" role="status" aria-live="polite" hidden></p>
     </div>
     <footer class="review-footer">
