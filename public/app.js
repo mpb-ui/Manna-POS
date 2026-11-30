@@ -405,7 +405,13 @@ function choiceGroupsHtml(product) {
 
 function materialVariantOptionsHtml(product) {
   if (!product.hasMaterialVariants || !product.materialVariants?.length) return "";
-  return `<div class="field full"><span>${escapeHtml(product.variantType || "Varian Bahan")} *</span><div class="chips">${availableVariants(product).map((variant, index) => `<div class="chip size-variant-chip"><input type="radio" name="material-variant" id="material-variant-${escapeHtml(product.id)}-${escapeHtml(variant.id)}" value="${escapeHtml(variant.id)}" ${index === 0 ? "checked" : ""}><label for="material-variant-${escapeHtml(product.id)}-${escapeHtml(variant.id)}"><strong>${escapeHtml(variant.label)}</strong>${variant.price != null ? `<small>${rupiah.format(variant.price)}</small>` : ""}</label></div>`).join("")}</div></div>`;
+  const hasOptions = Boolean(product.subVariants?.length);
+  const chips = availableVariants(product).map((variant, index) => {
+    const inputId = `material-variant-${escapeHtml(product.id)}-${escapeHtml(variant.id)}`;
+    const price = hasOptions ? "" : `<small data-variant-price>${rupiah.format(variant.price ?? product.price)}</small>`;
+    return `<div class="chip size-variant-chip"><input type="radio" name="material-variant" id="${inputId}" value="${escapeHtml(variant.id)}" ${index === 0 ? "checked" : ""}><label for="${inputId}"><strong>${escapeHtml(variant.label)}</strong>${price}</label></div>`;
+  }).join("");
+  return `<div class="field full"><span>${escapeHtml(product.variantType || "Varian Bahan")} *</span><div class="chips">${chips}</div></div>`;
 }
 
 function subVariantOptionsHtml(product) {
@@ -1050,14 +1056,20 @@ function syncFixedSizeUi() {
   document.querySelector("[data-size-custom]")?.classList.toggle("hidden", selected !== "custom");
 }
 
-function syncMaterialVariantUi() {
-  const id = document.querySelector('input[name="material-variant"]:checked')?.value;
-  document.querySelectorAll("[data-sub-options-for]").forEach((group) => {
-    const visible = group.dataset.subOptionsFor === id;
+function syncMaterialVariantUi(scope) {
+  const variantId = scope.querySelector('input[name="material-variant"]:checked')?.value;
+  const previousOptionId = scope.querySelector('input[name="sub-variant"]:checked')?.value;
+  for (const group of scope.querySelectorAll("[data-sub-options-for]")) {
+    const visible = group.dataset.subOptionsFor === variantId;
     group.classList.toggle("hidden", !visible);
-    if (visible && !group.querySelector('input[name="sub-variant"]:checked')) group.querySelector('input[name="sub-variant"]')?.click();
-    if (!visible) group.querySelectorAll('input[name="sub-variant"]').forEach((input) => { input.checked = false; });
-  });
+    const options = [...group.querySelectorAll('input[name="sub-variant"]')];
+    if (visible) {
+      const selected = options.find(option => option.value === previousOptionId) || options[0];
+      if (selected) selected.checked = true;
+    } else {
+      options.forEach(option => { option.checked = false; });
+    }
+  }
 }
 
 function toggleFinishing(input) {
@@ -1183,7 +1195,7 @@ function bindProductConfiguration(onAdd, sheetSaved = null) {
   if (printGrid) bindPrintFinishings(printGrid, scope, updatePreview);
   else bindFinishingDropdown(selectedProduct());
   bindRollDetails(scope);
-  document.querySelectorAll('#image-width,#image-length,#allowance,input[name="width"],input[name="size-variant"],input[name="material-variant"],input[name="sub-variant"],input[name^="choice-"],input[name="template-size"],input[name="template-design"],input[name="file-service"]').forEach((input) => {
+  document.querySelectorAll('#image-width,#image-length,#allowance,input[name="width"],input[name="size-variant"],input[name="sub-variant"],input[name^="choice-"],input[name="template-size"],input[name="template-design"],input[name="file-service"]').forEach((input) => {
     input.addEventListener("input", updatePreview); input.addEventListener("change", updatePreview);
   });
   const product = selectedProduct();
@@ -1225,9 +1237,12 @@ function bindProductConfiguration(onAdd, sheetSaved = null) {
     button.onclick = () => stepQuantity(button.hasAttribute('data-product-plus') ? 1 : -1);
   });
   document.querySelectorAll('input[name="size-variant"]').forEach((input) => input.addEventListener("change", syncFixedSizeUi));
-  document.querySelectorAll('input[name="material-variant"]').forEach((input) => input.addEventListener("change", syncMaterialVariantUi));
+  scope.querySelectorAll('input[name="material-variant"]').forEach(input => input.addEventListener("change", () => {
+    syncMaterialVariantUi(scope);
+    updatePreview();
+  }));
   syncFixedSizeUi();
-  syncMaterialVariantUi();
+  syncMaterialVariantUi(scope);
   sheetController = bindSheetCalculator({ scope: document.querySelector("#order-detail"), product: selectedProduct(), profiles: state.catalogOptions.sheetCalculatorProfiles, update: updatePreview, saved: sheetSaved });
   const syncDesignControls = () => {
     const toggle = document.querySelector("#design-enabled");
