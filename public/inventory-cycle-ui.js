@@ -45,7 +45,7 @@ export function bindInventoryCycle(c, bindSave, refreshSavedStock) {
           <div><dt>Per Satuan</dt><dd>${totals.unit}</dd></div><div><dt>Barang dagangan</dt><dd>${totals.retail}</dd></div></dl>
         <p class="product-note">Backup ${preview.durableBackup ? 'PostgreSQL akan dibuat dan diverifikasi saat konfirmasi.' : 'diverifikasi dalam memori pada lingkungan uji.'}</p>
         ${preview.cycle.startedAt ? `<p>Testing mulai ${h(c.dateFormat.format(new Date(preview.cycle.startedAt)))} WITA.</p>` : ''}
-        ${action !== 'live' ? `<details open><summary>Contoh perubahan saldo</summary><div class="inventory-preview-rows">
+        ${action !== 'live' ? `<details ${action === 'activate' && !blockers.length ? 'open' : ''}><summary>Contoh perubahan saldo</summary><div class="inventory-preview-rows">
           ${sample.map(row => `<div><span>${h(row.name)} <small>${h(row.sku)}</small></span><strong>${h(stockNumber(row.before))} → ${h(stockAmount(row.after, row.unit))}</strong></div>`).join('')}
         </div></details>` : ''}
         <details ${action !== 'activate' ? 'open' : ''}><summary>Pemeriksaan pesanan dan Stock Scan</summary>

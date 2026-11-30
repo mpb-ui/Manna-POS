@@ -61,10 +61,10 @@ input[type=checkbox]{accent-color:var(--primary);width:17px;height:17px}
 .scan-reader{padding:15px;display:grid;gap:16px}
 .scan-reader h1{font-size:20px;letter-spacing:-.02em}
 .scan-modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:0;padding:0;min-width:0}
-.scan-modes [data-mode="OPENING"]{grid-column:1/-1;border-color:var(--blue);background:#e8f1ff;color:#0958c8}
 #scan-inventory-notice{margin:0;padding:9px 12px;border-radius:8px;background:#edf4ff;text-align:left}
 .mode[data-mode=IN]{--mode-bg:#0e8258}
 .mode[data-mode=OUT]{--mode-bg:#d22d24}
+.mode[data-mode=OPENING]{--mode-bg:#0a68f4;grid-column:1/-1}
 .mode{
   gap:9px;background:#fff;border-color:var(--line);color:var(--muted);
   min-height:44px;font-size:14px;

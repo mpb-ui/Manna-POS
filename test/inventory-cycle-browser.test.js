@@ -42,6 +42,7 @@ test('Chromium menuntaskan Testing Mode, Stock Scan saldo aktual, dan Go-Live', 
   await page.locator('#stock-search').fill('Art Paper 150');
   await page.getByRole('row').filter({ hasText: 'KRT-AP150' }).getByText('100.000 lbr').waitFor();
   await shot(page, '03-stok-dan-mutasi-testing');
+  if (output) await page.locator('#toast').getByText('Aktifkan Inventory Testing Mode berhasil.', { exact: true }).waitFor({ state: 'hidden' });
 
   const status = await owner.ok(`${scanPath}/inventory-cycle`);
   const draftId = randomUUID();
@@ -65,7 +66,9 @@ test('Chromium menuntaskan Testing Mode, Stock Scan saldo aktual, dan Go-Live', 
   const scanner = await context.newPage();
   scanner.setDefaultTimeout(12_000);
   await scanner.goto(`${base}/stock/scan`);
-  await namedButton(scanner, 'Saldo Awal Operasional').waitFor();
+  const openingMode = namedButton(scanner, 'Saldo Awal Operasional');
+  await openingMode.waitFor();
+  assert.equal(await openingMode.evaluate(button => getComputedStyle(button).backgroundColor), 'rgb(10, 104, 244)');
   assert.equal(await namedButton(scanner, 'Stok Masuk').isVisible(), false);
   const catalog = (await owner.ok(`${scanPath}/catalog`)).materials;
   const sheet = catalog.find(row => row.sku === 'KRT-AP150');
