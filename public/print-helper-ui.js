@@ -2,7 +2,7 @@ export function createPrintHelperUI({api,identity,toast,launch=url=>{window.loca
   let busy=false,active=null,generation=0;
   const reset=()=>{generation++;active?.close();active=null;busy=false;};
   async function open({orderId,kind,paymentId,browserPrint}){
-    if(busy){toast('Tunggu permintaan cetak sebelumnya selesai.');return;}
+    if(busy){toast({ type: 'info', title: 'Proses cetak masih berjalan', description: 'Tunggu proses cetak sebelumnya selesai.', key: 'print:busy' });return;}
     busy=true;const user=identity(),token=++generation;let timer,job;
     const valid=()=>token===generation&&identity()===user&&d.isConnected&&d.open;
     const d=document.createElement('dialog');d.className='print-helper-dialog';

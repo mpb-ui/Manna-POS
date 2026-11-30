@@ -62,6 +62,7 @@ import { createOrderAssistance, briefingProfileOptions } from "./order-assistanc
 import { needsFile, cancelled, paymentHistoryVisible } from "./order-rules.js";
 import { finishingPriceForUnits, normalizeFinishingTiers, manualAreaFinishing, manualLfCutting, FINISHING_SOURCES, FINISHING_SIZE_RULES } from "./finishing-pricing.js";
 import { mountEmployees, hasUnsavedPayroll, discardPayrollDrafts, clearEmployeeSession } from "./employees-ui.js";
+import { createToastProvider, reportOperationError } from "./toast.js";
 installDatePickers();
 const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const dateFormat = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Makassar" });
@@ -113,6 +114,7 @@ const state = {
 };
 const masterFilters=createMasterFilters({identity:()=>state.currentUser?.id});
 let csrfToken='';
+const toast = createToastProvider();
 const securityUI=createSecurityUI({api,user:()=>state.currentUser,e:escapeHtml,toast,onSignOut:()=>showLogin()});
 const root = document.querySelector("#view-root");
 let animatedCartTotal;
@@ -178,26 +180,22 @@ async function api(path, options = {}) {
   const finishMutation=trackDialogMutation(document,options.method);
   try {
   const requestUser=state.currentUser?.id;
-  const response = await fetch(path, {...options,headers:{'Content-Type':'application/json',...(csrfToken?{'X-Manna-CSRF':csrfToken}:{}),...(options.headers||{})}});
+  const response = await fetch(path, {...options,headers:{'Content-Type':'application/json',...(csrfToken?{'X-Manna-CSRF':csrfToken}:{}),...(options.headers||{})}}).catch(error => {
+    if (error instanceof TypeError) throw new TypeError("Gagal terhubung ke server. Periksa koneksi.", { cause: error });
+    if (error.name === "TimeoutError") throw Object.assign(new Error("Waktu menunggu respons habis. Periksa koneksi."), { name: error.name, cause: error });
+    throw error;
+  });
   const body = await response.json().catch(() => ({}));
   if(requestUser&&requestUser!==state.currentUser?.id&&path!=='/api/login'&&path!=='/api/session')throw new Error('Akun telah berubah. Muat ulang data.');
   if(body.csrfToken)csrfToken=body.csrfToken;
   if (response.status === 401 && path !== "/api/login" && body.code!=='AUTH_FAILED') showLogin();
-  if (!response.ok) throw Object.assign(new Error(body.error || "Permintaan gagal"), { code: body.code, matches: body.matches, retryAfter:body.retryAfter, status:response.status });
+  if (!response.ok) throw Object.assign(new Error(response.status >= 500 ? "Layanan sementara tidak tersedia." : body.error || "Permintaan gagal"), { code: body.code, matches: body.matches, retryAfter:body.retryAfter, status:response.status });
   return body;
   } finally {finishMutation();}
 }
 
-let toastTimer;
-function toast(message, type = "") {
-  const element = document.querySelector("#toast");
-  element.textContent = message;
-  element.className = `toast show ${type}`;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => element.className = "toast", 2600);
-}
-
 function showLogin() {
+  toast.clear();
   unmountCartTotal();
   masterFilters.clear();
   savedTemplateItems.clear();
@@ -220,6 +218,10 @@ function showLogin() {
   document.querySelector('[data-view="employees"]').classList.add("hidden");
   document.querySelector("#login-view").classList.remove("hidden");
   document.querySelector("#app-shell").classList.add("hidden");
+}
+
+function unconfirmedRequest(error) {
+  return !error.status || error.status === 408 || error.status >= 500;
 }
 function showApp() {
   document.querySelector("#login-view").classList.add("hidden");
@@ -672,25 +674,20 @@ function syncPosBarcodeScanner() {
     root, active: posBarcodeActive,
     known: code => state.posBarcodeCodes.includes(code),
     onCode: scanPosProduct,
-    onInvalid: () => { toast("Format barcode tidak valid.", "error"); barcodeFeedback(false); }
+    onInvalid: () => { toast({ type: "warning", title: "Format barcode tidak valid", key: "pos:barcode-format" }); barcodeFeedback(false); }
   });
 }
 
 async function scanPosProduct(code) {
   const identity = state.currentUser?.id;
-  let cartId, product;
   try {
     const added = await mutateCart(async cart => {
       const result = await api(`/api/pos-barcodes/lookup?code=${encodeURIComponent(code)}`, { signal: AbortSignal.timeout(10000) });
-      product = state.products.find(row => row.id === result.productId);
+      const product = state.products.find(row => row.id === result.productId);
       if (!product) throw new Error("Produk barcode belum ada di katalog. Muat ulang POS.");
-      const proposal = addCartLine(cart, { productId: product.id, ...result.selection, quantity: 1, finishing: [], fileServiceId: "READY" }, product);
-      cartId = proposal.find((line, index) => line !== cart[index]).cartId;
-      return proposal;
+      return addCartLine(cart, { productId: product.id, ...result.selection, quantity: 1, finishing: [], fileServiceId: "READY" }, product);
     }, { guard: () => posBarcodeActive() && !document.querySelector("dialog[open]"), summaryOnly: true, validateRetailStock: true });
     if (!added) return;
-    const line = state.cart.find(row => row.cartId === cartId);
-    toast(`${product.name} ditambahkan · Jumlah ${line.quantity} ${product.unitName || "unit"}`, "success");
     barcodeFeedback(true);
   } catch (error) {
     if (state.currentUser?.id !== identity || state.view !== "pos") return;
@@ -698,8 +695,15 @@ async function scanPosProduct(code) {
       state.posBarcodeEnabled = false;
       renderPos();
     }
-    const connectionFailed = error.name === "TimeoutError" || error.name === "AbortError" || error instanceof TypeError;
-    toast(connectionFailed ? "Gagal memproses barcode karena koneksi. Scan ulang." : error.message, "error");
+    const connectionFailed = error.name === "TimeoutError" || error.name === "AbortError" || error instanceof TypeError || error.status >= 500;
+    const warning = [404, 409, 422].includes(error.status);
+    const missing = error.code === "BARCODE_UNKNOWN";
+    toast({
+      type: warning ? "warning" : "error",
+      title: connectionFailed ? "Gagal memproses barcode" : missing ? "Produk tidak ditemukan" : error.message,
+      description: connectionFailed ? "Periksa koneksi, lalu pindai ulang." : missing ? "Periksa barcode produk atau cari produknya di katalog." : "",
+      key: `pos:scan:${code}:${error.code || error.name}`
+    });
     barcodeFeedback(false);
   }
 }
@@ -752,7 +756,7 @@ function checkoutHtml() {
     <div class="field full checkout-customer-name"><div class="customer-name-heading"><label for="checkout-customer-name">Nama pelanggan *</label>${can("customers.view")?'<button type="button" class="customer-search-trigger" data-choose-customer aria-haspopup="dialog">Cari Pelanggan</button>':""}</div><input id="checkout-customer-name" name="customerName" value="${escapeHtml(state.draft.customerName)}" required></div>
     <label class="field"><span>No. WhatsApp *</span><input name="phone" type="text" autocomplete="tel" required value="${escapeHtml(state.draft.phone)}"></label>
     ${checkoutDeadlineHtml(state.draft.deadline, escapeHtml)}
-  </div><div class="checkout-footer">${can("customers.view")?'<div class="checkout-deposit-balance deposit-balance" data-customer-deposit hidden></div>':""}<div class="summary-row total" data-cart-total-row><span>Total</span><span data-cart-total></span></div><button type="button" class="checkout-tax-action" data-tax-add aria-expanded="${taxEnabled}" aria-controls="checkout-tax-fields" ${taxEnabled?'hidden':''}>+ Gross-up Pajak</button><section class="checkout-tax" id="checkout-tax-fields" ${taxEnabled?'':'hidden'}><div class="checkout-tax-head"><strong>+ Gross-up Pajak</strong><button type="button" class="checkout-tax-action" data-tax-remove>Hapus</button></div><label class="field checkout-tax-rate"><span>Tarif Pajak</span><span class="input-with-unit"><input name="taxRate" inputmode="decimal" maxlength="6" placeholder="0" value="${escapeHtml(state.draft.taxRate ?? '')}"><b aria-hidden="true">%</b></span></label><div class="summary-row"><span>Penyesuaian Harga</span><strong data-tax-adjustment></strong></div></section><div class="summary-row total checkout-tax-total" data-tax-total-row ${taxEnabled?'':'hidden'}><span>Total Tagihan</span><strong data-tax-total></strong></div><div class="checkout-actions"><button class="secondary full${state.editingOrderId ? "" : " checkout-save-draft"}" data-save-pos-draft type="${posBarcodeActive() ? "button" : "submit"}" ${state.cart.length ? "" : "disabled"}>${state.editingOrderId ? "Simpan Perubahan Draft" : "Simpan Draft"}</button><button id="pay-order" class="primary full" type="button" ${state.cart.length ? "" : "disabled"}>Pembayaran</button>${state.editingOrderId ? '<button id="cancel-edit" class="secondary full" type="button">Batal Edit</button>' : ""}</div></div></form>`;
+  </div><div class="checkout-footer">${can("customers.view")?'<div class="checkout-deposit-balance deposit-balance" data-customer-deposit hidden></div>':""}<div class="summary-row total" data-cart-total-row><span>Total</span><span data-cart-total></span></div><button type="button" class="checkout-tax-action" data-tax-add aria-expanded="${taxEnabled}" aria-controls="checkout-tax-fields" ${taxEnabled?'hidden':''}>+ Gross-up Pajak</button><section class="checkout-tax" id="checkout-tax-fields" ${taxEnabled?'':'hidden'}><div class="checkout-tax-head"><strong>+ Gross-up Pajak</strong><button type="button" class="checkout-tax-action" data-tax-remove>Hapus</button></div><label class="field checkout-tax-rate"><span>Tarif Pajak</span><span class="input-with-unit"><input name="taxRate" inputmode="decimal" maxlength="6" placeholder="0" value="${escapeHtml(state.draft.taxRate ?? '')}"><b aria-hidden="true">%</b></span></label><div class="summary-row"><span>Penyesuaian Harga</span><strong data-tax-adjustment></strong></div></section><div class="summary-row total checkout-tax-total" data-tax-total-row ${taxEnabled?'':'hidden'}><span>Total Tagihan</span><strong data-tax-total></strong></div><p class="operation-error" data-checkout-error hidden></p><div class="checkout-actions"><button class="secondary full${state.editingOrderId ? "" : " checkout-save-draft"}" data-save-pos-draft type="${posBarcodeActive() ? "button" : "submit"}" ${state.cart.length ? "" : "disabled"}>${state.editingOrderId ? "Simpan Perubahan Draft" : "Simpan Draft"}</button><button id="pay-order" class="primary full" type="button" ${state.cart.length ? "" : "disabled"}>Pembayaran</button>${state.editingOrderId ? '<button id="cancel-edit" class="secondary full" type="button">Batal Edit</button>' : ""}</div></div></form>`;
 }
 
 let cartQueue = Promise.resolve(), cartPending = 0, configurationEditingLine = null;
@@ -828,7 +832,7 @@ function bindCartActions() {
       }, { summaryOnly: true, validateRetailStock: true });
     } catch (error) {
       if (list.isConnected) renderCartSummary();
-      toast(error.message, "error");
+      toast(error.message, error.code === "RETAIL_STOCK_SHORTAGE" ? "warning" : "error");
     }
   }
   list.onclick = async event => {
@@ -1346,7 +1350,10 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
         guard:()=>token.active && dialog.open && detail.contains(body),
         afterCommit:()=>{token.active=false;configurationDrafts.delete(product.id);if(product.a3Family)state.products.filter(p=>p.a3Family===product.a3Family&&p.a3Kind===product.a3Kind).forEach(p=>configurationDrafts.delete(p.id));if(needsFile(line,product))state.draft.fileReadiness='UNCONFIRMED';dialog.close();detail.replaceChildren();}
       });
-      if(changed){toast(quantityNotice || (editCartId?'Perubahan produk disimpan':'Produk ditambahkan'));if(editCartId)root.querySelector(`[data-cart-row="${CSS.escape(editCartId)}"] .cart-edit-button`)?.focus({preventScroll:true});}
+      if (changed) {
+        if (quantityNotice) toast(quantityNotice, "warning");
+        if (editCartId) root.querySelector(`[data-cart-row="${CSS.escape(editCartId)}"] .cart-edit-button`)?.focus({ preventScroll: true });
+      }
     } catch(error) { if(token.active)toast(error.message,'error'); }
     finally { if(body.isConnected)body.inert=false; if (footer?.isConnected) footer.inert=false; }
   }, saved?.sheetDraft);
@@ -1521,9 +1528,15 @@ function bindPos() {
   checkout.addEventListener("input", () => syncDraft(checkout));
   checkout.addEventListener("change", () => syncDraft(checkout));
   const createRequestId = crypto.randomUUID();
+  const checkoutFeedback = checkout.querySelector('[data-checkout-error]');
   let savingOrder = false;
   async function savePosOrder(openPayment = false) {
     if (savingOrder || cartPending) return; savingOrder = true;
+    const identity = state.currentUser?.id;
+    const key = `checkout:${state.editingOrderId || createRequestId}`;
+    let requestSent = false;
+    let savedOrder;
+    checkoutFeedback.hidden = true;
     syncDraft(checkout);
     try {
       state.draft.phone = requiredPhone(state.draft.phone);
@@ -1531,17 +1544,36 @@ function bindPos() {
       if (rate === null) { taxInput.reportValidity(); return; }
       const {taxEnabled, taxRate, ...draft} = state.draft;
       const payload = { ...draft, taxRateBps: rate, requestId: createRequestId, confirmed: openPayment, items: state.cart };
-      const order = await customersUI.saveCheckout(payload => state.editingOrderId
-        ? api(`/api/orders/${state.editingOrderId}`, { method: "PUT", body: JSON.stringify(payload) })
-        : api("/api/orders", { method: "POST", body: JSON.stringify(payload) }),payload);
+      const order = await customersUI.saveCheckout(values => {
+        requestSent = true;
+        return state.editingOrderId
+          ? api(`/api/orders/${state.editingOrderId}`, { method: "PUT", body: JSON.stringify(values) })
+          : api("/api/orders", { method: "POST", body: JSON.stringify(values) });
+      }, payload);
       if(!order)return;
+      if (!order.id || !order.code) throw new Error("Respons penyimpanan belum lengkap");
+      savedOrder = order;
+      toast.dismiss(key);
       unmountCartTotal();
       state.cart = []; configurationDrafts.clear(); savedTemplateItems.clear(); state.editingOrderId = null;
       state.draft = { customerName: "", phone: "", deadline: "", fileStatus: "SIAP_CETAK", fileReadiness: "UNCONFIRMED" };
-      await load(); toast(`${order.code} berhasil disimpan`);
+      await load();
       state.view = openPayment || !can("orders.view") ? "pos" : "order-history"; render();
       if (openPayment) openPaymentDialog(order);
-    } catch (error) { toast(error.message, "error"); } finally { savingOrder = false; }
+      toast({ title: "Pesanan berhasil disimpan", description: order.code, key: `checkout:saved:${order.id}` });
+    } catch (error) {
+      if (identity !== state.currentUser?.id) return;
+      if (savedOrder) {
+        toast({ type: "warning", title: "Pesanan sudah tersimpan", description: `${savedOrder.code} · Muat ulang halaman untuk memperbarui tampilan.` });
+        return;
+      }
+      const uncertain = requestSent && unconfirmedRequest(error);
+      reportOperationError(toast, checkoutFeedback, {
+        key, persistent: uncertain,
+        title: uncertain ? "Status penyimpanan pesanan belum pasti" : "Pesanan gagal disimpan",
+        description: uncertain ? "Periksa pesanan di Status Order sebelum mencoba lagi." : error.message
+      });
+    } finally { savingOrder = false; }
   }
   checkout.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1879,6 +1911,8 @@ function bindPaymentForm(detail, order, initial) {
   const paymentOrder = discountController.order;
   const taxInput = form.elements.taxWithheld;
   const confirmButton = detail.querySelector('#confirm-payment');
+  const paymentFeedback = detail.querySelector('[data-payment-error]');
+  const paymentErrorKey = `payment:${order.id}:error`;
   const explicitConfirm = posBarcodeActive();
   form.querySelectorAll('input[name="type"]').forEach(input => input.addEventListener("change", () => {
     if (!input.checked) return;
@@ -1895,7 +1929,13 @@ function bindPaymentForm(detail, order, initial) {
   }));
   confirmButton.disabled = true;
   let depositError;
-  const depositReady=customersUI.mountPayment(form,paymentOrder,initial).catch(error=>{depositError=error;toast(error.message,"error");return null;}).finally(()=>{if(form.isConnected&&!submitting)confirmButton.disabled=false;});
+  const depositReady = customersUI.mountPayment(form, paymentOrder, initial).catch(error => {
+    depositError = error;
+    if (form.isConnected) reportOperationError(toast, paymentFeedback, {
+      key: paymentErrorKey, title: "Data pembayaran gagal dimuat", description: "Buka kembali Pembayaran setelah memeriksa koneksi."
+    });
+    return null;
+  }).finally(() => { if (form.isConnected && !submitting) confirmButton.disabled = false; });
   let previewUrl;
   dialog.addEventListener("close", () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, { once: true });
   form.elements.poFile.addEventListener("change", () => {
@@ -1908,13 +1948,16 @@ function bindPaymentForm(detail, order, initial) {
   async function submit() {
     if (submitting) return;
     if (!form.reportValidity()) return;
+    const identity = state.currentUser?.id;
+    let requestSent = false, saved = false;
+    if (!depositError) paymentFeedback.hidden = true;
     submitting = true;
     form.inert = true;
     confirmButton.disabled = true;
     try {
       const depositController=await depositReady;
       if(!form.isConnected)return;
-      if(depositError)throw depositError;
+      if(depositError)return;
       const depositValues=await depositController.confirm();
       if(!depositValues||!form.isConnected||!form.reportValidity())return;
       const values = {...Object.fromEntries(new FormData(form)),...depositValues,invoiceDiscountAmount:discountController.amount()};
@@ -1923,10 +1966,27 @@ function bindPaymentForm(detail, order, initial) {
       delete values.poFile;
       const file = form.elements.poFile.files[0];
       if (values.type === "PO" && file) values.poAttachment = await readPoAttachment(file);
+      requestSent = true;
       const paidOrder = await api(`/api/orders/${order.id}/payments`, { method: "POST", body: JSON.stringify({ ...values, requestId: paymentRequestId }) });
+      if (paidOrder.id !== order.id) throw new Error("Respons pembayaran belum lengkap");
+      saved = true;
+      toast.dismiss(paymentErrorKey);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
-      dialog.close(); await load(); if (can("orders.view")) { if (!state.orders.some(item => item.id === paidOrder.id)) state.orders.push(paidOrder); openOrder(order.id); } toast("Pembayaran berhasil dicatat");
-    } catch (error) { toast(error.message, "error"); }
+      dialog.close(); await load(); if (can("orders.view")) { if (!state.orders.some(item => item.id === paidOrder.id)) state.orders.push(paidOrder); openOrder(order.id); }
+      toast({ title: values.type === "PO" ? "Pembayaran PO berhasil dicatat" : "Pembayaran berhasil", description: order.code, key: `payment:${paymentRequestId}` });
+    } catch (error) {
+      if (identity !== state.currentUser?.id) return;
+      if (saved) {
+        toast({ type: "warning", title: "Pembayaran sudah tercatat", description: `${order.code} · Muat ulang halaman untuk memperbarui tampilan.` });
+        return;
+      }
+      const uncertain = requestSent && unconfirmedRequest(error);
+      reportOperationError(toast, paymentFeedback, {
+        key: paymentErrorKey, persistent: uncertain,
+        title: uncertain ? "Status pembayaran belum pasti" : "Pembayaran gagal",
+        description: uncertain ? "Periksa riwayat pembayaran di Status Order sebelum mencoba lagi." : error.message
+      });
+    }
     finally {
       submitting = false;
       form.inert = false;
@@ -2029,7 +2089,7 @@ async function printOrder(order, type) {
 
 let printBusy = false;
 async function showPrintDocument(html, type) {
-  if (printBusy) { toast('Tunggu proses cetak sebelumnya selesai.'); return; }
+  if (printBusy) { toast({ type: 'info', title: 'Proses cetak masih berjalan', description: 'Tunggu proses cetak sebelumnya selesai.', key: 'print:busy' }); return; }
   printBusy = true;
   const printUserId = state.currentUser?.id;
   const cleanup = () => {

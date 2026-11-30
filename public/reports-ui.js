@@ -230,7 +230,14 @@ export function createReportsUI(c) {
       root.querySelector('#' + id)?.addEventListener('click', () => { selected = null; page += step; draw(); });
     }
     bindOrderDetails(root.querySelector('.report-data'));
-    root.querySelector('#report-export')?.addEventListener('click', exportCsv);
+    root.querySelector('#report-export')?.addEventListener('click', () => {
+      try {
+        exportCsv();
+        toast({ type: 'info', title: 'Unduhan CSV dimulai', key: `report:csv:${tab}:${report.range.from}:${report.range.to}` });
+      } catch {
+        toast({ type: 'error', title: 'CSV gagal disiapkan', description: 'Muat ulang laporan lalu coba unduh kembali.' });
+      }
+    });
     root.querySelector('#report-print')?.addEventListener('click', print);
   }
 

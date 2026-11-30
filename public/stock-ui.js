@@ -2,6 +2,7 @@ import { normalizedStockUnit, stockMethodLabel, stockSetupNeedsCount } from "./s
 import { compareMasterNames } from "./master-filters.js";
 import { witaDay } from "./order-rules.js";
 import { signalStockUpdate, stockScanAccess, stockUpdatedKey } from "./stock-scan-rules.js";
+import { reportOperationError } from "./toast.js";
 
 const stockDateFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Makassar" });
 const stockDateLabel = day => stockDateFormat.format(new Date(`${day}T00:00:00+08:00`));
@@ -62,9 +63,9 @@ export function createStockUi(c) {
     row("Alasan", '<input name="stockCountReason" required maxlength="250" placeholder="Contoh: Hitung fisik gudang">')
   ].join("");
   const stockSummary = (stock, label) => `<div class="stock-entry-summary"><span>${h(stock.productName)}</span><strong>${label} ${formatted(stock.quantity)} ${h(stock.unit)}</strong></div>`;
-  const stockFooter = label => `<p class="stock-form-error" role="alert" data-stock-form-error hidden></p><div class="form-footer sticky-form-footer"><button class="secondary" type="button" data-close-stock>Batal</button><button class="primary" type="submit">${label}</button></div>`;
+  const stockFooter = label => `<p class="stock-form-error" data-stock-form-error hidden></p><div class="form-footer sticky-form-footer"><button class="secondary" type="button" data-close-stock>Batal</button><button class="primary" type="submit">${label}</button></div>`;
 
-  function bindSave(form, submit) {
+  function bindSave(form, submit, key) {
     const feedback = form.querySelector("[data-stock-form-error]");
     form.querySelector("[data-close-stock]")?.addEventListener("click", () => c.dialog.close());
     form.onsubmit = async event => {
@@ -74,15 +75,31 @@ export function createStockUi(c) {
       const button = form.querySelector('button[type="submit"]');
       button.disabled = true;
       if (feedback) feedback.hidden = true;
-      try { await submit(Object.fromEntries(new FormData(form))); }
+      try {
+        const notification = await submit(Object.fromEntries(new FormData(form)));
+        if (key) c.toast.dismiss(key);
+        if (notification) c.toast(notification);
+      }
       catch (error) {
-        if (feedback && c.dialog.open) {
-          feedback.hidden = false;
-          feedback.textContent = error.message;
-        } else c.toast(error.message, "error");
+        const uncertain = key && (error instanceof TypeError || error.name === "TimeoutError" || error.status === 408 || error.status >= 500);
+        reportOperationError(c.toast, c.dialog.open ? feedback : null, {
+          key, persistent: uncertain,
+          title: uncertain ? "Status perubahan stok belum pasti" : key ? "Perubahan stok gagal disimpan" : "Bahan gagal disimpan",
+          description: uncertain ? "Periksa Mutasi Stok sebelum mencoba lagi." : error.message
+        });
       }
       finally { delete form.dataset.saving; button.disabled = false; }
     };
+  }
+
+  async function refreshSavedStock(title) {
+    c.dialog.close();
+    try {
+      await c.load();
+      return title;
+    } catch {
+      return { type: "warning", title, description: "Muat ulang halaman untuk melihat saldo terbaru." };
+    }
   }
 
   function openMaterialForm(material = null) {
@@ -110,6 +127,7 @@ export function createStockUi(c) {
           ${allowCount ? countFields() : ""}
         </div>` : ""}
       </div>
+      <p class="operation-error" data-stock-form-error hidden></p>
       <div class="form-footer sticky-form-footer material-footer">${c.switchHtml("active", material?.active !== false)}${c.deleteButtonHtml(material,"Bahan")}<button class="primary" type="submit">Simpan Bahan</button></div></form>`);
     c.bindDeleteRecord(detail,material,"materials","Bahan","materials");
     const form = detail.querySelector("form"), fields = form.elements;
@@ -201,8 +219,8 @@ export function createStockUi(c) {
       await c.api(`/api/inventory/${encodeURIComponent(stock.sku)}/count`, { method:"POST", body:JSON.stringify({
         ...values, ...countSnapshot(stock)
       }) });
-      c.dialog.close(); await c.load(); c.toast("Stok opname berhasil dicatat");
-    });
+      return refreshSavedStock("Stok opname berhasil dicatat");
+    }, `stock:count:${stock.sku}`);
   }
 
   function movementHtml(move) {
@@ -457,8 +475,8 @@ export function createStockUi(c) {
       refreshPending = true;
       c.dialog.close();
       signalStockUpdate();
-      c.toast("Koreksi stok tersimpan");
-    });
+      return "Koreksi stok tersimpan";
+    }, `stock:correction:${button.dataset.stockCorrect}`);
   }
   function openStockEntry(stock) {
     if (!stock || stock.stockNeedsCount) return;
@@ -512,8 +530,8 @@ export function createStockUi(c) {
         change: direction === "out" ? -quantity : quantity, movementDate, reason, reversalOf, physicalReturned: physicalReturned === "on",
         requestId, expectedUnit: stock.unit, expectedMethod: stock.stockMethod
       }) });
-      c.dialog.close(); await c.load(); c.toast("Mutasi stok berhasil dicatat");
-    });
+      return refreshSavedStock(reversalOf ? "Koreksi mutasi stok berhasil dicatat" : direction === "out" ? "Stok berhasil dikurangi" : "Stok berhasil ditambahkan");
+    }, `stock:entry:${stock.sku}`);
   }
   return { openMaterialForm, renderStock };
 }

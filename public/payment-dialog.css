@@ -275,6 +275,7 @@
 .payment-deposit-covered { background: #dff7e9; color: #176144; }
 .payment-excess { background: var(--payment-warning-bg); color: var(--payment-warning); }
 .payment-dialog .po-preview { overflow-wrap: anywhere; }
+.payment-dialog [data-payment-error] { flex-shrink: 0; margin: 0 24px 10px; }
 
 .payment-dialog #order-detail > .detail-actions {
   justify-content: space-between;
@@ -315,6 +316,7 @@
 
 @media (max-width: 620px) {
   .payment-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 12px 14px 15px; }
+  .payment-dialog [data-payment-error] { margin-inline: 14px; }
   .payment-dialog .detail-head { min-height: 0; padding: 12px 14px; }
   .payment-dialog #order-detail > .detail-actions { padding: 9px 14px; }
 }
