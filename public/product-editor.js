@@ -29,12 +29,22 @@ export function openProductEditor(ctx, product = null) {
   for (const v of originalVariants) {
     const sources = product.productEditorVersion === 1 ? v.materialSources || [] : mergeMaterialSources(product.materialSources || [], v.materialSources || []);
     const tiers = v.priceTiers?.length ? v.priceTiers : v.price != null ? [] : product.wholesaleEnabled ? product.priceTiers || [] : [];
-    cards.set(v.id, {...empty(),...structuredClone(v),price:v.price ?? product.price,baseCost:v.baseCost ?? product.baseCost ?? 0,priceTiers:structuredClone(tiers),materialSources:structuredClone(sources)});
+    cards.set(v.id, {
+      price: v.price ?? product.price,
+      baseCost: v.baseCost ?? product.baseCost ?? 0,
+      priceTiers: structuredClone(tiers),
+      materialSources: structuredClone(sources),
+      active: v.active !== false
+    });
     for (const o of product.subVariants || []) {
       const c = v.combinations?.find(c => c.subVariantId === o.id) || {};
-      cards.set(v.id+'|'+o.id,{...empty(),...structuredClone(c),price:c.price ?? v.price ?? product.price,baseCost:c.baseCost ?? v.baseCost ?? product.baseCost ?? 0,
-        priceTiers:structuredClone(c.priceTiers?.length ? c.priceTiers : c.price != null ? [] : tiers),
-        materialSources:structuredClone(product.productEditorVersion === 1 ? c.materialSources || [] : sources)});
+      cards.set(v.id+'|'+o.id, {
+        price: c.price ?? v.price ?? product.price,
+        baseCost: c.baseCost ?? v.baseCost ?? product.baseCost ?? 0,
+        priceTiers: structuredClone(c.priceTiers?.length ? c.priceTiers : c.price != null ? [] : tiers),
+        materialSources: structuredClone(product.productEditorVersion === 1 ? c.materialSources || [] : sources),
+        active: c.active !== false
+      });
     }
   }
   const discount = product?.discount || {};
@@ -295,7 +305,21 @@ export function openProductEditor(ctx, product = null) {
       }
       const specs=cardSpecs(),first=cards.get(specs.find(s=>cards.get(s.key).active!==false && Number(cards.get(s.key).price)>0)?.key || specs.find(s=>Number(cards.get(s.key).price)>0)?.key || specs[0].key),variantMode=isVariants();
       const normalizedCard=c=>({...c,baseCost:Number(c.baseCost || 0),price:c.price===''?null:Number(c.price),priceTiers:c.priceTiers.map(t=>({...t,price:Number(t.price)}))});
-      const materialVariants=variantMode?variants.map(v=>{const c=normalizedCard(cardState(v.id));const combinations=hasOptions()?options.map(o=>({subVariantId:o.id,...normalizedCard(cardState(v.id+'|'+o.id))})):[];return {id:v.id,label:v.label.trim(),...c,price:c.price || combinations[0]?.price || Number(first.price),sheetProfileId:v.sheetProfileId || '',combinations};}):[];
+      const materialVariants = variantMode ? variants.map(variant => {
+        const card = normalizedCard(cardState(variant.id));
+        const combinations = hasOptions() ? options.map(option => ({
+          ...normalizedCard(cardState(variant.id+'|'+option.id)),
+          subVariantId: option.id
+        })) : [];
+        return {
+          ...card,
+          id: variant.id,
+          label: variant.label.trim(),
+          price: card.price || combinations[0]?.price || Number(first.price),
+          sheetProfileId: variant.sheetProfileId || '',
+          combinations
+        };
+      }) : [];
       const payload={productEditorVersion:1,productKind:selectedKind(),sku:el('sku').value.trim(),name:el('name').value.trim(),category:el('category').value,paperProductTab:el('paperProductTab').disabled?null:el('paperProductTab').value,a3Kind:el('a3Kind').disabled?null:el('a3Kind').value,a3Popular:ctx.categoryId(el('category').value)==='print-a3'&&el('a3Popular').checked,saleUnit:normalizeSaleUnit(el('saleUnit').value),widths:el('widths').disabled?[]:readWidths(),machineIds:el('machineId').value?[el('machineId').value]:[],note:el('note').value,
         active:el('active').checked,featured:el('featured').checked,minimumEnabled:el('minimumEnabled').checked,minimumQuantity:Number(el('minimumQuantity').value),purchaseMultiple:multipleActive?multipleValue:1,sheetCalculatorEnabled:el('sheetCalculatorEnabled').checked,sheetProfileId:el('sheetProfileId')?.value || '',retailAtK:el('retailAtK').value==='true',atkGroup:el('atkGroup').value,
         price:Number(first.price),baseCost:Number(first.baseCost || 0),materialSources:variantMode?[]:first.materialSources,wholesaleEnabled:!variantMode && first.priceTiers.length>0,wholesaleBasis:el('wholesaleBasis').value,priceTiers:variantMode?[]:normalizedCard(first).priceTiers,
