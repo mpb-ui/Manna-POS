@@ -3,7 +3,6 @@ import { stockScanAccess } from "./stock-scan-rules.js";
 const authChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("manna-pos-security") : null;
 export const scanPendingKey = userId => `manna-stock-scan-pending:${userId}`;
 export const escapeScanText = value => String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
-export const rollNumber = number => Number(number).toLocaleString("id-ID");
 
 export function createStockScanSession(capability, { onReady, onReset, onError }) {
   const workspace = document.querySelector("#workspace");

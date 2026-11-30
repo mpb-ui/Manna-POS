@@ -1,6 +1,7 @@
 export const POS_BARCODE_MAX_LENGTH = 128;
 export const internalBarcodePrefix = /^MPP\d{8}$/i;
 export const inventoryBarcode = /^(?:MAT|CMD|QTY)\s*:/i;
+export const retiredStaffBarcode = /^(?:STF|OWN):(?:U[a-zA-Z0-9_-]{22}|E[a-zA-Z0-9_-]{1,160})$/;
 
 export function barcodeText(value) {
   if (typeof value !== "string") return "";

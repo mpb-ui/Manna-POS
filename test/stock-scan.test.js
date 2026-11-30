@@ -2,25 +2,29 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { startStockTestServer, stockTestLogin } from "./helpers/stock-scan-server.js";
-import { parseStockBarcode, stockScanAccess } from "../public/stock-scan-rules.js";
+import { defaultScanControls, parseStockBarcode, scanTotals, stockScanAccess } from "../public/stock-scan-rules.js";
 import { acceptsScan, deliberateClick, resetScan, reviewScan, scanDraft, selectScanMode, setScanQuantity, stageScannedMaterial, updateScanReview } from "../public/stock-scan-machine.js";
 import { commitStockScan, parseScanCommit, stockScanCatalog } from "../lib/stock-scan.js";
+import { syncStockScanBarcodes, validateStockScanBarcodes } from "../lib/stock-scan-barcodes.js";
 import { commitPhysicalStock } from "../lib/physical-stock.js";
 import { witaDay } from "../public/order-rules.js";
 
 test("barcode dan draft memilih mode, mengaktifkan bahan unik, dan mengunci scan selama review", () => {
-  assert.deepEqual(parseStockBarcode(" CMD:OUT\r"), { type: "command", value: "OUT" });
-  assert.deepEqual(parseStockBarcode("CMD:IN"), { type: "command", value: "IN" });
-  assert.deepEqual(parseStockBarcode("CMD:REVIEW"), { type: "command", value: "REVIEW" });
-  assert.deepEqual(parseStockBarcode("CMD:CANCEL"), { type: "command", value: "CANCEL" });
-  assert.deepEqual(parseStockBarcode("MAT:mat-test-110"), { type: "material", value: "mat-test-110" });
-  assert.deepEqual(parseStockBarcode("STF:Eemp-maria"), { type: "staff", value: "STF:Eemp-maria" });
-  assert.deepEqual(parseStockBarcode("OWN:Eowner-lama"), { type: "staff", value: "OWN:Eowner-lama" });
-  for (const invalid of ["CMD:CONFIRM", "MAT:../id", "QTY:02", "QTY:4", "QTY:2.5", "MAT:", "STF:Utruncated", "OWN:Utruncated"]) assert.equal(parseStockBarcode(invalid), null);
-  for (const value of [1, 2, 3, 5, 10]) assert.deepEqual(parseStockBarcode(`QTY:${value}`), { type: "quantity", value });
+  const controls = new Map(defaultScanControls.map(row => [row.code, row]));
+  const read = value => parseStockBarcode(value, controls);
+  assert.deepEqual(read(" 12\r"), { type: "command", value: "OUT" });
+  assert.deepEqual(read("11"), { type: "command", value: "IN" });
+  assert.deepEqual(read("13"), { type: "command", value: "REVIEW" });
+  assert.deepEqual(read("14"), { type: "command", value: "CANCEL" });
+  assert.deepEqual(read("81000001"), { type: "material", value: "81000001" });
+  assert.deepEqual(read("820001"), { type: "staff", value: "820001" });
+  assert.deepEqual(read("830001"), { type: "staff", value: "830001" });
+  assert.deepEqual(read("42"), { type: "reason", value: "WASTE" });
+  for (const invalid of ["CMD:CONFIRM", "MAT:../id", "MAT:mat-test-110", "QTY:5", "STF:Eemp-maria", "OWN:Eowner-lama", "2004", "810002"]) assert.equal(read(invalid), null);
+  for (const row of defaultScanControls.filter(row => row.type === "quantity")) assert.deepEqual(read(row.code), { type: "quantity", value: row.value });
   const draft = scanDraft();
-  const first = { materialId: "mat-test-110", name: "FL 280", rollWidthCm: 110, balance: 10 };
-  const second = { materialId: "mat-test-220", name: "FL 280", rollWidthCm: 220, balance: 4 };
+  const first = { materialId: "mat-test-110", name: "FL 280", rollWidthCm: 110, stockMethod: "ROLL", unit: "roll", balance: 10 };
+  const second = { materialId: "mat-test-220", name: "FL 280", rollWidthCm: 220, stockMethod: "ROLL", unit: "roll", balance: 4 };
   assert.throws(() => stageScannedMaterial(draft, first), /pilih|Pilih/);
   assert.throws(() => setScanQuantity(draft, null, 1), /sebelum memilih jumlah/);
   selectScanMode(draft, "OUT");
@@ -35,9 +39,9 @@ test("barcode dan draft memilih mode, mengaktifkan bahan unik, dan mengunci scan
   assert.equal(draft.items.size, 2);
   assert.equal(draft.items.get(first.materialId).quantity, 5);
   assert.equal(draft.items.get(second.materialId).quantity, 1);
-  assert.throws(() => setScanQuantity(draft, second.materialId, 2.5), /bilangan bulat/);
+  assert.throws(() => setScanQuantity(draft, second.materialId, 2.5), /tidak valid/);
   assert.throws(() => reviewScan(draft), /scan barcode staff/);
-  draft.staff = { name: "Maria", barcode: "STF:Eemp-maria" };
+  draft.staff = { name: "Maria", barcode: "820001" };
   reviewScan(draft);
   assert.equal(draft.phase, "REVIEW");
   assert.equal(acceptsScan(draft), false);
@@ -71,15 +75,16 @@ test("retry lama boleh membaca bukti transaksi tanpa menetapkan Staff atau membu
   const receipt = run(payload);
   assert.equal(receipt.replayed, true);
   assert.equal(receipt.movements[0].staffName, undefined);
-  assert.throws(() => run({ ...payload, requestId: randomUUID() }), error => error.code === "SCAN_STAFF_REQUIRED");
+  assert.throws(() => run({ ...payload, requestId: randomUUID() }), error => error.code === "SCAN_LEGACY_EXPIRED");
   assert.equal(state.stockMovements.length, 1);
 });
 
-test("katalog menolak ID ganda dan produksi mengurangi hanya bahan stok Per Satuan", () => {
-  const roll = { id: "roll-110", sku: "ROLL-110", stockMethod: "ROLL", rollWidthCm: 110, name: "Roll uji" };
+test("katalog menolak ID ganda dan produksi mengurangi hanya bahan stok Per Satuan", async () => {
+  const roll = { id: "roll-110", sku: "ROLL-110", stockMethod: "ROLL", stockUnit: "roll", rollWidthCm: 110, name: "Roll uji" };
   const rollStock = { sku: roll.sku, materialId: roll.id, productName: roll.name, unit: "roll", stockMethod: "ROLL", rollWidthCm: 110, quantity: 14 };
   const unitStock = { sku: "PAPER", unit: "lbr", stockMethod: "UNIT", quantity: 20 };
   const state = { materials: [roll], inventory: [rollStock, unitStock], stockMovements: [], orders: [] };
+  await syncStockScanBarcodes(state);
   assert.equal(stockScanCatalog(state).length, 1);
   assert.equal(stockScanCatalog({ ...state, inventory: [...state.inventory, { ...rollStock }] }).length, 0);
   assert.equal(stockScanCatalog({ ...state, materials: [roll, { ...roll, deletedAt: "2026-11-27" }] }).length, 0);
@@ -124,8 +129,15 @@ test("API scan terautentikasi, validasi batch atomik, retry, konflik antar sesi,
   const ownerBadge = badges[0];
   const badge = badges.find(row => row.code === employee.code);
   const staffBarcode = badge.barcode;
-  const material = async (id, account = staff) => (await account.ok(`${scanApi}/catalog/${id}`)).material;
-  const payload = (direction, items, note) => ({ requestId: randomUUID(), direction, staffBarcode, items: items.map(([row, quantity]) => ({ materialId: row.materialId, version: row.version, quantity })), note });
+  const codes = new Map();
+  const material = async (id, account = staff) => {
+    if (!codes.has(id)) {
+      const { materials } = await account.ok(scanApi + "/catalog");
+      materials.forEach(row => codes.set(row.materialId, row.barcode));
+    }
+    return (await account.ok(`${scanApi}/catalog/${codes.get(id)}`)).material;
+  };
+  const payload = (direction, items, note) => ({ requestId: randomUUID(), direction, staffBarcode, items: items.map(([row, quantity, reason]) => ({ materialId: row.materialId, barcode: row.barcode, version: row.version, quantity, reason })), note });
   const apply = (body, account = staff) => account.ok(`${scanApi}/commit`, "POST", body);
   const checked = async (status, path, method, body, account = staff) => {
     const result = await account.request(path, method, body);
@@ -139,7 +151,7 @@ test("API scan terautentikasi, validasi batch atomik, retry, konflik antar sesi,
   assert.deepEqual(Object.keys(ownerBadge).sort(), ["barcode", "name", "role"]);
   assert.equal(ownerBadge.name, owner.user.name);
   assert.equal(ownerBadge.role, "OWNER");
-  assert.match(ownerBadge.barcode, /^OWN:U[a-zA-Z0-9_-]{22}$/);
+  assert.match(ownerBadge.barcode, /^83[0-9]{4}$/);
   assert.ok(!badges.some(row => row.name === staffUser.name));
   assert.notEqual(badges.find(row => row.code === namesake.code).barcode, staffBarcode);
   assert.ok(!badges.some(row => row.code === inactive.code));
@@ -152,21 +164,22 @@ test("API scan terautentikasi, validasi batch atomik, retry, konflik antar sesi,
   assert.deepEqual((await staff.ok(ownerLookup)).staff, { id: owner.user.id, name: owner.user.name, role: "OWNER" });
   await checked(403, ownerLookup, "GET", undefined, print);
   const { materials } = await staff.ok(scanApi + "/catalog");
-  assert.deepEqual(materials.filter(row => row.sku.startsWith("SCAN-QA-")).map(row => row.rollWidthCm), [110, 220]);
+  assert.deepEqual(materials.filter(row => row.sku.startsWith("SCAN-QA-")).map(row => [row.stockMethod, row.unit, row.rollWidthCm]), [["UNIT", "lbr", null], ["ROLL", "roll", 110], ["ROLL", "roll", 220]]);
   assert.ok(materials.every(row => !("cost" in row) && !("supplier" in row)));
   assert.equal((await print.ok(scanApi + "/catalog")).materials.length, materials.length);
   await checked(403, scanApi + "/history", "GET", undefined, print);
   await checked(403, scanApi + "/catalog", "GET", undefined, other);
   await checked(403, "/api/inventory/" + first.sku, "PATCH", { change: 1, reason: "Uji" });
-  await checked(409, scanApi + "/catalog/" + unit.id);
-  await checked(409, scanApi + "/catalog/mat-flexi-280");
-  await checked(404, scanApi + "/catalog/material-tidak-ada");
+  assert.equal((await material(unit.id)).unit, "lbr");
+  assert.ok(!materials.some(row => row.materialId === "mat-flexi-280"));
+  await checked(404, scanApi + "/catalog/81999999");
+  await checked(404, scanApi + "/catalog/" + unit.id);
 
   const out = payload("OUT", [[await material(first.id), 1]], "Gudang uji");
   assert.equal((await staff.request(scanApi + "/commit", "POST", out, { csrf: false })).status, 403);
   await checked(403, scanApi + "/commit", "POST", out, print);
   assert.equal((await checked(400, scanApi + "/commit", "POST", { ...out, staffBarcode: undefined })).code, "SCAN_STAFF_REQUIRED");
-  assert.equal((await checked(409, scanApi + "/commit", "POST", { ...out, staffBarcode: "STF:Eemp-tidak-ada" })).code, "SCAN_STAFF_INVALID");
+  assert.equal((await checked(409, scanApi + "/commit", "POST", { ...out, staffBarcode: "829999" })).code, "SCAN_STAFF_INVALID");
   assert.equal((await material(first.id)).balance, 10);
   const { movements: [removed], groupId } = await apply({ ...out, actorId: "palsu", actor: "palsu", staffName: "palsu", balance: 9999 });
   assert.equal(removed.previousBalance, 10);
@@ -210,13 +223,14 @@ test("API scan terautentikasi, validasi batch atomik, retry, konflik antar sesi,
   assert.notEqual(reusedSku.id, second.id);
   const renamed = await material(second.id);
   assert.equal(renamed.sku, "SCAN-QA-RENAME");
+  assert.equal(renamed.barcode, beforeRename.barcode);
   assert.equal(renamed.rollWidthCm, 220);
   await checked(409, scanApi + "/commit", "POST", payload("OUT", [[beforeRename, 1]]));
   const committed = await apply(payload("IN", [[renamed, 2]]));
   assert.equal(committed.movements[0].productName, "FL Scan Lebar 220");
   const beforeArchive = await material(reusedSku.id);
   await owner.ok("/api/materials/" + reusedSku.id, "DELETE");
-  await checked(409, scanApi + "/catalog/" + reusedSku.id);
+  await checked(409, scanApi + "/catalog/" + beforeArchive.barcode);
   const archiveConflict = await checked(409, scanApi + "/commit", "POST", payload("IN", [[beforeArchive, 2]]));
   assert.equal(archiveConflict.materials[0].current, null);
   const converting = await owner.ok("/api/materials", "POST", fixture("Bahan uji ubah metode", "SCAN-QA-CONVERT", 130, 0));
@@ -227,7 +241,8 @@ test("API scan terautentikasi, validasi batch atomik, retry, konflik antar sesi,
     expectedUpdatedAt: physical.updatedAt, confirmStockCount: true, stockOpeningBalance: 0, stockCountReason: "Pencatatan m²"
   });
   const methodConflict = await checked(409, scanApi + "/commit", "POST", payload("IN", [[beforeConversion, 2]]));
-  assert.match(methodConflict.error, /Per Roll/);
+  assert.match(methodConflict.error, /Saldo atau informasi/);
+  assert.equal(methodConflict.materials[0].current.stockMethod, "UNIT");
   const correction = move => `${scanApi}/movements/${move.id}/correction`;
   await checked(403, correction(removed));
   const correctPayload = async (original, overrides) => ({ requestId: randomUUID(), quantity: 1, version: (await material(original.materialId)).version, reason: "Nomor roll salah", physicalConfirmed: true, ...overrides });
@@ -285,4 +300,95 @@ test("API scan terautentikasi, validasi batch atomik, retry, konflik antar sesi,
 
   await staff.ok("/api/logout", "POST", {});
   await checked(401, scanApi + "/history");
+});
+
+test("registry mempertahankan kode dan melewati barcode POS sebelum menjadi alias stok", async () => {
+  const state = {
+    materials: [{ id: "paper-150", sku: "QA-PAPER", name: "AP150" }],
+    employees: [{ id: "emp-old", name: "Staff Uji" }],
+    users: [{ id: "owner-old", role: "OWNER", name: "Owner Uji" }],
+    posBarcodeRegistry: ["11", "2001", "81000001", "820001", "830001"].map(code => ({ code }))
+  };
+  assert.equal(await syncStockScanBarcodes(state), true);
+  const registry = state.stockScanBarcodes;
+  validateStockScanBarcodes(registry);
+  assert.equal(registry.controls.find(row => row.value === "IN").code, "3101");
+  assert.equal(registry.controls.find(row => row.type === "quantity" && row.value === 1).code, "3102");
+  assert.ok(state.posBarcodeRegistry.every(row => !Object.hasOwn(registry.byCode, row.code)));
+  const original = structuredClone(registry);
+  Object.assign(state.materials[0], { sku: "QA-PAPER-NEW", name: "Kertas Baru" });
+  state.employees[0].name = "Staff Ganti Nama";
+  assert.equal(await syncStockScanBarcodes(state), false);
+  assert.deepEqual(registry, original);
+  state.employees.shift();
+  state.employees.push({ id: "emp-new", name: "Staff Baru" });
+  await syncStockScanBarcodes(state);
+  assert.equal(registry.byEntity["staff:emp-old"], original.byEntity["staff:emp-old"]);
+  assert.notEqual(registry.byEntity["staff:emp-new"], original.byEntity["staff:emp-old"]);
+  validateStockScanBarcodes(registry);
+  assert.throws(() => validateStockScanBarcodes({ ...registry, byCode: { ...registry.byCode, "820111": "staff:invalid" } }), /Indeks/);
+});
+
+test("Per Satuan menyimpan kuantitas, alasan, saldo, dan koreksi lintas satuan tanpa menulis sebagian batch", async t => {
+  const base = await startStockTestServer(t);
+  const owner = await stockTestLogin(base);
+  await owner.ok("/api/categories/materials", "POST", { name: "Bahan Uji V2" });
+  const add = (name, sku, unit, stock, options = {}) => owner.ok("/api/materials", "POST", {
+    name, sku, category: "Bahan Uji V2", unit, stock, stockMethod: "UNIT", ...options
+  });
+  const paper = await add("Art Paper 150 A3+", "SCAN-PAPER", "lbr", 1000);
+  const feet = await add("Kaki X-Banner Uji", "SCAN-FEET", "pcs", 50);
+  const pack = await add("Bahan Finishing", "SCAN-PACK", "pack", 3);
+  const ink = await add("Tinta Pigment", "SCAN-INK", "kg", 1.2);
+  const roll = await add("FL 280", "SCAN-ROLL", "m²", 10, { stockMethod: "ROLL", rollWidthCm: 110 });
+  const { materials } = await owner.ok(scanApi + "/catalog");
+  const aliases = new Map(materials.map(row => [row.materialId, row.barcode]));
+  assert.ok([paper, feet, pack, ink, roll].every(row => /^81\d{6}$/.test(aliases.get(row.id))));
+  const stock = async row => (await owner.ok(`${scanApi}/catalog/${aliases.get(row.id)}`)).material;
+  const { staff } = await owner.ok(scanApi + "/staff");
+  const staffBarcode = staff.find(row => row.role === "OWNER").barcode;
+  const body = async (direction, rows, note) => ({
+    requestId: randomUUID(), staffBarcode, direction, note,
+    items: await Promise.all(rows.map(async ([row, quantity, reason]) => {
+      const { materialId, barcode, version } = await stock(row);
+      return { materialId, barcode, version, quantity, reason };
+    }))
+  });
+  const commit = async (direction, rows, note) => owner.ok(scanApi + "/commit", "POST", await body(direction, rows, note));
+  const received = await commit("IN", [[paper, 500], [pack, 5], [ink, 0.1234]]);
+  assert.deepEqual(received.movements.map(move => move.balance).sort((a, b) => b - a), [1500, 8, 1.3234]);
+  assert.equal(scanTotals([{ unit: "lbr", quantity: 500 }, { unit: "lembar", quantity: 25 }, { unit: "pack", quantity: 5 }]), "525 lembar · 5 pack");
+  const invalid = await body("OUT", [[roll, 1], [paper, 25, "OTHER"]]);
+  assert.equal((await owner.request(scanApi + "/commit", "POST", invalid)).status, 400);
+  assert.equal((await stock(roll)).balance, 10);
+  const overdraw = await body("OUT", [[roll, 1], [feet, 51, "DAMAGED"]]);
+  assert.equal((await owner.request(scanApi + "/commit", "POST", overdraw)).status, 409);
+  assert.equal((await stock(roll)).balance, 10);
+  assert.equal((await stock(feet)).balance, 50);
+  for (const [row, quantity] of [[paper, 1.5], [pack, 0.5], [ink, 0.00001], [feet, 0], [roll, "2"]]) {
+    assert.equal((await owner.request(scanApi + "/commit", "POST", await body("IN", [[row, quantity]]))).status, 400);
+  }
+  const mismatched = await body("IN", [[paper, 1]]);
+  mismatched.items[0].barcode = aliases.get(pack.id);
+  assert.equal((await owner.request(scanApi + "/commit", "POST", mismatched)).status, 409);
+  const mixed = await commit("OUT", [[roll, 1], [paper, 25, "WASTE"], [feet, 2, "DAMAGED"]], "Inspeksi QA");
+  const take = id => mixed.movements.find(row => row.materialId === id);
+  assert.deepEqual([take(roll.id).reason, take(paper.id).reason, take(feet.id).reason], ["Buka Roll Baru", "Gagal Cetak / Waste", "Bahan Rusak"]);
+  assert.deepEqual([take(roll.id).balance, take(paper.id).balance, take(feet.id).balance], [9, 1475, 48]);
+  assert.deepEqual([take(paper.id).unit, take(paper.id).previousBalance, take(paper.id).note], ["lbr", 1500, "Inspeksi QA"]);
+  const correct = async (move, row, quantity) => {
+    const current = await stock(row);
+    const path = `${scanApi}/movements/${move.id}/correction`;
+    const data = { requestId: randomUUID(), quantity, reason: "Hitung fisik ulang", version: current.version, physicalConfirmed: true };
+    const receipt = await owner.ok(path, "POST", data);
+    assert.equal((await owner.ok(path, "POST", data)).replayed, true);
+    assert.equal((await owner.request(path, "POST", { ...data, requestId: randomUUID() })).status, 409);
+    return receipt.movements[0];
+  };
+  assert.equal((await correct(take(paper.id), paper, 20)).balance, 1495);
+  assert.equal((await correct(received.movements.find(row => row.materialId === ink.id), ink, 0.12)).balance, 1.2034);
+  await owner.ok("/api/inventory/" + pack.sku, "PATCH", { change: -10, reason: "Menggambarkan saldo lama" });
+  assert.equal((await stock(pack)).balance, -2);
+  assert.equal((await owner.request(scanApi + "/commit", "POST", await body("OUT", [[pack, 1, "INTERNAL"]]))).status, 409);
+  assert.equal((await commit("IN", [[pack, 1]])).movements[0].balance, -1);
 });

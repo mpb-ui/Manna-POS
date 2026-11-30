@@ -4,7 +4,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { databaseConfig } from "../lib/database-config.js";
 import { requestContext } from "../lib/request-context.js";
-import { Store } from "../lib/store.js";
+import { seedState, Store } from "../lib/store.js";
+import { DTF_SHIRT_PRODUCT } from "../lib/dtf-catalog.js";
+import { validateStockScanBarcodes } from "../lib/stock-scan-barcodes.js";
 import { commitStockScan, correctStockScan, parseScanCommit, parseScanCorrection, scanCorrectionDetails, stockScanCatalog, stockScanStaffCatalog } from "../lib/stock-scan.js";
 
 const databaseUrl = process.env.TEST_SECURITY_DATABASE_URL;
@@ -40,7 +42,7 @@ test("PostgreSQL mengunci batch scan, stok manual, audit, dan koreksi pada baris
     assert.ok(staff.every(row => !("basicSalary" in row) && !("pinHash" in row)));
     const row = async () => stockScanCatalog(await two.readStockScanCatalog()).find(material => material.materialId === id);
     const audit = (state, user, action, _reason, metadata) => state.auditLogs.unshift({ userId: user.id, action, metadata });
-    const make = async () => parseScanCommit({ requestId: randomUUID(), direction: "OUT", staffBarcode, items: [{ materialId: id, quantity: 2, version: (await row()).version }] });
+    const make = async () => parseScanCommit({ requestId: randomUUID(), direction: "OUT", staffBarcode, items: [{ materialId: id, quantity: 2, version: (await row()).version, barcode: (await row()).barcode }] });
     const payload = { ...await make(), staffBarcode: ownerBarcode };
     const run = (store, data) => requestContext.run({ userId: actor.id, version: 1 }, () => store.mutate(
       state => commitStockScan(state, data, actor, new Date().toISOString(), audit), { stockScan: true }
@@ -100,6 +102,75 @@ test("PostgreSQL mengunci batch scan, stok manual, audit, dan koreksi pada baris
     await one.mutate(state => { state.users.find(user => user.id === actor.id).sessionVersion = 2; });
     await assert.rejects(run(two, await make()), /Akses akun berubah/);
     assert.equal((await row()).balance, 10);
+  } finally {
+    await Promise.all([one.pool?.end(), two.pool?.end()]);
+    await root.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    await root.end();
+  }
+});
+
+test("PostgreSQL menyalin data sebelum migrasi, mempertahankan alias, dan melindungi pesanan DTF aktif", { skip: !databaseUrl }, async () => {
+  const config = databaseConfig(databaseUrl);
+  const root = new pg.Pool(config);
+  const schema = "scan_v2_" + randomBytes(8).toString("hex");
+  const one = new Store(), two = new Store();
+  const actor = { id: "owner-v2", name: "Owner QA", role: "OWNER" };
+  const timestamp = "2026-11-29T06:00:00.000Z";
+  function addMaterial(state, id, quantity) {
+    const material = { id, sku: `SKU-${id}`, name: `Bahan ${id}`, stockMethod: "UNIT", stockUnit: "pcs", unit: "pcs", stock: quantity };
+    state.materials.push(material);
+    state.inventory.push({ materialId: id, sku: material.sku, quantity, unit: "pcs", stockMethod: "UNIT", stockUnit: "pcs" });
+  }
+  try {
+    await root.query(`CREATE SCHEMA ${schema}`);
+    one.pool = new pg.Pool({ ...config, options: "-csearch_path=" + schema });
+    two.pool = new pg.Pool({ ...config, options: "-csearch_path=" + schema });
+    const raw = seedState();
+    raw.users.push(actor);
+    raw.stockMovements.push({ id: "existing-scan", source: "BARCODE", unit: "roll", change: 1, balance: 4, recordedAt: timestamp });
+    raw.auditLogs.push({ id: "existing-audit", action: "STOCK_SCAN_IN" });
+    raw.posBarcodeRegistry = [{ code: "11", productId: "existing-pos-product", targetKey: '["","",""]', kind: "FACTORY" }];
+    addMaterial(raw, "qa-reserved-shirt", 10);
+    await one.pool.query("CREATE TABLE app_state (id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+    await one.pool.query("INSERT INTO app_state (id,data) VALUES ('main',$1::jsonb)", [JSON.stringify(raw)]);
+    await one.init();
+    const migrated = await one.read();
+    const [{ data: backup }] = (await one.pool.query("SELECT data FROM app_state_backups WHERE tag='stock-scan-barcodes-v2'")).rows;
+    assert.equal(backup.stockScanBarcodes, undefined);
+    assert.deepEqual(backup.stockMovements, migrated.stockMovements);
+    assert.deepEqual(backup.auditLogs, migrated.auditLogs);
+    assert.equal(backup.inventory.find(row => row.materialId === "qa-reserved-shirt").quantity, 10);
+    assert.equal(migrated.inventory.find(row => row.materialId === "qa-reserved-shirt").quantity, 10);
+    assert.ok(!Object.hasOwn(migrated.stockScanBarcodes.byCode, "11"));
+    const existing = migrated.stockScanBarcodes.byEntity["material:qa-reserved-shirt"];
+    await two.init();
+    assert.deepEqual((await two.read()).stockScanBarcodes, migrated.stockScanBarcodes);
+    await Promise.all(Array.from({ length: 12 }, (_, index) => (index % 2 ? one : two).mutate(state => {
+      addMaterial(state, `qa-concurrent-${index}`, 3);
+    })));
+    const registry = (await two.read()).stockScanBarcodes;
+    validateStockScanBarcodes(registry);
+    assert.equal(new Set(Array.from({ length: 12 }, (_, index) => registry.byEntity[`material:qa-concurrent-${index}`])).size, 12);
+    assert.equal(registry.byEntity["material:qa-reserved-shirt"], existing);
+
+    await one.mutate(state => state.orders.push({
+      id: "order-reserved", paymentConfirmed: true, stockCommitted: false, status: "DESAIN",
+      items: [{ productId: DTF_SHIRT_PRODUCT.id, stockCommitted: false, materials: [{ materialId: "qa-reserved-shirt", units: 8 }] }]
+    }));
+    const live = await two.readStockScanMaterial(existing);
+    assert.deepEqual([live.materialId, live.materials.length, live.inventory.length], ["qa-reserved-shirt", 1, 1]);
+    const snapshot = stockScanCatalog(await one.readStockScanCatalog()).find(row => row.barcode === existing);
+    const staffBarcode = stockScanStaffCatalog(await two.readStockScanStaff()).find(row => row.role === "OWNER").barcode;
+    const audit = (state, _user, action) => state.auditLogs.push({ action });
+    const payload = quantity => parseScanCommit({ requestId: randomUUID(), direction: "OUT", staffBarcode,
+      items: [{ materialId: snapshot.materialId, barcode: existing, version: snapshot.version, quantity, reason: "DAMAGED" }] });
+    const run = input => two.mutate(state => commitStockScan(state, input, actor, timestamp, audit), { stockScan: true });
+    await assert.rejects(run(payload(3)), /menyisakan 8 pcs/);
+    assert.equal((await two.readStockScanMaterial(existing)).inventory[0].quantity, 10);
+    assert.equal((await run(payload(2))).movements[0].balance, 8);
+    const completed = await one.read();
+    assert.equal(completed.orders.find(order => order.id === "order-reserved").stockCommitted, false);
+    assert.equal(completed.stockMovements.find(move => move.id === "existing-scan").balance, 4);
   } finally {
     await Promise.all([one.pool?.end(), two.pool?.end()]);
     await root.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);

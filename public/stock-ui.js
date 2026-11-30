@@ -1,7 +1,7 @@
 import { normalizedStockUnit, stockMethodLabel, stockSetupNeedsCount } from "./stock-methods.js";
 import { compareMasterNames } from "./master-filters.js";
 import { witaDay } from "./order-rules.js";
-import { signalStockUpdate, stockScanAccess, stockUpdatedKey } from "./stock-scan-rules.js";
+import { scanMaterialInfo, scanQuantityStep, signalStockUpdate, stockAmount, stockScanAccess, stockUpdatedKey } from "./stock-scan-rules.js";
 import { reportOperationError } from "./toast.js";
 
 const stockDateFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Makassar" });
@@ -243,7 +243,8 @@ export function createStockUi(c) {
       ? `<button type="button" class="movement-order-link" data-stock-correct="${h(move.id)}" aria-haspopup="dialog">Koreksi</button>` : "";
     return `<article class="stock-movement">
       <div class="stock-movement-top"><strong>${h(move.productName)}</strong><span class="stock-movement-delta ${tone}">${quantity} ${h(move.unit || "")}</span></div>
-      <p>${h(move.reason)}${invoice ? ` · ${invoice}` : ""}${count ? `<br>Saldo lama: ${formatted(move.previousBalance)} ${h(move.previousUnit)}` : ""}</p>
+      <p>${h(move.reason)}${move.note ? ` · ${h(move.note)}` : ""}${invoice ? ` · ${invoice}` : ""}${count ? `<br>Saldo lama: ${formatted(move.previousBalance)} ${h(move.previousUnit)}` : ""}</p>
+      ${["BARCODE", "CORRECTION"].includes(move.source) && Number.isFinite(move.previousBalance) ? `<small>Saldo ${formatted(move.previousBalance)} → ${h(stockAmount(move.balance, move.unit))}</small>` : ""}
       <div class="stock-movement-meta">
         <div class="stock-movement-labels"><time datetime="${h(move.createdAt)}">${h(timestamp(move.createdAt))}</time>${attribution ? `<small class="stock-movement-source">${attribution}</small>` : ""}</div>
         ${correction}
@@ -433,17 +434,18 @@ export function createStockUi(c) {
     if (!button.isConnected || c.state.currentUser?.id !== userId || !currentStockView() || c.dialog.open) return;
     const { current, original, correction, issue } = details;
     const maximum = Math.abs(original.change);
-    const origin = `${original.change > 0 ? "+" : "−"}${formatted(maximum)} roll · ${h(original.actor)} · ${h(timestamp(original.createdAt))} WITA`;
+    const step = scanQuantityStep(original);
+    const origin = `${original.change > 0 ? "+" : "−"}${h(stockAmount(maximum, original.unit))} · ${h(original.actor)} · ${h(timestamp(original.createdAt))} WITA`;
     const detail = c.showMasterDialog("Koreksi Stok Barcode", `
       <form id="scan-correction-form" class="master-form" data-compact-master-form>
-        <div class="stock-entry-summary"><span>${h(original.productName)} · ${h(original.rollWidthCm)} cm</span><strong>${h(original.sku)}</strong></div>
+        <div class="stock-entry-summary"><span>${h(original.productName)}</span><strong>${h(scanMaterialInfo(original))}</strong></div>
         <p class="product-note">Mutasi asal ${origin}</p>
         ${issue ? `<p role="status">${h(issue)}${correction ? ` ${h(correction.actor)} · ${h(timestamp(correction.createdAt))} WITA.` : ""}</p>
           <div class="form-footer"><button type="button" class="secondary" data-close-stock>Tutup</button></div>`
-        : `${row(original.change > 0 ? "Roll dikeluarkan" : "Roll dikembalikan", number("quantity", maximum, "roll", `min="1" max="${maximum}" step="1" required`))}
-          <p class="product-note">Saldo saat ini <strong>${formatted(current.balance)} roll</strong>. Setiap mutasi asal memiliki satu kesempatan koreksi.</p>
+        : `${row(original.change > 0 ? "Jumlah dikeluarkan" : "Jumlah dikembalikan", number("quantity", maximum, original.unit, `min="${step}" max="${maximum}" step="${step}" required`))}
+          <p class="product-note">Saldo saat ini <strong>${h(stockAmount(current.balance, current.unit))}</strong>. Setiap mutasi asal memiliki satu kesempatan koreksi.</p>
           ${row("Alasan koreksi", '<input name="reason" maxlength="250" required>')}
-          <label class="stock-check"><input type="checkbox" name="physicalConfirmed" required> Saya sudah memeriksa kondisi fisik roll dan jumlah koreksi.</label>
+          <label class="stock-check"><input type="checkbox" name="physicalConfirmed" required> Saya sudah memeriksa kondisi fisik bahan dan jumlah koreksi.</label>
           ${stockFooter("Simpan Koreksi")}`}
       </form>`, "Stok Bahan");
     const form = detail.querySelector("#scan-correction-form");
@@ -464,7 +466,7 @@ export function createStockUi(c) {
           const latest = await c.api(path);
           if (latest.issue) throw new Error(latest.issue);
           version = latest.current.version;
-          form.querySelector(".product-note strong").textContent = `${formatted(latest.current.balance)} roll`;
+          form.querySelector(".product-note strong").textContent = stockAmount(latest.current.balance, latest.current.unit);
           form.elements.physicalConfirmed.checked = false;
         } else {
           form.querySelectorAll("input:not([type=checkbox])").forEach(input => { input.readOnly = true; });

@@ -1,6 +1,8 @@
-import { parseStockBarcode, scanModeLabel, signalStockUpdate, stockScanAccess } from "./stock-scan-rules.js";
-import { acceptsScan, deliberateClick, resetScan, reviewScan, scanDraft, scanProblem, selectScanMode, setScanQuantity, stageScannedMaterial, stockAfterScan, updateScanReview } from "./stock-scan-machine.js";
-import { createStockScanSession, escapeScanText as h, rollNumber, scanPendingKey } from "./stock-scan-session.js";
+import { parseStockBarcode, POS_STOCK_NOTICE, SCAN_REASONS, scanMaterialInfo, scanModeLabel, scanQuantityStep, scanTotals,
+  signalStockUpdate, stockAmount, stockNumber, stockScanAccess, stockUpdatedKey } from "./stock-scan-rules.js";
+import { acceptsScan, deliberateClick, needsScanReason, resetScan, reviewScan, scanDraft, scanProblem, selectScanMode,
+  setScanQuantity, setScanReason, stageScannedMaterial, stockAfterScan, updateScanReview } from "./stock-scan-machine.js";
+import { createStockScanSession, escapeScanText as h, scanPendingKey } from "./stock-scan-session.js";
 
 const get = id => document.getElementById(id);
 const reader = get("barcode-input");
@@ -14,7 +16,13 @@ const reviewTitle = get("review-title");
 const staffName = get("scan-staff");
 const finish = get("scan-review");
 const catalog = new Map();
+const controls = new Map();
 const draft = scanDraft();
+const frames = [];
+const reasonOptions = selected => '<option value="">Pilih alasan</option>' + Object.entries(SCAN_REASONS)
+  .map(([code, label]) => `<option value="${code}" ${selected === code ? "selected" : ""}>${label}</option>`).join("");
+get("review-apply-reason").innerHTML = reasonOptions();
+get("scan-pos-notice").textContent = get("review-pos-notice").textContent = POS_STOCK_NOTICE;
 let ready = false;
 let reading = false;
 let identityVersion = 0;
@@ -45,20 +53,19 @@ function connectionStatus() {
   online.dataset.status = navigator.onLine ? "good" : "bad";
   const indicator = get("scan-ready");
   if (pending || dialog.open) indicator.textContent = "Scan dijeda";
+  else if (reading) indicator.textContent = "Memproses barcode";
   else if (!ready || !navigator.onLine) indicator.textContent = "Scanner belum siap";
   else if (document.activeElement === reader) indicator.textContent = "Siap scan";
   else indicator.textContent = "Fokuskan input scanner";
   indicator.dataset.status = indicator.textContent === "Siap scan" ? "good" : "";
 }
 
-function renderRollCount() {
-  const total = [...draft.items.values()].reduce((sum, row) => sum + row.quantity, 0);
-  get("scan-roll-count").textContent = `${rollNumber(total)} roll`;
+function renderTotals() {
+  get("scan-quantity-totals").textContent = scanTotals(draft.items.values()) || "—";
 }
 
 function render() {
   const available = ready && navigator.onLine && acceptsScan(draft) && !pending && !reading;
-  reader.readOnly = reading;
   reader.disabled = !ready || !navigator.onLine || !acceptsScan(draft) || Boolean(pending);
   modeButtons.forEach(button => {
     button.disabled = !available;
@@ -72,19 +79,20 @@ function render() {
   note.disabled = !acceptsScan(draft) || Boolean(pending);
   const rows = [...draft.items.values()];
   list.innerHTML = rows.length ? `<ul class="scan-rows">${rows.map(row => `<li class="scan-row${row.materialId === draft.activeId ? " active" : ""}">
-    <div><strong>${h(row.name)}</strong><span class="muted">${h(row.rollWidthCm)} cm · ${h(row.sku)}</span></div>
-    <div class="balance"><span class="muted">Saldo</span><strong>${row.unavailable ? "—" : `${rollNumber(row.balance)} roll`}</strong></div>
+    <div><strong>${h(row.name)}</strong><span class="muted">${h(scanMaterialInfo(row))}</span>${needsScanReason(draft, row) && row.reason ? `<span class="muted">${h(SCAN_REASONS[row.reason])}</span>` : ""}</div>
+    <div class="balance"><span class="muted">Saldo</span><strong class="${row.balance < 0 ? "negative" : ""}">${row.unavailable ? "—" : h(stockAmount(row.balance, row.unit))}</strong></div>
     <div class="scan-quantity">
       <div class="scan-stepper">
-        <button type="button" data-quantity-step="-1" aria-label="Kurangi jumlah roll ${h(row.name)}" ${!available || row.quantity <= 1 ? "disabled" : ""}>−</button>
-        <input id="scan-quantity-${h(row.materialId)}" type="number" min="1" step="1" inputmode="numeric" value="${h(row.invalidQuantity ?? row.quantity)}" data-quantity="${h(row.materialId)}" aria-label="Jumlah roll ${h(row.name)}" aria-invalid="${row.invalidQuantity !== undefined}" ${!available ? "disabled" : ""}>
-        <button type="button" data-quantity-step="1" aria-label="Tambah jumlah roll ${h(row.name)}" ${!available || row.quantity >= Number.MAX_SAFE_INTEGER ? "disabled" : ""}>+</button>
+        <button type="button" data-quantity-step="-1" aria-label="Kurangi jumlah ${h(row.unit)} ${h(row.name)}" ${!available || row.quantity <= 1 ? "disabled" : ""}>−</button>
+        <input id="scan-quantity-${h(row.materialId)}" type="number" min="${scanQuantityStep(row)}" step="${scanQuantityStep(row)}" inputmode="${scanQuantityStep(row) === 1 ? "numeric" : "decimal"}" value="${h(row.invalidQuantity ?? row.quantity)}" data-quantity="${h(row.materialId)}" aria-label="Jumlah ${h(row.unit)} ${h(row.name)}" aria-invalid="${row.invalidQuantity !== undefined}" ${!available ? "disabled" : ""}>
+        <button type="button" data-quantity-step="1" aria-label="Tambah jumlah ${h(row.unit)} ${h(row.name)}" ${!available || row.quantity >= Number.MAX_SAFE_INTEGER ? "disabled" : ""}>+</button>
       </div>
     </div>
     <button class="scan-remove" type="button" data-remove="${h(row.materialId)}" aria-label="Hapus ${h(row.name)} dari draft" ${!available ? "disabled" : ""}>×</button>
   </li>`).join("")}</ul>` : '<p class="scan-empty">Bahan yang dipindai akan muncul di sini.</p>';
   get("scan-kind-count").textContent = `${rows.length} jenis bahan`;
-  renderRollCount();
+  get("scan-pos-notice").hidden = !rows.some(row => needsScanReason(draft, row));
+  renderTotals();
   connectionStatus();
 }
 
@@ -106,7 +114,24 @@ function applyQuantity(input, quantity) {
   const [decrement, increment] = input.parentElement.querySelectorAll("[data-quantity-step]");
   decrement.disabled = item.quantity <= 1;
   increment.disabled = item.quantity >= Number.MAX_SAFE_INTEGER;
-  renderRollCount();
+  renderTotals();
+}
+
+function updateReviewControls() {
+  const submitting = draft.phase === "SUBMITTING";
+  const rows = [...draft.items.values()];
+  const needsReason = rows.some(row => needsScanReason(draft, row));
+  const editReasons = needsReason && !pending && !submitting;
+  const editNote = editReasons && rows.some(row => needsScanReason(draft, row) && row.reason === "OTHER");
+  get("review-pos-notice").hidden = !needsReason;
+  get("review-reason-tools").hidden = !editReasons || rows.filter(row => needsScanReason(draft, row)).length < 2;
+  get("review-note-field").hidden = !editNote;
+  const reviewNote = get("review-note");
+  reviewNote.textContent = note.value.trim();
+  reviewNote.hidden = editNote || !reviewNote.textContent;
+  const problem = !pending && scanProblem(draft, { requireReasons: true, note: note.value });
+  get("review-validation").textContent = problem || "";
+  confirm.disabled = submitting || !navigator.onLine || (!pending && (!draft.staff || Boolean(problem)));
 }
 
 function renderReview() {
@@ -115,22 +140,23 @@ function renderReview() {
   get("review-summary").textContent = [
     draft.staff && `Staff ${draft.staff.name}`,
     `${rows.length} jenis bahan`,
-    `${rollNumber(rows.reduce((sum, row) => sum + row.quantity, 0))} roll`
+    scanTotals(rows)
   ].filter(Boolean).join(" · ");
-  const reviewNote = get("review-note");
-  reviewNote.textContent = note.value.trim();
-  reviewNote.hidden = !reviewNote.textContent;
   const incoming = draft.direction === "IN";
   const sign = incoming ? "+" : "−";
-  get("review-items").innerHTML = `<ul class="review-rows">${rows.map(row => `<li class="review-row">
-    <div><strong>${h(row.name)}</strong><span class="muted">${h(row.rollWidthCm)} cm · ${h(row.sku)}</span></div>
-    <div class="review-numbers"><strong class="${incoming ? "positive" : "negative"}">${sign}${rollNumber(row.quantity)} roll</strong><span class="muted">${row.unavailable ? h(row.unavailable) : `Saldo ${rollNumber(row.balance)} → ${rollNumber(stockAfterScan(draft.direction, row))} roll`}</span></div>
-  </li>`).join("")}</ul>`;
   const submitting = draft.phase === "SUBMITTING";
+  get("review-items").innerHTML = `<ul class="review-rows">${rows.map(row => `<li class="review-row">
+    <div><strong>${h(row.name)}</strong><span class="muted">${h(scanMaterialInfo(row))}</span>${incoming ? ""
+      : needsScanReason(draft, row) && !pending && !submitting
+        ? `<select data-review-reason="${h(row.materialId)}" aria-label="Alasan pengeluaran ${h(row.name)}">${reasonOptions(row.reason)}</select>`
+        : `<span class="muted">${h(row.stockMethod === "ROLL" ? "Buka Roll Baru" : SCAN_REASONS[row.reason] || "")}</span>`}</div>
+    <div class="review-numbers"><strong class="${incoming ? "positive" : "negative"}">${sign}${h(stockAmount(row.quantity, row.unit))}</strong><span class="muted">${row.unavailable ? h(row.unavailable) : `Saldo ${stockNumber(row.balance)} → ${h(stockAmount(stockAfterScan(draft.direction, row), row.unit))}`}</span></div>
+  </li>`).join("")}</ul>`;
   get("review-cancel").disabled = submitting || Boolean(pending);
   get("review-edit").hidden = submitting || Boolean(pending);
   confirm.textContent = submitting ? "Menyimpan…" : pending ? "Cek & ulangi" : "Konfirmasi";
-  confirm.disabled = submitting || !navigator.onLine || (!pending && (!draft.staff || Boolean(scanProblem(draft))));
+  get("review-note-input").value = note.value;
+  updateReviewControls();
   if (!dialog.open) {
     dialog.showModal();
     reviewTitle.focus();
@@ -142,6 +168,7 @@ function cancel() {
   if (pending || draft.phase === "SUBMITTING") return;
   if (dialog.open) dialog.close();
   resetScan(draft);
+  frames.length = 0;
   note.value = "";
   reader.value = "";
   message("Scan dibatalkan.");
@@ -160,8 +187,10 @@ function onReset() {
   identityVersion++;
   ready = false;
   reading = false;
+  frames.length = 0;
   pending = null;
   catalog.clear();
+  controls.clear();
   resetScan(draft);
   reader.value = "";
   note.value = "";
@@ -180,7 +209,7 @@ function restorePending(saved) {
   resetScan(draft, "ERROR");
   draft.direction = saved.body.direction;
   draft.staff = saved.staff || null;
-  draft.items = new Map(saved.items.map(item => [item.materialId, item]));
+  draft.items = new Map(saved.items.map(item => [item.materialId, { stockMethod: "ROLL", unit: "roll", ...item }]));
   note.value = saved.body.note;
   render();
   reviewMessage("Hasil penyimpanan sebelumnya belum diketahui. Periksa dengan ID transaksi yang sama.");
@@ -195,23 +224,24 @@ function onReady(user) {
   } catch {
     message("Penyimpanan browser tidak tersedia. Periksa izin browser sebelum mengonfirmasi.", "error");
   }
-  loadCatalog();
+  loadControls();
 }
 
-async function loadCatalog() {
+async function loadControls() {
   const version = identityVersion;
-  message("Memuat bahan Per Roll…");
+  message("Menyiapkan Stock Scan…");
   retry.hidden = true;
   try {
-    const result = await session.api("/api/stock/scan/catalog");
+    const result = await session.api("/api/stock/scan/controls");
     if (identityVersion !== version) return;
-    result.materials.forEach(material => catalog.set(material.materialId, material));
+    controls.clear();
+    result.controls.forEach(control => controls.set(control.code, control));
     ready = true;
-    message(result.materials.length ? "" : "Belum ada bahan Per Roll dengan saldo dan lebar yang valid.");
+    message("");
   } catch (error) {
     if (identityVersion !== version) return;
     retry.hidden = false;
-    message(error.message || "Daftar bahan gagal dimuat.", "error");
+    message(error.message || "Stock Scan belum siap.", "error");
   }
   if (identityVersion === version) {
     render();
@@ -220,8 +250,8 @@ async function loadCatalog() {
 }
 
 async function handleBarcode(code) {
-  const token = parseStockBarcode(code);
-  if (!token) throw new Error("Barcode tidak dikenal.");
+  const token = parseStockBarcode(code, controls);
+  if (!token) throw new Error("Barcode tidak dikenal. Gunakan label numerik Stock Scan.");
   if (token.type === "command") {
     if (token.value === "CANCEL") return cancel();
     if (token.value === "REVIEW") return openReview();
@@ -231,7 +261,12 @@ async function handleBarcode(code) {
   }
   if (token.type === "quantity") {
     setScanQuantity(draft, draft.activeId, token.value);
-    message(`Jumlah bahan aktif diatur ke ${token.value} roll.`);
+    message(`Jumlah bahan aktif diatur ke ${stockAmount(token.value, draft.items.get(draft.activeId).unit)}.`);
+    return;
+  }
+  if (token.type === "reason") {
+    setScanReason(draft, draft.activeId, token.value);
+    message(`Alasan bahan aktif diatur ke ${SCAN_REASONS[token.value]}.`);
     return;
   }
   if (token.type === "staff") {
@@ -239,7 +274,7 @@ async function handleBarcode(code) {
     draft.staff = null;
     const { staff } = await session.api(`/api/stock/scan/staff/${encodeURIComponent(token.value)}`);
     if (version !== identityVersion) return;
-    draft.staff = { name: staff.name, barcode: token.value };
+    draft.staff = { name: staff.name, role: staff.role, barcode: token.value };
     message("");
     return;
   }
@@ -253,7 +288,7 @@ async function handleBarcode(code) {
   }
   const alreadyStaged = draft.items.has(material.materialId);
   stageScannedMaterial(draft, material);
-  message(`${material.name} ${material.rollWidthCm} cm ${alreadyStaged ? "aktif kembali" : "terbaca"}.`);
+  message(`${material.name} ${alreadyStaged ? "aktif kembali" : "terbaca"}.`);
 }
 
 function makePending() {
@@ -263,7 +298,7 @@ function makePending() {
       requestId: crypto.randomUUID(),
       direction: draft.direction,
       staffBarcode: draft.staff.barcode,
-      items: items.map(({ materialId, quantity, version }) => ({ materialId, quantity, version })),
+      items: items.map(({ materialId, barcode, quantity, version, reason }) => ({ materialId, barcode, quantity, version, reason })),
       note: note.value.trim()
     },
     items,
@@ -306,7 +341,7 @@ async function submitReview(event) {
       resolvePending(id, stored);
       for (const movement of response.movements) {
         const item = draft.items.get(movement.materialId);
-        catalog.set(movement.materialId, { ...item, balance: movement.balance, version: movement.balanceVersion });
+        if (item?.barcode && !response.replayed) catalog.set(item.barcode, { ...item, balance: movement.balance, version: movement.balanceVersion });
       }
       dialog.close();
       resetScan(draft, "SUCCESS");
@@ -315,9 +350,15 @@ async function submitReview(event) {
       signalStockUpdate();
       render();
       focusReader();
-      message(`${scanModeLabel(response.direction)} tersimpan. ${rollNumber(response.movements.reduce((sum, row) => sum + Math.abs(row.change), 0))} roll tercatat di Mutasi Stok.`, "success");
+      message(`${scanModeLabel(response.direction)} tersimpan. ${scanTotals(response.movements, row => Math.abs(row.change))} tercatat di Mutasi Stok.`, "success");
     } catch (error) {
       if (version !== identityVersion) return;
+      if (error.code === "SCAN_LEGACY_EXPIRED") {
+        resolvePending(id, stored);
+        cancel();
+        message(error.message, "error");
+        return;
+      }
       if (["SCAN_STAFF_REQUIRED", "SCAN_STAFF_INVALID"].includes(error.code)) {
         resolvePending(id, stored);
         draft.staff = null;
@@ -332,8 +373,8 @@ async function submitReview(event) {
         resolvePending(id, stored);
         updateScanReview(draft, error.materials || []);
         for (const { materialId, current } of error.materials || []) {
-          if (current) catalog.set(materialId, current);
-          else catalog.delete(materialId);
+          if (current?.barcode) catalog.set(current.barcode, current);
+          else catalog.delete(draft.items.get(materialId)?.barcode);
         }
         reviewMessage(error.message);
       } else {
@@ -358,17 +399,28 @@ async function submitReview(event) {
 reader.addEventListener("keydown", async event => {
   if (event.key !== "Enter" || event.isComposing) return;
   event.preventDefault();
-  if (event.repeat || !acceptsScan(draft) || pending || reading || !ready) return;
-  const version = identityVersion;
+  if (event.repeat || !acceptsScan(draft) || pending || !ready) return;
   const code = reader.value;
   reader.value = "";
   if (!code.trim()) return;
+  if (frames.length >= 20) {
+    message("Scanner masih memproses antrean. Pindai ulang kode terakhir setelah siap.", "error");
+    return;
+  }
+  frames.push(code);
+  if (reading) return;
+  const version = identityVersion;
   reading = true;
-  reader.readOnly = true;
-  try { await handleBarcode(code); }
-  catch (error) { if (identityVersion === version) message(error.message, "error"); }
+  connectionStatus();
+  try {
+    while (frames.length && identityVersion === version && acceptsScan(draft) && !pending) {
+      try { await handleBarcode(frames.shift()); }
+      catch (error) { if (identityVersion === version) message(error.message, "error"); }
+    }
+  }
   finally {
     if (identityVersion === version) {
+      frames.length = 0;
       reading = false;
       render();
       focusReader();
@@ -397,7 +449,7 @@ list.onclick = event => {
   if (quantityStep) {
     const input = button.parentElement.querySelector("[data-quantity]");
     const { quantity } = draft.items.get(input.dataset.quantity);
-    applyQuantity(input, quantity + Number(quantityStep));
+    applyQuantity(input, Number((quantity + Number(quantityStep)).toFixed(4)));
     if (event.detail > 0) focusReader();
   } else if (remove) {
     draft.items.delete(remove);
@@ -432,19 +484,36 @@ dialog.oncancel = event => {
 dialog.addEventListener("keydown", event => {
   if (event.key === "Enter") event.preventDefault();
 }, true);
+get("review-items").onchange = event => {
+  const input = event.target;
+  if (!input.dataset.reviewReason || pending) return;
+  setScanReason(draft, input.dataset.reviewReason, input.value);
+  updateReviewControls();
+};
+get("review-apply-reason").onchange = event => {
+  if (pending || !event.target.value) return;
+  for (const item of draft.items.values()) if (needsScanReason(draft, item)) setScanReason(draft, item.materialId, event.target.value);
+  event.target.value = "";
+  renderReview();
+};
+get("review-note-input").oninput = event => {
+  note.value = event.target.value;
+  updateReviewControls();
+};
 confirm.onclick = submitReview;
-retry.onclick = loadCatalog;
+retry.onclick = loadControls;
 for (const event of ["online", "offline"]) window.addEventListener(event, () => {
   render();
   if (dialog.open) renderReview();
   if (event === "online") {
-    if (session.user() && !ready) loadCatalog();
+    if (session.user() && !ready) loadControls();
     focusReader();
   }
 });
 window.addEventListener("storage", event => {
   const id = session.user()?.id;
   if (!id) return;
+  if (event.key === stockUpdatedKey) catalog.clear();
   if (event.key === scanPendingKey(id) && event.newValue && draft.phase !== "SUBMITTING" && !pending) {
     if (!draft.items.size) restorePending(JSON.parse(event.newValue));
     else message("Ada transaksi yang sedang diproses di tab lain. Periksa hasilnya sebelum mengonfirmasi draft ini.");
