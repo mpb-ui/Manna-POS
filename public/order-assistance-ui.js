@@ -169,7 +169,7 @@ export function createOrderAssistance(c) {
       m.element.querySelector('[data-stock]')?.addEventListener('click',()=>showStock(quote.stock));
       m.element.querySelector('[data-use]').onclick=async()=>{
         if(c.state.cart.length&&!await confirm('Ganti isi pesanan?','Produk dalam pesanan yang sedang diisi akan diganti dengan repeat order.','Ya, Gunakan Repeat Order'))return;
-        m.close();c.useRepeat(quote);c.toast('Repeat order disiapkan. Periksa file, deadline, dan harga terbaru.');
+        m.close();c.useRepeat(quote);c.toast({ type: 'info', title: 'Repeat order disiapkan', description: 'Periksa file, deadline, dan harga terbaru.' });
       };
     }catch(error){if(uid===identity())c.toast(error.message,'error');}
   }
@@ -201,7 +201,7 @@ export function createOrderAssistance(c) {
   async function checkBeforeAdvance(id){
     try{
       const data=await c.api(`/api/orders/${id}/assistance`);
-      if(data.hold){c.toast('Pesanan masih tertahan: '+holdLabel(data.hold.reason)+'. Lepaskan penanda setelah kendala selesai.','error');return {allow:false};}
+      if(data.hold){c.toast({ type: 'warning', title: 'Pesanan masih tertahan', description: holdLabel(data.hold.reason)+'. Lepaskan penanda setelah kendala selesai.', key: `order:hold:${id}` });return {allow:false};}
       return {allow:true,outstanding:data.outstanding};
     }catch(error){c.toast(error.message,'error');return {allow:false};}
   }

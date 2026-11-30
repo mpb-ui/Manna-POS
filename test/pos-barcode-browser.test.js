@@ -230,7 +230,12 @@ test("Chromium Barcode POS: registrasi saat OFF, HID global, repricing, dialog, 
   for (const [code, message] of [["99999999", /tidak ditemukan/], ["MAT:mat-art260", /Stock Scan/], ["CMD:OUT", /Stock Scan/]]) {
     await page.locator("h2").filter({ hasText: "Ringkasan Pesanan" }).click();
     await hid(code);
-    await toast.getByText(message).waitFor();
+    const warning = toast.locator('.toast-card').first();
+    await warning.getByText(message).waitFor();
+    assert.equal(await warning.getAttribute('data-state'), 'warning');
+    const title = await warning.locator('.toast-title').innerText();
+    await warning.getByRole('button', { name: 'Tutup notifikasi' }).click();
+    await toast.locator('.toast-title').getByText(title, { exact: true }).waitFor({ state: 'detached' });
   }
   assert.equal(await cart.count(), 1);
 
@@ -258,7 +263,8 @@ test("Chromium Barcode POS: registrasi saat OFF, HID global, repricing, dialog, 
   await page.locator(`.atk-pick[data-flat-product="${envelope.id}"]`).waitFor();
   await page.getByRole("tab", { name: "Home", exact: true }).click();
   await hid(ean);
-  await toast.getByText("Pulpen Standard Hitam ditambahkan · Jumlah 5 pcs").waitFor();
+  await page.waitForFunction(() => document.querySelector("[data-cart-quantity]")?.value === "5");
+  assert.equal(await toast.getByText(/ditambahkan · Jumlah/).count(), 0);
   await shot("02-pos-on.png");
   await toast.waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 390, height: 844 });

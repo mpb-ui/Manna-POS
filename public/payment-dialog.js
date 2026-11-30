@@ -87,6 +87,7 @@ export function paymentDialogHtml(order, options) {
     <button type="button" class="detail-close" aria-label="Tutup pembayaran"><img src="/assets/print-config/imgX.svg" alt=""></button>
   </header>
   <div class="detail-body payment-layout">${paymentSummaryHtml(order, options)}${paymentFormHtml(order, options)}</div>
+  <p class="operation-error" data-payment-error hidden></p>
   <footer class="detail-actions">
     <div class="payment-footer-summary" aria-live="polite" aria-atomic="true">
       <span class="payment-status" data-payment-status>Belum Lunas</span>
