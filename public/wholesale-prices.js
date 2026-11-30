@@ -1,8 +1,6 @@
 import { effectivePriceTiers, wholesaleBasis, usesPrintAreaTier } from './product-pricing.js';
-import { finishingUnit } from './finishing-pricing.js';
 export { effectivePriceTiers } from './product-pricing.js';
 
-const number = value => Number(value).toLocaleString('id-ID', {maximumFractionDigits:4});
 const money = value => 'Rp' + Number(value).toLocaleString('id-ID', {maximumFractionDigits:0});
 
 export function wholesalePriceRows(tiers, retailPrice, basis = 'quantity') {
@@ -25,21 +23,6 @@ export function wholesalePriceRows(tiers, retailPrice, basis = 'quantity') {
   return rows;
 }
 
-function appendFinishingTiers(details, product) {
-  const finishings = product.finishing?.filter(finish => finish.priceTiers?.length) || [];
-  if (!finishings.length) return;
-  const table = document.createElement('table');
-  table.className = 'wholesale-finishing-rates';
-  table.innerHTML = '<caption>Grosir finishing</caption><thead><tr><th scope="col">FINISHING</th><th scope="col">JUMLAH</th><th scope="col">HARGA SATUAN</th></tr></thead><tbody></tbody>';
-  const body = table.tBodies[0];
-  for (const finish of finishings) for (const tier of finish.priceTiers) {
-    const row = body.insertRow();
-    const range = tier.max == null ? `≥ ${number(tier.min)}` : `${number(tier.min)}–${number(tier.max)}`;
-    for (const value of [finish.name, `${range} ${finishingUnit(finish)}`, money(tier.price)]) row.insertCell().textContent = value;
-  }
-  details.append(table);
-}
-
 export function updateWholesalePrices({ scope, product, line, fixedVariant, materialVariant, combination }) {
   const printField = scope?.querySelector('[data-print-wholesale]');
   const field = printField || scope?.querySelector('.quantity-field');
@@ -52,7 +35,6 @@ export function updateWholesalePrices({ scope, product, line, fixedVariant, mate
     details = document.createElement('details'); details.className = 'wholesale-prices';
     details.innerHTML = '<summary><span class="wholesale-current">Harga Satuan <strong></strong> <span class="wholesale-price-unit"></span></span><span class="wholesale-expand"><span>Lihat semua</span><span class="wholesale-chevron ui-chevron" aria-hidden="true"></span></span></summary><p class="wholesale-quantity-note" data-wholesale-quantity></p><table aria-label="Tingkat harga produk"><thead><tr><th scope="col">JUMLAH</th><th scope="col">HARGA SATUAN</th></tr></thead><tbody></tbody></table><small class="wholesale-discount-note hidden">Harga tabel sebelum diskon produk.</small>';
     details.addEventListener('toggle', () => { details.querySelector('.wholesale-expand > span').textContent = details.open ? 'Tutup' : 'Lihat semua'; });
-    if (printField && product.priceBasis !== 'unit') appendFinishingTiers(details, product);
     if (printField) field.append(details);
     else {
       const control = field.querySelector('.sheet-quantity-row') || field.querySelector('.quantity-control');

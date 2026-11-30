@@ -1,5 +1,7 @@
+export const activeFinishing = finishing => Boolean(finishing && finishing.active !== false && !finishing.deletedAt);
+
 export function canUseProductFinishing(finishing, { category, categoryId, current }) {
-  if (!finishing || finishing.active === false || finishing.deletedAt || !finishing.categories?.includes(category)) return false;
+  if (!activeFinishing(finishing) || !finishing.categories?.includes(category)) return false;
   // Curated paper SKUs already encode print sides and the applicable lamination.
   if (categoryId !== "print-a3" || current?.category !== category || current.a3Kind !== "paper" || !current.a3Family ||
       current.finishingIds?.includes(finishing.id)) return true;

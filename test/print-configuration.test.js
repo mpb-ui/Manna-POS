@@ -8,6 +8,7 @@ import { calculateLine, calculateOrder } from '../lib/domain.js';
 import { addCartLine } from '../public/cart.js';
 import { PRINT_ROLL_VERSION } from '../public/outdoor-sizing.js';
 import { printFinishingSections } from '../public/print-finishing.js';
+import { calculateFinishingQuantity, finishingQuantitySource } from '../public/finishing-pricing.js';
 import { rollConfigurationHtml } from '../public/roll-configurator.js';
 import { configurationActions } from '../public/product-configurator.js';
 import { secureFetch as fetch } from './helpers/http.js';
@@ -141,6 +142,56 @@ test('finishing cards and roll details represent the actual product options', ()
   assert.match(modal, /<summary aria-controls="roll-plan">Detail perhitungan/);
   assert.match(modal, /data-print-wholesale[\s\S]*data-roll-error/);
   assert.match(configurationActions('<input id="quantity">'), /print-action-bar[\s\S]*id="quantity"[\s\S]*id="add-item"/);
+});
+
+test('sumber jumlah eksplisit mengalahkan fallback lama dalam katalog apa pun', () => {
+  const legacy = {type:'LAMINATING',rule:'sheet'};
+  const unclassified = {...paper, a3Kind:null};
+  assert.equal(finishingQuantitySource(legacy,paper), 'product');
+  assert.equal(finishingQuantitySource(legacy,unclassified), 'manual');
+  for (const p of [paper, unclassified, banner, matte]) {
+    assert.equal(finishingQuantitySource({...legacy,quantitySource:'product'},p,{legacyLine:true}), 'product');
+    assert.equal(finishingQuantitySource({...legacy,quantitySource:'manual'},p), 'manual');
+    assert.equal(finishingQuantitySource({...legacy,rule:'area',quantitySource:'size'},p), 'size');
+  }
+  const dimensions = {width:1.5,length:2,imageWidthCm:110,imageLengthCm:150,area:3};
+  const legacyRoll = {id:'fin-lf-kiss',name:'Kisscut LF',rule:'area'};
+  assert.equal(finishingQuantitySource(legacyRoll,matte), 'size');
+  assert.equal(finishingQuantitySource(legacyRoll,matte,{legacyLine:true}), 'manual');
+  assert.deepEqual(calculateFinishingQuantity(legacyRoll,matte,dimensions,2,{units:2.5}), {units:2.5});
+  assert.deepEqual(calculateFinishingQuantity({rule:'area'},matte,dimensions,2,{units:1}), {units:6});
+  const measured = calculateFinishingQuantity(legacyRoll,matte,dimensions,2,{unitsPerProduct:1});
+  assert.deepEqual([measured.units, Number(measured.unitsPerProduct.toFixed(4))], [3.3,1.65]);
+  assert.deepEqual(calculateFinishingQuantity({...legacy,quantitySource:'product'},unclassified,dimensions,4,{units:99}), {units:4,unitsPerProduct:1});
+  assert.equal(calculateFinishingQuantity({rule:'area',quantitySource:'size'},matte,dimensions,2,{units:99}).units, 3.3);
+  for (const [rule, perProduct] of [['length',1.5],['width',1.1],['top_bottom',2.2],['left_right',3],['perimeter',5.2]]) {
+    const amount = calculateFinishingQuantity({rule,quantitySource:'size'},matte,dimensions,2,{unitsPerProduct:99});
+    assert.deepEqual([Number(amount.unitsPerProduct.toFixed(4)),amount.units], [perProduct,perProduct * 2]);
+  }
+});
+
+test('kombinasi exclusive baru ditolak dan pasangan pada item lama tetap dapat disimpan', () => {
+  const finishings = ['a','b','c'].map(id => ({id,name:id,type:'LAMINATING',rule:'sheet',quantitySource:'product',price:15000}));
+  const p = {...paper, finishing:finishings};
+  const legacy = {...p,finishing:finishings.map(({quantitySource,...finish})=>finish)};
+  const priorInput = {productId:p.id,quantity:2,finishing:[{id:'a',units:2,note:'depan'},{id:'b',units:1,note:'belakang'}]};
+  const first = calculateLine(legacy,priorInput);
+  assert.throws(() => calculateLine(p,priorInput), /maksimal satu Laminating/);
+  const line = {productId:p.id,itemId:'item-lama',quantity:2,finishing:first.finishing.map(finish => ({...finish,unitsPerProduct:1}))};
+  const historical = [{...first,itemId:line.itemId}];
+  assert.throws(() => calculateOrder([p],[line]), /maksimal satu Laminating/);
+  const retained = calculateOrder([p],[{...priorInput,itemId:line.itemId}],[],historical).items[0];
+  assert.deepEqual(retained.finishing,first.finishing);
+  const edited = calculateOrder([p],[line],[],historical).items[0];
+  assert.deepEqual(edited.finishing.map(finish => [finish.id,finish.units,finish.subtotal,finish.note]),
+    [['a',2,30000,'depan'],['b',2,30000,'belakang']]);
+  const other = {...line,finishing:[line.finishing[0],{id:'c',unitsPerProduct:1}]};
+  assert.throws(() => calculateOrder([p],[other],[],historical), /maksimal satu Laminating/);
+  const unavailable = {...p,finishing:[finishings[0],{...finishings[1],active:false},finishings[2]]};
+  assert.throws(() => calculateOrder([unavailable],[line],[],historical), /sudah tidak tersedia/);
+  const remaining = {...line,finishing:[line.finishing[0]]};
+  assert.equal(calculateOrder([unavailable],[remaining],[],historical).items[0].finishingTotal,30000);
+  assert.equal(first.finishing.length,2);
 });
 
 test('banner catalog migration links the missing default options and preserves configured selections', async () => {

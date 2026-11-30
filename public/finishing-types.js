@@ -1,4 +1,4 @@
-// Display classification only: pricing rule, material use and stock timing are independent.
+// The type groups selection. Pricing, material use and stock timing are independent.
 export const FINISHING_TYPES = [
   { id:'CUTTING', label:'Cutting' },
   { id:'LAMINATING', label:'Laminating' },
@@ -19,6 +19,7 @@ export function validateFinishingType(value, fallback = 'FINISHING') {
   return value;
 }
 export const finishingTypeLabel = finishing => FINISHING_TYPES.find(type => type.id === finishingType(finishing)).label;
+export const exclusiveFinishingType = type => type === 'CUTTING' || type === 'LAMINATING';
 export function groupFinishingTypes(finishings) {
   return FINISHING_TYPES.map(type => ({...type,items:finishings.filter(item=>finishingType(item)===type.id)})).filter(group=>group.items.length);
 }

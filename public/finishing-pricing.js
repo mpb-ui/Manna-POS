@@ -33,10 +33,14 @@ export function validateFinishingSource(source, rule) {
   return source;
 }
 
-export function finishingQuantitySource(finish, product) {
+export function finishingQuantitySource(finish, product, { legacyLine = false } = {}) {
   if (finish.quantitySource) return finish.quantitySource;
-  if (finish.rule === 'area' && !manualLfCutting(finish)) return 'size';
-  if (['paper', 'sticker'].includes(product.a3Kind) && ['free', 'sheet'].includes(finish.rule)) return 'product';
+  if (finish.rule === 'area') {
+    const manual = legacyLine ? manualAreaFinishing(finish) : manualLfCutting(finish);
+    return manual ? 'manual' : 'size';
+  }
+  // Historical print SKUs defaulted these unconfigured tariffs to one per sheet.
+  if (!legacyLine && ['paper', 'sticker'].includes(product.a3Kind) && ['free', 'sheet'].includes(finish.rule)) return 'product';
   return 'manual';
 }
 
@@ -66,6 +70,23 @@ export function totalFinishingUnits(units, quantity) {
   return Number((units * quantity).toFixed(4));
 }
 
+export function calculateFinishingQuantity(finish, product, dimensions, quantity, input, { preserveLegacyTotal = false } = {}) {
+  const automatic = finish.quantitySource === 'product' || finish.quantitySource === 'size';
+  if (input.unitsPerProduct != null || (automatic && !preserveLegacyTotal)) {
+    const unitsPerProduct = finishingUnitsPerProduct(finish, product, dimensions, input.unitsPerProduct ?? 1);
+    const units = totalFinishingUnits(unitsPerProduct, quantity);
+    if (!Number.isFinite(units) || units <= 0) throw new Error('Jumlah finishing tidak valid');
+    return { units, unitsPerProduct };
+  }
+  // Orders and older clients can carry totals instead of quantities per product.
+  let units;
+  if (manualAreaFinishing(finish) || finish.rule === 'free') units = Math.max(1, Number(input.units || 1));
+  else if (finish.rule === 'area') units = totalFinishingUnits(dimensions.area, quantity);
+  else units = Math.max(0, Number(input.units || 0));
+  if (!Number.isFinite(units)) throw new Error('Jumlah finishing tidak valid');
+  return { units };
+}
+
 export function normalizeFinishingTiers(value = []) {
   if (!Array.isArray(value) || value.length > 10) throw new Error("Maksimal 10 tingkat grosir finishing");
   const tiers = value.map((tier) => {
@@ -82,7 +103,9 @@ export function normalizeFinishingTiers(value = []) {
   return tiers;
 }
 
-export function finishingPriceForUnits(finishing, units) {
+export function finishingRateForUnits(finishing, units) {
   const tier = (finishing.priceTiers || []).find((item) => units >= item.min && (item.max == null || units <= item.max));
-  return tier ? Number(tier.price) : Number(finishing.price || 0);
+  return { tier, price: tier ? Number(tier.price) : Number(finishing.price || 0) };
 }
+
+export const finishingPriceForUnits = (finish, units) => finishingRateForUnits(finish, units).price;

@@ -41,7 +41,7 @@ import { imageGeometry, supportsOutdoorAllowance, supportsAutoRollWidth, suggest
 import { supportsRollPlacement, supportsOutdoorPlacement, selectRollPlacement, rollPlacementNote } from "./roll-placement.js";
 import { rollConfigurationHtml, syncRollConfigurator, bindRollDetails } from "./roll-configurator.js";
 import { printFinishingSections, readPrintFinishings, restorePrintFinishings, bindPrintFinishings } from "./print-finishing.js";
-import { configurationSection, configurationFinishing, configurationDesign, configurationNotes, configurationActions, bindConfigurationNotes } from "./product-configurator.js";
+import { configurationSection, configurationDesign, configurationNotes, configurationActions, bindConfigurationNotes } from "./product-configurator.js";
 import { bindShirtStockSelection } from "./dtf-stock-selection.js";
 import { MAX_DTF_VARIANTS, dtfSizeSurcharge, dtfLinePrice, dtfWholesaleTier } from "./dtf-variants.js";
 import { dtfProductEditor } from "./dtf-product-editor.js";
@@ -62,7 +62,7 @@ import { openPurchaseOrder } from "./po-documents.js";
 import { mountAssets, openAssetForm, openAssetDetail } from "./assets-ui.js";
 import { createOrderAssistance, briefingProfileOptions } from "./order-assistance-ui.js";
 import { needsFile, cancelled, paymentHistoryVisible } from "./order-rules.js";
-import { finishingPriceForUnits, normalizeFinishingTiers, manualAreaFinishing, manualLfCutting, FINISHING_SOURCES, FINISHING_SIZE_RULES } from "./finishing-pricing.js";
+import { normalizeFinishingTiers, FINISHING_SOURCES, FINISHING_SIZE_RULES } from "./finishing-pricing.js";
 import { mountEmployees, hasUnsavedPayroll, discardPayrollDrafts, clearEmployeeSession } from "./employees-ui.js";
 import { createToastProvider, reportOperationError } from "./toast.js";
 installDatePickers();
@@ -312,16 +312,6 @@ function productBase(product, width, length, quantity, fixedVariant = null, mate
   const unitPrice = promoPrice(product, originalUnitPrice);
   return { billed, units, wholesaleQuantity:pricingQuantity, total: units * unitPrice, unitPrice, originalUnitPrice, tier, discountApplied: unitPrice < originalUnitPrice };
 }
-function suggestedFinishUnits(finish, width, length) {
-  if (finish.rule === "free") return 1;
-  if (finish.rule === "point") return 4;
-  if (finish.rule === "perimeter") return Math.ceil((Number(width) + Number(length)) * 2);
-  if (finish.rule === "top_bottom") return Math.ceil(Number(width) * 2);
-  if (finish.rule === "left_right") return Math.ceil(Number(length) * 2);
-  if (finish.rule === "length") return Math.ceil(Number(length));
-  return 1;
-}
-
 function quantitySelectorHtml(unit = "Lembar") {
   if (/^lbr$/i.test(unit)) unit = "lembar";
   const product = selectedProduct();
@@ -339,54 +329,6 @@ function imageMeasurementHtml(product, includeQuantity = true) {
     ? `<div class="measurement-row outdoor-width-row">${width}<label class="field allowance-field"><span>Lebihan / sisi</span><span class="input-with-unit"><input id="allowance" type="number" min="0" step="any" value="0" required aria-label="Lebihan per sisi"><b>cm</b></span></label>${material}</div><div class="measurement-row outdoor-length-row">${length}${billed}</div>`
     : `<div class="measurement-row image-dimension-row">${width}${length}${billed}</div><div class="measurement-row material-dimension-row">${material}</div>`;
   return `<div class="image-measurements${outdoor ? ' outdoor-measurements' : ''}">${rows}${includeQuantity ? quantitySelectorHtml() : ""}</div>`;
-}
-
-function posFinishingRowHtml(product, selected = null) {
-  const finish = product.finishing.find(item => item.id === selected?.id);
-  const options = `<option value="">Pilih finishing…</option>${product.finishing.map(item => `<option value="${escapeHtml(item.id)}" ${item.id === finish?.id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}`;
-  return `<div class="finish-dropdown-row" data-finish-option="${escapeHtml(finish?.id || "")}"><div class="finish-dropdown-main"><select data-finish-select aria-label="Pilihan finishing">${options}</select>${finish ? `<input type="checkbox" id="f-${escapeHtml(finish.id)}" value="${escapeHtml(finish.id)}" checked hidden><small data-finishing-price="${escapeHtml(finish.id)}"></small><div class="qty-stepper" data-stepper="${escapeHtml(finish.id)}"><button type="button" data-minus="${escapeHtml(finish.id)}" ${finish.rule === "area" && !manualAreaFinishing(finish) ? "disabled" : ""}>−</button><input type="number" min="1" step="${manualAreaFinishing(finish) ? "0.1" : "1"}" data-finish-qty="${escapeHtml(finish.id)}" value="${Number(selected?.units || 1)}" aria-label="Jumlah ${escapeHtml(finish.name)}" ${finish.rule === "area" && !manualAreaFinishing(finish) ? "readonly" : ""}><button type="button" data-plus="${escapeHtml(finish.id)}" ${finish.rule === "area" && !manualAreaFinishing(finish) ? "disabled" : ""}>+</button></div><button type="button" class="finish-note-toggle" data-finish-note-toggle="${escapeHtml(finish.id)}">Catatan</button>` : ""}<button type="button" class="finish-remove" data-remove-finish aria-label="Hapus finishing">×</button></div>${finish ? `<div class="finish-note-row ${selected?.note ? "" : "hidden"}" data-finish-note-row="${escapeHtml(finish.id)}"><input type="text" data-finish-note="${escapeHtml(finish.id)}" value="${escapeHtml(selected?.note || "")}" placeholder="Catatan khusus ${escapeHtml(finish.name)}"></div>` : ""}</div>`;
-}
-
-function finishingHtml(product) {
-  if (!product.finishing.length) return '<span class="note">Tidak ada finishing tambahan untuk bahan ini.</span>';
-  return posFinishingRowHtml(product);
-}
-
-function bindFinishingDropdown(product) {
-  const grid = document.querySelector("#finishing-grid");
-  if (!grid) return;
-  const syncOptions = () => {
-    const selected = [...grid.querySelectorAll("[data-finish-select]")].map(select => select.value).filter(Boolean);
-    grid.querySelectorAll("[data-finish-select]").forEach(select => [...select.options].forEach(option => { option.disabled = Boolean(option.value && option.value !== select.value && selected.includes(option.value)); }));
-  };
-  document.querySelector("#add-finishing")?.addEventListener("click", () => {
-    const empty = grid.querySelector('[data-finish-option=""] select');
-    if (empty) return empty.focus();
-    if (grid.querySelectorAll("[data-finish-select]").length >= product.finishing.length) return;
-    grid.insertAdjacentHTML("beforeend", posFinishingRowHtml(product)); syncOptions(); grid.lastElementChild.querySelector("select").focus();
-  });
-  grid.addEventListener("change", event => {
-    const select = event.target.closest("[data-finish-select]");
-    if (!select) return;
-    const row = select.closest("[data-finish-option]");
-    const duplicates = [...grid.querySelectorAll("[data-finish-select]")].filter(other => other !== select && other.value === select.value);
-    if (select.value && duplicates.length) { select.value = row.dataset.finishOption; return; }
-    row.outerHTML = posFinishingRowHtml(product, select.value ? { id: select.value } : null);
-    if (select.value) toggleFinishing(document.getElementById(`f-${select.value}`));
-    syncOptions(); updatePreview();
-  });
-  grid.addEventListener("input", updatePreview);
-  grid.addEventListener("click", event => {
-    const button = event.target.closest("button"); if (!button) return;
-    const row = button.closest("[data-finish-option]");
-    if (button.hasAttribute("data-remove-finish")) { row.remove(); syncOptions(); updatePreview(); return; }
-    if (button.hasAttribute("data-finish-note-toggle")) { const notes = row.querySelector(".finish-note-row"); notes.classList.toggle("hidden"); if (!notes.classList.contains("hidden")) notes.querySelector("input").focus(); return; }
-    if (button.hasAttribute("data-minus") || button.hasAttribute("data-plus")) {
-      const input = row.querySelector("[data-finish-qty]"); const step = Number(input.step || 1);
-      input.value = Math.max(1, Number((Number(input.value || 1) + (button.hasAttribute("data-plus") ? step : -step)).toFixed(4))); updatePreview();
-    }
-  });
-  syncOptions();
 }
 
 function fixedSizeMeasurementHtml(product, includeQuantity = true) {
@@ -574,7 +516,11 @@ function productConfigurationHtml(product) {
   if (product.dtfShirt) return dtfShirtConfigurationHtml(product);
   if (configurationEditingLine && plainRetailLine(configurationEditingLine) && allowsQuickQuantity(product) && !product.finishing.length) return `<div class="product-config">${configurationSection(1,"JUMLAH",quantitySelectorHtml(product.unitName || "pcs"))}${configurationNotes()}${configurationActions()}</div>`;
   const printConfig = usesPrintConfiguration(product);
-  const printFinishing = printConfig ? printFinishingSections(product, 2, escapeHtml, {outdoor:supportsOutdoorPlacement(product)}) : null;
+  const printFinishing = printFinishingSections(product, 2, escapeHtml, {
+    outdoor: supportsOutdoorPlacement(product),
+    legacyLine: !printConfig,
+    previous: configurationEditingLine?.productId === product.id ? configurationEditingLine.finishing : []
+  });
   if (supportsRollPlacement(product)) return rollConfigurationHtml(product, {
     escapeHtml, finishing:printFinishing.html, designStep:printFinishing.next, files:fileServicesHtml(product),
     options:materialVariantOptionsHtml(product)+subVariantOptionsHtml(product)+choiceGroupsHtml(product)
@@ -587,14 +533,12 @@ function productConfigurationHtml(product) {
     ? fixedSizeMeasurementHtml(product, !printConfig) : isUnit ? hasMaterialChoice || printConfig ? "" : unitQuantity : imageMeasurementHtml(product, !hasMaterialChoice && !printConfig);
   const measurementTitle = product.templateProduct ? "PILIHAN VARIAN" : printConfig ? "CETAK" : "UKURAN & JUMLAH";
   const productNote = String(supportsOutdoorAllowance(product) ? String(product.note || "").replace(/Minimum\s+1\s*[×x]\s*1\s*m\.?\s*/gi, "") : product.note || "");
-  const measurementContent = `${product.a3Kind ? a3ConfigurationOptionsHtml(product) : ""}${measurement}${materialVariantOptionsHtml(product)}${subVariantOptionsHtml(product)}${hasMaterialChoice && !printConfig ? isUnit ? unitQuantity : areaQuantity : ""}${choiceGroupsHtml(product)}${productNote && !printConfig ? `<p class="product-note" id="product-note">${escapeHtml(productNote)}</p>` : ""}${printConfig ? '<div data-print-wholesale></div><p class="roll-error hidden" data-print-error role="status"></p>' : ''}`;
-  let step = 1;
-  const main = configurationSection(step++, measurementTitle, measurementContent + (product.sheetCalculatorEnabled ? sheetCalculatorHtml(product) : ''), {className:product.sheetCalculatorEnabled?'sheet-config-layout':''});
-  const finishing = printFinishing ? printFinishing.html : product.finishing.length ? configurationFinishing(step++, finishingHtml(product)) : "";
-  if (printFinishing) step = printFinishing.next;
+  const measurementContent = `${product.a3Kind ? a3ConfigurationOptionsHtml(product) : ""}${measurement}${materialVariantOptionsHtml(product)}${subVariantOptionsHtml(product)}${hasMaterialChoice && !printConfig ? isUnit ? unitQuantity : areaQuantity : ""}${choiceGroupsHtml(product)}${productNote && !printConfig ? `<p class="product-note" id="product-note">${escapeHtml(productNote)}</p>` : ""}${printConfig ? '<div data-print-wholesale></div>' : ''}`;
+  const main = configurationSection(1, measurementTitle, measurementContent + (product.sheetCalculatorEnabled ? sheetCalculatorHtml(product) : ''), {className:product.sheetCalculatorEnabled?'sheet-config-layout':''});
+  const finishingError = printFinishing.html ? '<p class="roll-error hidden" data-print-error role="status"></p>' : '';
   const design = product.productKind === PRODUCT_KIND.MERCHANDISE || product.templateProduct || product.a3Kind === "ready"
-    ? "" : configurationDesign(step++, fileServicesHtml(product));
-  const content = `${main}${finishing}${design}${configurationNotes()}`;
+    ? "" : configurationDesign(printFinishing.next, fileServicesHtml(product));
+  const content = `${main}${printFinishing.html}${finishingError}${design}${configurationNotes()}`;
   return `<div class="product-config">${content}${printConfig ? '' : configurationActions()}</div>`;
 }
 
@@ -951,25 +895,11 @@ function readCurrentLine() {
   const area = isFixedSize ? Number(fixedVariant.area || 1) : isUnit ? Number(product.areaPerUnit || 1)
     : product.priceBasis === "sqm" ? width * base.billed : base.billed;
   const printGrid = document.querySelector(".print-finishing-grid");
-  const preserveFinishing = isUnit ? sameProductQuantity && (fixedVariant?.id || '') === (old.sizeVariantId || '') : unchangedSize;
-  const printFinishing = printGrid ? readPrintFinishings(printGrid, product, {...geometry,width,length,area}, quantity, preserveFinishing) : null;
-  let finishTotal = printFinishing?.total ?? 0;
-  if (!printFinishing) document.querySelectorAll("[data-finishing-price]").forEach((label) => {
-    const finish = product.finishing.find((item) => item.id === label.dataset.finishingPrice);
-    if (finish) label.textContent = finish.price ? `${rupiah.format(finish.price)}${({ area: " /m²", point: " /titik" }[finish.rule] || " /unit")}` : "Gratis";
-  });
-  const finishing = printFinishing?.finishing ?? [...document.querySelectorAll('#finishing-grid input[type="checkbox"]:checked')].map((input) => {
-    const finish = product.finishing.find((f) => f.id === input.value);
-    const areaUnits = area * quantity;
-    const quantityInput = document.querySelector(`[data-finish-qty="${finish.id}"]`);
-    const units = manualAreaFinishing(finish) ? Math.max(1, Number(quantityInput?.value || 1)) : finish.rule === "area" ? Number(areaUnits.toFixed(4)) : Math.max(1, Number(quantityInput?.value || 1));
-    if (finish.rule === "area" && !manualAreaFinishing(finish) && quantityInput) quantityInput.value = units;
-    const unitPrice = finishingPriceForUnits(finish, units);
-    finishTotal += Math.round(units * unitPrice);
-    const priceLabel = [...document.querySelectorAll("[data-finishing-price]")].find((label) => label.dataset.finishingPrice === finish.id);
-    if (priceLabel) priceLabel.textContent = `${rupiah.format(unitPrice)}${({ area: " /m²", point: " /titik" }[finish.rule] || " /unit")}${unitPrice !== Number(finish.price) ? " · Grosir" : ""}`;
-    return { id: finish.id, units, note: document.querySelector(`[data-finish-note="${finish.id}"]`)?.value.trim() || "" };
-  });
+  const preserveFinishing = isUnit ? sameProductQuantity && (fixedVariant?.id || '') === (old.sizeVariantId || '')
+    : product.templateProduct ? sameProductQuantity && width === old.width && length === old.length : unchangedSize;
+  const printFinishing = printGrid ? readPrintFinishings(printGrid, product, {...geometry,width,length,area,billedLength:base.billed}, quantity, preserveFinishing)
+    : {finishing:[], total:0};
+  const {finishing, total:finishTotal} = printFinishing;
   const choices = (product.choiceGroups || []).map((group) => ({ groupId: group.id, optionId: document.querySelector(`input[name="choice-${group.id}"]:checked`)?.value || "" }));
   const choiceLabels = choices.map((choice) => product.choiceGroups.find((group) => group.id === choice.groupId)?.options.find((option) => option.id === choice.optionId)?.label).filter(Boolean);
   return {
@@ -1077,30 +1007,6 @@ function syncMaterialVariantUi(scope) {
   }
 }
 
-function toggleFinishing(input) {
-  const product = selectedProduct();
-  const finish = product.finishing.find((item) => item.id === input.value);
-  const stepper = document.querySelector(`[data-stepper="${finish.id}"]`);
-  const noteToggle = document.querySelector(`[data-finish-note-toggle="${finish.id}"]`);
-  const noteRow = document.querySelector(`[data-finish-note-row="${finish.id}"]`);
-  stepper?.classList.toggle("hidden", !input.checked);
-  if (noteToggle) noteToggle.disabled = !input.checked;
-  if (!input.checked) noteRow?.classList.add("hidden");
-  if (input.checked) {
-    const fixedVariantId = document.querySelector('input[name="size-variant"]:checked')?.value || "";
-    const fixedVariant = (product.fixedSizeVariants || []).find((item) => item.id === fixedVariantId);
-    const templateSize = document.querySelector('input[name="template-size"]:checked')?.value?.split("x").map(Number);
-    const width = product.templateProduct ? Number(templateSize?.[0]) : product.priceBasis === "unit" ? 1 : Number(document.querySelector('input[name="width"]:checked')?.value || product.widths[0]);
-    const length = product.templateProduct ? Number(templateSize?.[1]) : billedLength(Number(document.querySelector("#image-length")?.value || 100) / 100, product.billingIncrement);
-    const quantity = Math.max(1, Number(document.querySelector("#quantity")?.value || 1));
-    const suggested = manualLfCutting(finish) ? 1 : finish.rule === "area"
-      ? (fixedVariant ? Number(fixedVariant.area || 1) * quantity : product.priceBasis === "unit" ? Number(product.areaPerUnit || 1) * quantity : Number(width) * Number(length) * quantity)
-      : finish.id === "fin-a3-card-rounded" ? 1 : suggestedFinishUnits(finish, width, length);
-    document.querySelector(`[data-finish-qty="${finish.id}"]`).value = manualAreaFinishing(finish) ? Math.max(1, Number(suggested.toFixed?.(4) ?? suggested)) : Number(suggested.toFixed?.(4) ?? suggested);
-  }
-  updatePreview();
-}
-
 function syncDraft(form) {
   const values = Object.fromEntries(new FormData(form));
   state.draft = { ...state.draft, customerName: values.customerName || "", phone: values.phone || "", deadline: values.deadline || "", fileStatus: values.fileStatus || "SIAP_CETAK", fileReadiness: values.fileReadiness || state.draft.fileReadiness || "UNCONFIRMED" };
@@ -1198,7 +1104,6 @@ function bindProductConfiguration(onAdd, sheetSaved = null) {
   const scope = document.querySelector('#order-detail');
   const printGrid = scope.querySelector('.print-finishing-grid');
   if (printGrid) bindPrintFinishings(printGrid, scope, updatePreview);
-  else bindFinishingDropdown(selectedProduct());
   bindRollDetails(scope);
   document.querySelectorAll('#image-width,#image-length,#allowance,input[name="width"],input[name="size-variant"],input[name="sub-variant"],input[name^="choice-"],input[name="template-size"],input[name="template-design"],input[name="file-service"]').forEach((input) => {
     input.addEventListener("input", updatePreview); input.addEventListener("change", updatePreview);
@@ -1324,7 +1229,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   const detail = document.querySelector("#order-detail");
   const capture = () => ({
     line: readCurrentLine(),
-    fields: [...detail.querySelectorAll("input,textarea,select")].map(input => {
+    fields: [...detail.querySelectorAll("input,textarea,select")].filter(input => !input.matches("[data-print-finish],[data-print-no-finish],[data-print-keep]")).map(input => {
       const attribute = [...input.attributes].find(attr => ["data-design-qty", "data-design-note", "data-finish-qty", "data-finish-note"].includes(attr.name));
       return { id: input.id, attribute: attribute?.name, key: attribute?.value, value: input.value, checked: input.checked };
     }).filter(field => field.id || field.attribute),
@@ -1342,13 +1247,15 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
       detail.querySelectorAll('input[name="dtf-package"]').forEach(input => { input.checked = input.value === saved.line.dtfPackageId; });
     } else if (detail.querySelector(".print-finishing-grid")) {
       restorePrintFinishings(detail.querySelector(".print-finishing-grid"), saved.line);
-    } else if (detail.querySelector("#finishing-grid")) {
-      detail.querySelector("#finishing-grid").innerHTML = saved.line.finishing.filter(finish => product.finishing.some(item => item.id === finish.id)).map(finish => posFinishingRowHtml(product, finish)).join("") || finishingHtml(product);
     }
     if(editingLine && !carryDraft) restoreCartEditor(detail,editingLine);
     (saved.fields || []).forEach(field => {
       const input = field.id ? document.getElementById(field.id) : detail.querySelector(`[${field.attribute}="${CSS.escape(field.key)}"]`);
-      if (input && detail.contains(input)) { input.value = field.value; if (["checkbox", "radio"].includes(input.type)) input.checked = field.checked; }
+      if (input && detail.contains(input)) {
+        input.value = field.value;
+        if (["checkbox", "radio"].includes(input.type)) input.checked = field.checked;
+        if (input.matches("[data-finish-qty]") && field.value) input.dataset.finishInitialized = "";
+      }
     });
     detail.querySelectorAll("[data-design-note]").forEach(input => { if (input.value) input.closest(".finish-note-row").classList.remove("hidden"); });
     if (detail.querySelector(".production-note-details")) detail.querySelector(".production-note-details").open = saved.notesOpen;
@@ -2030,7 +1937,7 @@ function cartLineFromPricedItem(item) {
     materialVariantId: item.materialVariantId || "", materialVariantLabel: item.materialVariantLabel || "",
     subVariantId: item.subVariantId || "", subVariantLabel: item.subVariantLabel || "",
     choices: (item.choices || []).map((choice) => ({ groupId: choice.groupId, optionId: choice.optionId })),
-    finishing: (item.finishing || []).map((finish) => ({ id: finish.id, units: finish.units,
+    finishing: (item.finishing || []).map((finish) => ({ id: finish.id, name: finish.name, units: finish.units,
       ...(finish.unitsPerProduct == null ? {} : {unitsPerProduct:finish.unitsPerProduct}), note: finish.note || "" })),
     finishingNames: (item.finishing || []).map((finish) => `${finish.name} × ${finish.units}${finish.note ? ` (${finish.note})` : ""}`).join(", "),
     displaySize: item.displaySize, templateDesign: item.templateDesign || "", fileServiceId: item.fileService?.id || "READY",
