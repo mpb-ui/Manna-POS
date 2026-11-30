@@ -1,4 +1,4 @@
-import {A3_TABS,A3_QUICK_LIMIT,a3QuickCount,a3ProductKind} from './a3-selection.js';
+import {A3_QUICK_LIMIT,a3QuickCount,a3CategoryKind} from './a3-selection.js';
 import { normalizeSaleUnit, normalizeSaleUnitOptions, saleUnitBasis, productSaleUnit, defaultWholesaleBasis } from './sale-units.js';
 import { DEFAULT_VARIANT_TYPES, DEFAULT_OPTION_TYPES, variantCardName, copyTierRanges, mergeMaterialSources, promoDate } from './product-variants.js';
 import { enhanceMaterialSelects } from './material-picker.js';
@@ -18,7 +18,6 @@ export function openProductEditor(ctx, product = null) {
   const id = prefix => prefix + '-' + crypto.randomUUID();
   const categories = ctx.categories(), unit = product ? productSaleUnit(product) : '';
   const initialCategory = product?.category || '';
-  const initialA3Kind = ctx.categoryId(initialCategory) === 'print-a3' ? a3ProductKind(product) ?? '' : '';
   const selectedFinishingIds = new Set(product?.finishingIds || []);
   const units = normalizeSaleUnitOptions([...(state.catalogOptions.saleUnits || []), ...(unit ? [unit] : [])]);
   const types = state.catalogOptions.variantTypes || DEFAULT_VARIANT_TYPES;
@@ -78,7 +77,6 @@ export function openProductEditor(ctx, product = null) {
       ${field('Nama Produk',input('name',product?.name,'required maxlength="150"'),'name')}
       ${reference('Kategori','category',categories,product?.category || '', 'categories','Pilih kategori')}
       ${field('Jenis Produk',select('productKind',productKinds,product ? product.productKind || '' : PRODUCT_KIND.PRODUCTION,product && !product.productKind ? 'Pilih jenis produk' : ''),'productKind','data-product-kind-field hidden')}
-      ${field('Tab Print A3+',select('a3Kind',A3_TABS.map(([value,label])=>({value,label})),initialA3Kind,'Pilih tab'),'a3Kind','data-a3-field')}
       ${field('Tab Produk Kertas',select('paperProductTab',PAPER_PRODUCT_TABS.map(([value,label])=>({value,label})),product?.paperProductTab || '','Otomatis dari nama'),'paperProductTab','data-paper-product-tab-field hidden')}
       ${reference('Satuan Jual','saleUnit',units,unit,'saleUnits','Pilih satuan jual')}
       ${field('<span id="pe-width-label">Pilihan Lebar Bahan</span>',`<div id="pe-width-chips" class="pe-width-chips" role="group" aria-labelledby="pe-width-label"></div>${input('widths',(product?.widths || []).join(', '),'placeholder="Contoh: 1, 1.5" aria-describedby="pe-width-help"')}<small id="pe-width-help" class="pe-width-help"></small>`,'widths','data-width-field')}
@@ -107,7 +105,7 @@ export function openProductEditor(ctx, product = null) {
       ${field('Dasar Harga Grosir',select('wholesaleBasis',[{value:'quantity',label:'Jumlah pcs / lembar'},{value:'area',label:'Luas tagihan (m²)'},{value:'length',label:'Panjang tagihan (m)'}],basis),'wholesaleBasis','data-wholesale-basis-field')}
       <div data-price-cards></div>
       <div class="pe-legacy-sources">${variantSourcesHtml(product)}</div>
-      <section class="pe-finishing" aria-label="Pilihan finishing"><div id="finishing-options" class="finishing-type-groups">${finishingOptionsHtml(initialCategory, initialA3Kind, selectedFinishingIds, product)}</div></section>
+      <section class="pe-finishing" aria-label="Pilihan finishing"><div id="finishing-options" class="finishing-type-groups">${finishingOptionsHtml(initialCategory, selectedFinishingIds, product)}</div></section>
       <section class="pe-promo">${toggle('discountEnabled',Boolean(discount.enabled),'Promo Produk')}<div class="pe-promo-fields" data-promo-fields ${discount.enabled?'':'hidden'}>
       ${field('Jenis Diskon',select('discountType',[{value:'percent',label:'Persentase (%)'},{value:'nominal',label:'Nominal (Rp)'}],discount.type || 'percent'),'discountType')}
       ${field('Nilai Diskon',`<span class="money-input"><b data-discount-prefix>${discount.type==='nominal'?'Rp':'%'}</b>${input('discountValue',discount.type==='nominal' && discount.value ? Number(discount.value).toLocaleString('id-ID') : discount.value || '',`type="${discount.type==='nominal'?'text':'number'}" min="0" step="any" inputmode="decimal"`)}</span>`,'discountValue')}
@@ -174,7 +172,9 @@ export function openProductEditor(ctx, product = null) {
     scroll.scrollTop=0;
   }
   function syncBasics() {
-    const mode=saleUnitBasis(el('saleUnit').value), category=ctx.categoryId(el('category').value), allowed=category==='print-a3' && mode==='unit' && /^(lbr|lembar)$/i.test(el('saleUnit').value);
+    const mode=saleUnitBasis(el('saleUnit').value), label=el('category').value, category=ctx.categoryId(label);
+    const a3=Boolean(a3CategoryKind(category));
+    const allowed=a3 && mode==='unit' && /^(lbr|lembar)$/i.test(el('saleUnit').value);
     const kindAvailable = supportsProductKind(category, el('category').value);
     form.querySelector('[data-product-kind-field]').hidden = !kindAvailable;
     el('productKind').disabled = !kindAvailable;
@@ -182,12 +182,12 @@ export function openProductEditor(ctx, product = null) {
     form.querySelector('[data-width-field]').hidden=mode==='unit';syncWidths(mode);
     form.querySelectorAll('[data-atk-field]').forEach(f=>f.hidden=category!=='atk');
     form.querySelector('[data-product-barcodes]').hidden = !(selectedKind() === PRODUCT_KIND.MERCHANDISE || (category === 'atk' && el('retailAtK').value === 'true'));
-    const a3=category==='print-a3';form.querySelector('[data-a3-field]').hidden=!a3;form.querySelector('[data-a3-quick-setting]').hidden=!a3;
-    el('a3Kind').disabled=!a3;
-    const count=a3QuickCount((state.allProducts||state.products).filter(p=>ctx.categoryId(p.category)==='print-a3'),el('a3Kind').value,product?.id);
-    el('a3Popular').disabled=!a3||!el('a3Kind').value||(!el('a3Popular').checked&&count>=A3_QUICK_LIMIT);
-    form.querySelector('[data-a3-quick-help]').textContent=`Maksimal ${A3_QUICK_LIMIT} produk per tab. ${count+(el('a3Popular').checked?1:0)} produk dipilih.`;
-    const sheet=el('sheetCalculatorEnabled');sheet.disabled=!allowed;sheet.title=allowed?'':'Tersedia untuk produk Print A3+ dengan satuan lbr';if(!allowed)sheet.checked=false;
+    const shortcuts=a3&&(product?.a3Kind!=='ready'||label!==initialCategory);
+    form.querySelector('[data-a3-quick-setting]').hidden=!shortcuts;
+    const count=a3QuickCount(state.allProducts||state.products,label,product?.id);
+    el('a3Popular').disabled=!shortcuts||(!el('a3Popular').checked&&count>=A3_QUICK_LIMIT);
+    form.querySelector('[data-a3-quick-help]').textContent=`Maksimal ${A3_QUICK_LIMIT} produk per kategori. ${count+(el('a3Popular').checked?1:0)} produk dipilih.`;
+    const sheet=el('sheetCalculatorEnabled');sheet.disabled=!allowed;sheet.title=allowed?'':'Tersedia untuk Print A3+ dan Sticker A3+ dengan satuan lbr';if(!allowed)sheet.checked=false;
     form.querySelector('[data-profile-options]').hidden=!sheet.checked;
     form.querySelector('[data-wholesale-basis-field]').hidden=mode==='unit';
     const perSheet = product && usesPrintRollRules({...product,priceBasis:mode});
@@ -242,13 +242,13 @@ export function openProductEditor(ctx, product = null) {
       renderNames();renderCards();
     }
     else if(name==='productMode'||name==='hasOptions') { syncBasics();renderCards(); }
-    else if(name==='category'||name==='a3Kind') {
+    else if(name==='category') {
       const finishingOptions = form.querySelector('#finishing-options');
       for (const input of finishingOptions.querySelectorAll('[name=finishingId]')) {
         if (input.checked) selectedFinishingIds.add(input.value);
         else selectedFinishingIds.delete(input.value);
       }
-      finishingOptions.innerHTML = finishingOptionsHtml(el('category').value, el('a3Kind').value, selectedFinishingIds, product);
+      finishingOptions.innerHTML = finishingOptionsHtml(el('category').value, selectedFinishingIds, product);
       syncBasics();
     }
     else if(name==='a3Popular')syncBasics();
@@ -299,7 +299,6 @@ export function openProductEditor(ctx, product = null) {
       for(const name of ['sku','name','category','saleUnit'])if(!el(name).value.trim())fail('Lengkapi '+({sku:'SKU produk',name:'nama produk',category:'kategori',saleUnit:'Satuan Jual'}[name]),el(name),'info');
       if (selectedKind() === PRODUCT_KIND.MERCHANDISE && saleUnitBasis(el('saleUnit').value) !== 'unit') fail('Barang dagangan harus memakai satuan jual per unit',el('saleUnit'),'info');
       if(!el('widths').disabled&&!readWidths().length)fail('Pilih minimal satu lebar bahan',form.querySelector('#pe-width-chips button')||el('widths'),'info');
-      if(ctx.categoryId(el('category').value)==='print-a3'&&!el('a3Kind').value)fail('Pilih tab Print A3+',el('a3Kind'),'info');
       if(el('minimumEnabled').checked && (!Number.isSafeInteger(Number(el('minimumQuantity').value)) || Number(el('minimumQuantity').value)<1))fail('Minimum pembelian harus bilangan bulat minimal 1',el('minimumQuantity'),'info');
       const multipleActive = isPaperProductCategory(el('category').value) && el('purchaseMultipleEnabled').checked;
       const multipleValue = Number(el('purchaseMultiple').value);
@@ -331,7 +330,7 @@ export function openProductEditor(ctx, product = null) {
           combinations
         };
       }) : [];
-      const payload={productEditorVersion:1,productKind:selectedKind(),sku:el('sku').value.trim(),name:el('name').value.trim(),category:el('category').value,paperProductTab:el('paperProductTab').disabled?null:el('paperProductTab').value,a3Kind:el('a3Kind').disabled?null:el('a3Kind').value,a3Popular:ctx.categoryId(el('category').value)==='print-a3'&&el('a3Popular').checked,saleUnit:normalizeSaleUnit(el('saleUnit').value),widths:el('widths').disabled?[]:readWidths(),machineIds:el('machineId').value?[el('machineId').value]:[],note:el('note').value,
+      const payload={productEditorVersion:1,productKind:selectedKind(),sku:el('sku').value.trim(),name:el('name').value.trim(),category:el('category').value,paperProductTab:el('paperProductTab').disabled?null:el('paperProductTab').value,a3Popular:!el('a3Popular').disabled&&el('a3Popular').checked,saleUnit:normalizeSaleUnit(el('saleUnit').value),widths:el('widths').disabled?[]:readWidths(),machineIds:el('machineId').value?[el('machineId').value]:[],note:el('note').value,
         active:el('active').checked,featured:el('featured').checked,minimumEnabled:el('minimumEnabled').checked,minimumQuantity:Number(el('minimumQuantity').value),purchaseMultiple:multipleActive?multipleValue:1,sheetCalculatorEnabled:el('sheetCalculatorEnabled').checked,sheetProfileId:el('sheetProfileId')?.value || '',retailAtK:el('retailAtK').value==='true',atkGroup:el('atkGroup').value,
         price:Number(first.price),baseCost:Number(first.baseCost || 0),materialSources:variantMode?[]:first.materialSources,wholesaleEnabled:!variantMode && first.priceTiers.length>0,wholesaleBasis:el('wholesaleBasis').value,priceTiers:variantMode?[]:normalizedCard(first).priceTiers,
         hasMaterialVariants:variantMode,variantType:el('variantType').value,optionType:hasOptions()?el('optionType').value:'',subVariantLabel:hasOptions()?el('optionType').value:'',materialVariants,subVariants:hasOptions()?options.map(o=>({id:o.id,label:o.label.trim()})):[],finishingIds:[...form.querySelectorAll('[name=finishingId]:checked')].map(i=>i.value),

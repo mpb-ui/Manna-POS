@@ -1,22 +1,24 @@
 # POS catalog controls
 
-- Product Information shows a required **Tab Print A3+** choice (Kertas, Sticker,
-  Produk Jadi) only when the category key is `print-a3`. Category renaming keeps
-  the key. The selected tab is saved with the rest of both editor tabs.
+- **Print A3+** opens the paper catalog directly. **Sticker A3+** has its own
+  category alongside it. Add/Edit Product uses the category for both the catalog
+  and sheet calculator. Category renaming keeps the category key.
 - **Tampilkan di Sering Dipilih** is independent from **Tampilkan di Home** and
-  Campaign. At most four non-archived products can be selected per A3 tab,
+  Campaign. At most four non-archived products can be selected per A3 category,
   including inactive selections. Only active products appear in POS. The editor
-  displays the count and disables an unchecked toggle when the tab is full.
+  displays the count and disables an unchecked toggle when the category is full.
   The backend checks again inside the same transaction, including concurrent
-  saves, category/tab changes and reactivation. Archiving a product frees its slot.
+  saves, category changes and reactivation. Archiving a product frees its slot.
 - Initial shortcuts retain one representative product of each previously hardcoded
   paper/sticker family. The initialization runs once, adds presentation fields,
   and does not change SKU identities, prices, stock, or historical order items.
-  Disabling every shortcut stays disabled. Old unclassified A3 products continue
-  to appear under Kertas until explicitly assigned a tab in the editor.
+  Disabling every shortcut stays disabled. The catalog upgrade moves items
+  assigned to the former Sticker tab to the existing Sticker A3+ category. It
+  leaves unclassified Print A3+ products in Print A3+.
 - New products are individual dropdown choices. Existing paper/sticker families
-  keep their variant and print-side configuration. Moving a legacy product to a
-  different tab clears its old family metadata; historical orders remain snapshots.
+  keep their variant and print-side configuration after the catalog upgrade.
+  Moving a product through the product editor to another category clears its old
+  family metadata. Historical orders keep the recorded categories.
 - POS uses one global product search across categories, including name, category,
   SKU and barcode. ATK group tabs and quantity controls remain available. Stempel,
   Akrilik and ATK no longer render their former local search input.
@@ -28,7 +30,6 @@
   The picker supports arrows, Enter, Escape, outside click, and mobile scrolling.
   It closes if its source control is removed, including during logout/re-render.
 
-Validation covers API persistence, concurrent fourth/fifth selections, rename/tab
-compatibility, and unchanged historical orders/inventory. Browser QA checks all
-category headings, editor fields, dropdown selection, 12 px spacing, shared source
-picker behavior, keyboard controls, and mobile layouts at 390/320 px.
+Validation covers API persistence, concurrent fourth/fifth selections, category
+renames, legacy assignments and historical orders/inventory. Browser QA checks
+both A3 catalogs, category editing, finishing selection and the POS configurator.

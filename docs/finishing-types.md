@@ -4,9 +4,9 @@ Master Data → Finishing → Tambah/Edit Finishing memiliki pilihan wajib Cutti
 
 Pada Tambah/Edit Produk, Finishing / Add-on ditampilkan dalam kelompok Cutting → Laminating → Finishing. Hanya kelompok yang memiliki pilihan ditampilkan. Pilihan berupa checkbox independen untuk setiap finishing yang aktif dan sesuai dengan kategori produk.
 
-Saat kategori Print A3+ dipilih di Master Data Finishing, **Berlaku untuk tab Print A3+** menyediakan pilihan **Kertas**, **Sticker**, dan **Keduanya**. Cakupan disimpan pada finishing dan tampil bersama kategori di daftar. Untuk menambahkan **Cutting Putus** ke Bontak, pilih **Sticker** pada finishing tersebut, lalu centang finishing itu di **Edit Produk → Kebutuhan Produksi**. POS menampilkan pilihan yang dicentang dan sesuai dengan tab saat ini.
+Di **Master Data → Finishing**, **Kategori yang sesuai** menentukan produk mana yang dapat memakai finishing. Untuk menambahkan **Cutting Putus** ke Bontak, centang **Sticker A3+** pada finishing tersebut, lalu pilih finishing itu di **Edit Produk → Kebutuhan Produksi**. Centang **Print A3+** dan **Sticker A3+** jika finishing dipakai pada kedua kategori. POS menampilkan finishing aktif yang dipilih pada produk dan sesuai dengan kategori.
 
-Finishing lama tanpa cakupan eksplisit mengikuti aturan dan pilihan lama sampai pengelola menentukan tab. Perubahan cakupan berlaku untuk penawaran finishing berikutnya. Riwayat pesanan tetap membaca snapshot transaksi asli.
+Pembaruan katalog menerjemahkan cakupan lama **Kertas**, **Sticker**, dan **Keduanya** menjadi kategori. Pilihan tanpa cakupan eksplisit mengikuti kategori lama, dengan kategori Sticker A3+ ditambahkan untuk pilihan bawaan sticker dan finishing yang sudah dipakai produk pada tab Sticker lama. Pengaturan finishing baru berlaku pada penawaran berikutnya. Riwayat pesanan membaca snapshot transaksi asli.
 
 Kartu memakai outline, nama dan harga seperti referensi, dengan tiga kolom pada ruang desktop yang cukup, dua kolom pada ruang lebih sempit dan satu kolom pada ponsel kecil. Nama dan harga menggunakan data asli; nominal dalam gambar referensi tidak mengganti harga katalog.
 

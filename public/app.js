@@ -4,7 +4,7 @@ import { closeProjectItems, openProjectItem } from './project-item-ui.js';
 import { PRODUCTION_STATUSES, productionStatusLabel, canMoveProduction, driveLink, productionSpecification } from './project-item.js';
 import {createMasterFilters,bindMasterFilters,compareMasterNames} from './master-filters.js';
 import {bindBackdropClose,trackDialogMutation} from './dialog-dismiss.js';
-import {A3_TABS,a3ProductKind,a3Choices,a3QuickProducts} from './a3-selection.js';
+import {A3_STICKER_CATEGORY,A3_STICKER_CATEGORY_ID,a3CategoryKind,a3Choices,a3QuickProducts,isA3CatalogProduct} from './a3-selection.js';
 import { PAPER_PRODUCT_TABS, isPaperProductCategory, paperProductTab } from './paper-product-tabs.js';
 import { isMerchandise, isQuickSale, PRODUCT_KIND } from './product-kind.js';
 import { createSecurityUI } from './security-ui.js';
@@ -14,7 +14,7 @@ import { masterPanelHeader } from './page-header.js';
 import { openProductEditor } from './product-editor.js';
 import { availableVariants } from './product-variants.js';
 import { FINISHING_TYPES, finishingType, finishingTypeLabel, groupFinishingTypes } from './finishing-types.js';
-import { A3_FINISHING_SCOPES, canUseProductFinishing } from './finishing-availability.js';
+import { canUseProductFinishing } from './finishing-availability.js';
 import { normalizeSaleUnit, normalizeSaleUnitOptions, saleUnitBasis, productSaleUnit, defaultWholesaleBasis } from './sale-units.js';
 import { invoiceDiscount, settledOrder, discountPrintLines } from './order-discount.js';
 import { bindPaymentDiscount } from './payment-discount-ui.js';
@@ -78,7 +78,7 @@ function localDateTimeInput(value) {
 }
 function makassarInputToIso(value) { return value ? new Date(`${value}:00+08:00`).toISOString() : ""; }
 const defaultProductCategories = [
-  ["all", "Home"], ["outdoor", "Outdoor"], ["print-a3", "Print A3+"], ["lf-poster", "LF Poster"],
+  ["all", "Home"], ["outdoor", "Outdoor"], ["print-a3", "Print A3+"], [A3_STICKER_CATEGORY_ID, A3_STICKER_CATEGORY], ["lf-poster", "LF Poster"],
   ["lf-sticker", "LF Sticker"], ["display-banner", "Display & Banner"],
   ["merchandise", "Merchandise"], ["atk", "ATK"], ["akrilik", "Akrilik"], ["stempel", "Stempel"]
 ];
@@ -107,7 +107,7 @@ const state = {
   products: [], allProducts: [], materials: [], finishings: [], machines: [], orders: [], pics: [], inventory: [], shirtStock: [], stockMovements: [], statusLabels: {}, catalogOptions: { categories: [], materialCategories: [], saleUnits: [], priceBases: [] }, categoryScroll: 0,
   currentUser: null, permissions: [], permissionCatalog: [], rolePresets: {}, users: [], auditLogs: [],
   posBarcodeEnabled: false, posBarcodeCodes: [],
-  cart: [], view: location.hash === "#stock" ? "stock" : "pos", selectedProduct: null, selectedCategory: "all", a3Kind: "paper", paperProductTab: PAPER_PRODUCT_TABS[0][0], atkGroup: "Semua", editingOrderId: null,
+  cart: [], view: location.hash === "#stock" ? "stock" : "pos", selectedProduct: null, selectedCategory: "all", paperProductTab: PAPER_PRODUCT_TABS[0][0], atkGroup: "Semua", editingOrderId: null,
   masterTab: "products", categorySettingsKind: "products", projectView: "list", projectSearch: "", projectStatus: "all", projectDeadlineSort: "nearest",
   stockSearch: "", stockCategory: "", stockMovementDate: "",
   projectCollapsed: new Set(["DIAMBIL"]),
@@ -461,28 +461,32 @@ function paperProductsCatalogHtml(products) {
     ${unassigned.length ? `<section class="paper-products-unassigned"><div class="catalog-heading"><h3>Belum masuk tab</h3></div><div class="product-grid">${productCardsHtml(unassigned)}</div></section>` : ''}`;
 }
 
-function a3CatalogHtml(products, selected) {
-  const kind=selected?a3ProductKind(selected):state.a3Kind,choices=a3Choices(products,kind);
-  const quickCards=a3QuickProducts(products,kind).map(product=>`<button type="button" class="a3-quick-card ${selected?.id===product.id?'active':''}" data-config-product="${escapeHtml(product.id)}" aria-pressed="${selected?.id===product.id}"><strong>${escapeHtml(product.name)}</strong><small>${rupiah.format(promoPrice(product,product.price))} ${escapeHtml(product.unitLabel || '')}</small></button>`).join('');
+function a3CatalogHtml(products, selected, kind) {
+  const choices=a3Choices(products);
+  const quickCards=a3QuickProducts(products).map(product=>`<button type="button" class="a3-quick-card ${selected?.id===product.id?'active':''}" data-config-product="${escapeHtml(product.id)}" aria-pressed="${selected?.id===product.id}"><strong>${escapeHtml(product.name)}</strong><small>${rupiah.format(promoPrice(product,product.price))} ${escapeHtml(product.unitLabel || '')}</small></button>`).join('');
   const options=choices.map(choice=>`<option value="${escapeHtml(choice.value)}" ${selected&&(choice.family?selected.a3Family===choice.family:selected.id===choice.product.id)?'selected':''}>${escapeHtml(choice.label)}</option>`).join('');
   const placeholder=kind==='paper'?'Pilih bahan kertas…':'Pilih jenis sticker…';
   const selectedOption=selected?.a3Family || selected?.name;
-  return `${catalogTabsHtml(A3_TABS, kind, 'data-a3-kind', 'Jenis bahan Print A3+')}
-    ${quickCards?`<div class="a3-quick"><span>Sering Dipilih</span><div class="a3-quick-list">${quickCards}</div></div>`:''}
+  return `${quickCards?`<div class="a3-quick"><span>Sering Dipilih</span><div class="a3-quick-list">${quickCards}</div></div>`:''}
     <label class="field a3-picker"><span>Pilih bahan atau produk</span><select id="a3-product-select" aria-label="${placeholder}" ${!choices.length?'disabled':''}><option value="">${placeholder}</option>${options}</select></label>
-    ${!choices.length?'<div class="category-empty"><strong>Belum ada produk pada tab ini</strong><p>Produk dapat ditambahkan melalui Master Data.</p></div>':''}
+    ${!choices.length?'<div class="category-empty"><strong>Belum ada produk</strong><p>Produk dapat ditambahkan melalui Master Data.</p></div>':''}
     ${selected?`<button type="button" class="secondary a3-reconfigure" data-config-product="${escapeHtml(selected.id)}">Konfigurasi ${escapeHtml(selectedOption)}</button>`:''}`;
 }
 
+function a3FamilyProducts(product) {
+  return state.products.filter(item => item.category === product.category && item.a3Kind === product.a3Kind &&
+    item.a3Family === product.a3Family && item.active !== false);
+}
+
 function a3ConfigurationOptionsHtml(selected) {
-  const curated = state.products.filter(item => item.active !== false && item.a3Kind === selected.a3Kind);
-  const variants = selected?.a3Family ? [...new Set(curated.filter((item) => item.a3Family === selected.a3Family).map((item) => item.a3Variant))].sort((a, b) => a.localeCompare(b, "id", { numeric: true })) : [];
+  const curated = selected.a3Family ? a3FamilyProducts(selected) : [];
+  const variants = [...new Set(curated.map(item => item.a3Variant))].sort((a, b) => a.localeCompare(b, "id", { numeric: true }));
   const variantsHtml = variants.length > 1 ? `<div class="a3-field"><span>Varian bahan</span><div class="chips">${variants.map((variant) => `<button type="button" class="a3-option ${selected?.a3Variant === variant ? "active" : ""}" data-a3-variant="${escapeHtml(variant)}" aria-pressed="${selected?.a3Variant === variant}">${escapeHtml(variant)}</button>`).join("")}</div></div>` : "";
   const printModes = selected?.a3Family === "HVS" ? `<div class="a3-field"><span>Varian print</span><div class="chips">${[["BW", "Print BW"], ["Warna", "Print Warna"]].map(([mode, label]) => `<button type="button" class="a3-option ${selected.a3PrintMode === mode ? "active" : ""}" data-a3-print-mode="${mode}" aria-pressed="${selected.a3PrintMode === mode}">${label}</button>`).join("")}</div></div>` : "";
   const sides = selected?.a3Kind === "paper" && selected.a3Family && ["1S","2S"].includes(selected.a3Side) ? `<div class="a3-field"><span>Sisi cetak</span><div class="chips">${["1S", "2S"].map((side) => {
     const option = curated.find((item) => item.a3Family === selected.a3Family && item.a3Variant === selected.a3Variant && item.a3PrintMode === selected.a3PrintMode && item.a3Side === side);
     return `<button type="button" class="a3-option ${selected.id === option?.id ? "active" : ""}" data-a3-side="${side}" aria-pressed="${selected.id === option?.id}" ${option ? "" : "disabled"}><span class="radio-chip-copy"><strong>Cetak ${side === "1S" ? "1 Sisi" : "2 Sisi"}</strong>${option ? `<small>${rupiah.format(option.price)}</small>` : ""}</span></button>`;
-  }).join("")}</div></div>` : selected?.a3Kind === "sticker" ? `<p class="a3-sticker-price">Sticker A3+ · ${rupiah.format(selected.price)} ${escapeHtml(selected.unitLabel || "/lembar")}</p>` : "";
+  }).join("")}</div></div>` : selected.a3Kind === "sticker" && selected.a3Family ? `<p class="a3-sticker-price">${escapeHtml(selected.category)} · ${rupiah.format(selected.price)} ${escapeHtml(selected.unitLabel || "/lembar")}</p>` : "";
   return `${variantsHtml}${printModes}${sides}`;
 }
 
@@ -632,14 +636,13 @@ function renderPos({ animateTotal = false } = {}) {
     : "";
   const categories = productCategories();
   const categoryLabel = categories.find(([id]) => id === state.selectedCategory)?.[1];
-  const a3Kind = product && a3ProductKind(product);
+  const a3Kind = a3CategoryKind(state.selectedCategory);
   const paperTab = paperProductTab(product);
-  if (a3Kind && state.selectedCategory === 'print-a3') state.a3Kind = a3Kind;
   if (paperTab) state.paperProductTab = paperTab;
   const categoryTabs = categories.map(([id, label]) => `<button type="button" role="tab" aria-selected="${state.selectedCategory === id}" class="category-tab ${state.selectedCategory === id ? "active" : ""}" data-category="${id}">${escapeHtml(label)}</button>`).join("");
   const intro = `<div class="catalog-heading pos-category-title"><h3>${escapeHtml(categoryLabel || "Produk")}</h3></div>`;
-  const productContent = state.selectedCategory === "all" ? allCatalogHtml() : state.selectedCategory === "print-a3"
-    ? intro+a3CatalogHtml(visibleProducts, a3Kind ? product : null) : isPaperProductCategory(categoryLabel)
+  const productContent = state.selectedCategory === "all" ? allCatalogHtml() : a3Kind
+    ? intro+a3CatalogHtml(visibleProducts, product && isA3CatalogProduct(product) ? product : null, a3Kind) : isPaperProductCategory(categoryLabel)
     ? intro+paperProductsCatalogHtml(visibleProducts) : ["atk", "akrilik", "stempel"].includes(state.selectedCategory)
     ? intro+flatCatalogHtml(visibleProducts, productCategories().find(([id]) => id === state.selectedCategory)?.[1] || "ATK") : visibleProducts.length
     ? `${intro}<div class="product-grid">${productCardsHtml(visibleProducts)}</div>`
@@ -1364,7 +1367,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
     try {
       const changed = await mutateCart(cart => editCartId ? editCartLine(cart,editCartId,line) : addCartLine(cart,line,product), {
         guard:()=>token.active && dialog.open && detail.contains(body),
-        afterCommit:()=>{token.active=false;configurationDrafts.delete(product.id);if(product.a3Family)state.products.filter(p=>p.a3Family===product.a3Family&&p.a3Kind===product.a3Kind).forEach(p=>configurationDrafts.delete(p.id));if(needsFile(line,product))state.draft.fileReadiness='UNCONFIRMED';dialog.close();detail.replaceChildren();}
+        afterCommit:()=>{token.active=false;configurationDrafts.delete(product.id);if(product.a3Family)a3FamilyProducts(product).forEach(p=>configurationDrafts.delete(p.id));if(needsFile(line,product))state.draft.fileReadiness='UNCONFIRMED';dialog.close();detail.replaceChildren();}
       });
       if (changed) {
         if (quantityNotice) toast(quantityNotice, "warning");
@@ -1378,7 +1381,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   configurationNotesCleanup = bindConfigurationNotes(detail);
   const switchA3 = next => { if (next) { const draft = capture(); configurationDrafts.set(product.id, draft); openProductConfigurator(next.id, draft, editCartId); } };
   detail.querySelectorAll("[data-a3-variant],[data-a3-print-mode],[data-a3-side]").forEach(button => button.onclick = () => {
-    const variants = state.products.filter(item => item.active !== false && item.a3Family === product.a3Family && item.a3Kind === product.a3Kind);
+    const variants = a3FamilyProducts(product);
     const desired = { a3Variant: button.dataset.a3Variant || product.a3Variant, a3PrintMode: button.dataset.a3PrintMode || product.a3PrintMode, a3Side: button.dataset.a3Side || product.a3Side };
     switchA3(variants.find(item => Object.entries(desired).every(([key,value]) => item[key] === value)));
   });
@@ -1458,22 +1461,12 @@ function bindPos() {
     }
   });
   const selectA3Family = (family) => {
-    const candidates = state.products.filter((item) => item.active !== false && item.a3Kind === state.a3Kind && item.a3Family === family);
+    const candidates = productsForCategory(state.selectedCategory).filter(item => isA3CatalogProduct(item) && item.a3Family === family);
     state.selectedProduct = (candidates.find((item) => item.a3PrintMode === "BW" && item.a3Side === "1S")
       || candidates.find((item) => item.a3Side === "1S") || candidates[0])?.id || null;
     renderPos();
     if (state.selectedProduct) openProductConfigurator(state.selectedProduct);
   };
-  document.querySelectorAll("[data-a3-kind]").forEach((button) => button.addEventListener("click", () => {
-    syncDraft(document.querySelector("#checkout"));
-    state.a3Kind = button.dataset.a3Kind;
-    state.selectedProduct = null;
-    renderPos();
-  }));
-  document.querySelectorAll("[data-a3-family]").forEach((button) => button.addEventListener("click", () => {
-    syncDraft(document.querySelector("#checkout"));
-    selectA3Family(button.dataset.a3Family);
-  }));
   document.querySelectorAll('[data-paper-product-tab]').forEach(button => button.addEventListener('click', () => {
     syncDraft(document.querySelector('#checkout'));
     state.paperProductTab = button.dataset.paperProductTab;
@@ -2206,11 +2199,7 @@ function renderMaster() {
   const machineRows = state.machines.map((machine) => `<tr><td><strong>${escapeHtml(machine.name)}</strong><small>${escapeHtml(machine.code)}</small></td><td>${escapeHtml(machine.type)}</td><td>${escapeHtml(machine.capacity || "—")}</td><td>${rupiah.format(machine.costPerHour)}/jam</td><td><span class="badge ${machine.status === "AKTIF" ? "ok" : "warn"}">${escapeHtml(machine.status)}</span></td><td><button class="secondary" data-edit-machine="${machine.id}">Edit</button></td></tr>`).join("");
   const finishingRows = state.finishings.map((finishing) => {
     const categories = finishing.categories || [];
-    const scopeLabel = A3_FINISHING_SCOPES.find(([scope]) => scope === finishing.a3Scope)?.[1];
-    const categoryChips = categories.map(category => {
-      const label = scopeLabel && categoryId(category) === "print-a3" ? `${category} · ${scopeLabel}` : category;
-      return `<span class="mini-chip">${escapeHtml(label)}</span>`;
-    }).join(" ");
+    const categoryChips = categories.map(category => `<span class="mini-chip">${escapeHtml(category)}</span>`).join(" ");
     return `<tr data-finishing-type="${finishingType(finishing)}" data-categories="${escapeHtml(JSON.stringify(categories))}" data-sort-category="${escapeHtml([...categories].sort((a, b) => a.localeCompare(b, "id"))[0] || "")}"><td><strong>${escapeHtml(finishing.name)}</strong><small>${escapeHtml(finishing.code)}</small></td><td>${finishingTypeLabel(finishing)}</td><td class="compact-cell">${categoryChips}</td><td>${rupiah.format(finishing.price)}</td><td>${escapeHtml({ free: "Per unit", area: "Per m²", point: "Per titik", perimeter: "Keliling", top_bottom: "Atas–bawah", left_right: "Kanan–kiri", length: "Meter lari" }[finishing.rule] || finishing.rule)}</td><td><span class="badge ${finishing.active === false ? "warn" : "ok"}">${finishing.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-finishing="${finishing.id}">Edit</button></td></tr>`;
   }).join("");
   const userRows = state.users.map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong><small>@${escapeHtml(user.username)}</small>${user.pinRecoveryNeeded ? '<small class="badge warn">PIN perlu diatur Owner</small>' : ""}</td><td><span class="role-badge role-${user.role.toLowerCase()}">${escapeHtml(user.roleLabel)}</span></td><td>${user.permissions.length} permission</td><td>${escapeHtml({ all: "Semua periode", today: "Hari ini", own: "Pekerjaan sendiri" }[user.reportScope] || user.reportScope)}</td><td>${user.lastLoginAt ? dateFormat.format(new Date(user.lastLoginAt)) : "Belum pernah"}</td><td><span class="badge ${user.active === false ? "warn" : "ok"}">${user.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-user="${user.id}">Atur Akses</button></td></tr>`).join("");
@@ -2263,7 +2252,7 @@ function renderSettingsMaster() {
   const names = categories ? [...state.catalogOptions[kind === "products" ? "categories" : "materialCategories"]].sort(compareMasterNames) : [];
   const rows = categories ? names.map((name) => {
     const count = (kind === "products" ? state.allProducts : state.materials).filter((item) => item.category === name).length;
-    return `<tr><td><strong>${escapeHtml(name)}</strong></td><td>${count} ${kind === "products" ? "produk" : "bahan"}</td><td><button class="secondary" data-edit-category-name="${escapeHtml(name)}">Edit</button>${kind === "products" && categoryId(name) === "print-a3" && canManageSettings() ? ' <button class="secondary" data-sheet-profiles>Profil Kalkulator</button>' : ""}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(name)}</strong></td><td>${count} ${kind === "products" ? "produk" : "bahan"}</td><td><button class="secondary" data-edit-category-name="${escapeHtml(name)}">Edit</button>${kind === "products" && a3CategoryKind(categoryId(name)) && canManageSettings() ? ' <button class="secondary" data-sheet-profiles>Profil Kalkulator</button>' : ""}</td></tr>`;
   }).join("") : [...activePics()].sort((a,b)=>compareMasterNames(a.name,b.name)).map((pic) => `<tr><td><strong>${escapeHtml(pic.name)}</strong></td><td>${projectJobs(state.orders).filter(job => job.designPicId === pic.id && !["SELESAI", "DIAMBIL"].includes(job.status)).length} produk berjalan</td><td><button class="secondary" data-edit-pic="${escapeHtml(pic.id)}">Edit</button></td></tr>`).join("");
   const title = categories ? kind === "products" ? "Kategori Produk" : "Kategori Bahan" : "Daftar PIC";
   const searchName = categories ? "kategori" : "PIC";
@@ -2379,10 +2368,6 @@ function finishingTierRowHtml(tier = {}) {
 
 function openFinishingForm(finishing = null) {
   const categories = productCategories().filter(([id]) => id !== "all").map(([, label]) => label);
-  const isPrintA3 = category => categoryId(category) === "print-a3";
-  const unconfiguredA3 = !finishing?.a3Scope && finishing?.categories?.some(isPrintA3);
-  const a3ScopeChoices = unconfiguredA3 ? [["", "Belum diatur"], ...A3_FINISHING_SCOPES] : A3_FINISHING_SCOPES;
-  const a3Scope = finishing?.a3Scope ?? (unconfiguredA3 ? "" : "both");
   const tariffOptions = [['free','Unit'], ['sheet','Lembar'], ['length','Meter lari'], ['area','Meter persegi (m²)'], ['point','Titik']];
   const currentRule = finishing?.rule || 'free';
   const tariffRule = tariffOptions.some(([value]) => value === currentRule) ? currentRule
@@ -2397,7 +2382,6 @@ function openFinishingForm(finishing = null) {
     <label class="field hidden" data-finishing-size-rule><span>Dasar ukuran</span><select name="sizeRule">${options(FINISHING_SIZE_RULES, currentRule)}</select></label>
     <div class="field full"><div class="builder-head"><span>Harga grosir finishing (opsional)</span><button type="button" class="text-button" id="add-finishing-tier">+ Tingkat Grosir</button></div><small>Berdasarkan jumlah finishing per item pesanan, sesuai dasar perhitungan. Di luar rentang grosir, gunakan harga biasa. Maksimal 10 tingkat.</small><div id="finishing-tiers">${(finishing?.priceTiers || []).map(finishingTierRowHtml).join("")}</div></div>
     <div class="field full"><span>Kategori yang sesuai *</span><div class="category-checks">${categories.map(category => `<label><input type="checkbox" name="category" value="${escapeHtml(category)}" ${finishing?.categories?.includes(category) ? "checked" : ""}><span>${escapeHtml(category)}</span></label>`).join("")}</div><small>Finishing tersedia untuk produk dalam kategori yang dipilih.</small></div>
-    <label class="field full hidden" data-finishing-a3-scope><span>Berlaku untuk tab Print A3+</span><select name="a3Scope">${options(a3ScopeChoices, a3Scope)}</select></label>
   </div><div class="form-footer">${switchHtml("active", finishing?.active !== false)}${deleteButtonHtml(finishing, "Finishing")}<button class="primary" type="submit">Simpan Finishing</button></div></form>`);
   bindDeleteRecord(detail, finishing, "finishings", "Finishing", "finishings");
   const form = detail.querySelector("#finishing-form");
@@ -2414,13 +2398,6 @@ function openFinishingForm(finishing = null) {
   form.elements.tariffRule.addEventListener('change', syncSizeRule);
   syncSizeRule();
   const selectedCategories = () => [...form.querySelectorAll('input[name="category"]:checked')].map(input => input.value);
-  const syncA3Scope = () => {
-    const allowed = selectedCategories().some(isPrintA3);
-    form.querySelector('[data-finishing-a3-scope]').classList.toggle('hidden', !allowed);
-    form.elements.a3Scope.disabled = !allowed;
-  };
-  form.querySelector('.category-checks').addEventListener('change', syncA3Scope);
-  syncA3Scope();
   const tierList = detail.querySelector("#finishing-tiers");
   tierList.onclick = (event) => { const button = event.target.closest("[data-remove-finishing-tier]"); if (button) button.closest("[data-finishing-tier]").remove(); };
   detail.querySelector("#add-finishing-tier").onclick = () => {
@@ -2432,9 +2409,9 @@ function openFinishingForm(finishing = null) {
   bindMoneyInputs(detail);
   form.onsubmit = async (event) => {
     event.preventDefault();
-    const {tariffRule:tariff, sizeRule, a3Scope, ...values} = Object.fromEntries(new FormData(form));
+    const {tariffRule:tariff, sizeRule, ...values} = Object.fromEntries(new FormData(form));
     const rule = values.quantitySource === 'size' ? sizeRule : !values.quantitySource && tariff === tariffRule ? currentRule : tariff;
-    const payload = { ...values, rule, a3Scope: a3Scope || undefined, price: parseMoney(values.price),
+    const payload = { ...values, rule, price: parseMoney(values.price),
       active: form.elements.active.checked, categories: selectedCategories() };
     try {
       payload.priceTiers = normalizeFinishingTiers([...tierList.querySelectorAll("[data-finishing-tier]")].map(row => ({
@@ -2508,11 +2485,8 @@ function finishingRowHtml(item = {}) {
   return `<div class="builder-row finishing-builder" data-finishing-row><input data-finishing-name value="${escapeHtml(item.name || "")}" placeholder="Nama finishing"><input data-finishing-price type="number" min="0" value="${item.price || 0}" placeholder="Harga"><select data-finishing-rule>${[["free","Per unit"],["point","Per titik"],["perimeter","Keliling"],["top_bottom","Atas–bawah"],["left_right","Kanan–kiri"],["length","Meter lari"]].map(([value,label]) => `<option value="${value}" ${item.rule === value ? "selected" : ""}>${label}</option>`).join("")}</select><button type="button" data-remove-builder>×</button></div>`;
 }
 
-function finishingOptionsHtml(category, a3Kind, selectedIds, current) {
-  const context = { category, categoryId: categoryId(category), a3Kind, current };
-  if (context.categoryId === "print-a3" && !a3Kind) {
-    return '<p class="empty-inline">Pilih tab Print A3+ di Informasi Produk untuk melihat finishing.</p>';
-  }
+function finishingOptionsHtml(category, selectedIds, current) {
+  const context = { category, categoryId: categoryId(category), current };
   const options = state.finishings.filter(item => canUseProductFinishing(item, context));
   return options.length ? groupFinishingTypes(options).map(group => `<fieldset class="finishing-type-group" data-finishing-type="${group.id}"><legend>${group.label}</legend><div class="finishing-type-grid">${group.items.map((item) => `<label class="finishing-master-option"><input type="checkbox" name="finishingId" value="${escapeHtml(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><span><strong>${escapeHtml(item.name)}</strong><small>${item.price ? rupiah.format(item.price) : "Gratis"} · ${escapeHtml({ free: "per unit", area: "per m²", point: "per titik", perimeter: "keliling", top_bottom: "atas–bawah", left_right: "kanan–kiri", length: "meter lari" }[item.rule] || item.rule)}</small></span></label>`).join("")}</div></fieldset>`).join("") : '<p class="empty-inline">Belum ada finishing aktif yang sesuai. Atur melalui tab Finishing.</p>';
 }
