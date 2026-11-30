@@ -14,6 +14,7 @@ import { masterPanelHeader } from './page-header.js';
 import { openProductEditor } from './product-editor.js';
 import { availableVariants } from './product-variants.js';
 import { FINISHING_TYPES, finishingType, finishingTypeLabel, groupFinishingTypes } from './finishing-types.js';
+import { A3_FINISHING_SCOPES, canUseProductFinishing } from './finishing-availability.js';
 import { normalizeSaleUnit, normalizeSaleUnitOptions, saleUnitBasis, productSaleUnit, defaultWholesaleBasis } from './sale-units.js';
 import { invoiceDiscount, settledOrder, discountPrintLines } from './order-discount.js';
 import { bindPaymentDiscount } from './payment-discount-ui.js';
@@ -2188,7 +2189,15 @@ function renderMaster() {
     return `<tr data-category="${escapeHtml(material.category)}" data-sort-category="${escapeHtml(material.category)}"><td><strong>${escapeHtml(material.name)}</strong><small>${escapeHtml(material.sku)}</small>${material.lfLegacyGroup?'<small>Bahan generik lama · saldo belum dibagi</small>':""}</td><td>${escapeHtml(material.category)}</td><td>${escapeHtml(material.unit)}<small>${material.stockMethod === "ROLL" ? "Per Roll" : "Per Satuan"}</small></td><td class="${!stock?.stockNeedsCount && Number(stock?.quantity || 0) <= Number(material.minStock || 0) ? "stock-negative" : ""}">${Number(stock?.quantity || 0).toLocaleString("id-ID")} ${escapeHtml(stock?.unit || material.stockUnit || material.unit)}${stock?.stockNeedsCount ? "<small>Saldo lama · perlu stok opname roll</small>" : ""}</td><td>${rupiah.format(material.cost)}</td><td>${escapeHtml(material.supplier || "—")}</td><td><span class="badge ${material.active === false ? "warn" : "ok"}">${material.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-material="${material.id}">Edit</button></td></tr>`;
   }).join("");
   const machineRows = state.machines.map((machine) => `<tr><td><strong>${escapeHtml(machine.name)}</strong><small>${escapeHtml(machine.code)}</small></td><td>${escapeHtml(machine.type)}</td><td>${escapeHtml(machine.capacity || "—")}</td><td>${rupiah.format(machine.costPerHour)}/jam</td><td><span class="badge ${machine.status === "AKTIF" ? "ok" : "warn"}">${escapeHtml(machine.status)}</span></td><td><button class="secondary" data-edit-machine="${machine.id}">Edit</button></td></tr>`).join("");
-  const finishingRows = state.finishings.map((finishing) => `<tr data-finishing-type="${finishingType(finishing)}" data-categories="${escapeHtml(JSON.stringify(finishing.categories || []))}" data-sort-category="${escapeHtml([...(finishing.categories || [])].sort((a, b) => a.localeCompare(b, "id"))[0] || "")}"><td><strong>${escapeHtml(finishing.name)}</strong><small>${escapeHtml(finishing.code)}</small></td><td>${finishingTypeLabel(finishing)}</td><td class="compact-cell">${(finishing.categories || []).map((category) => `<span class="mini-chip">${escapeHtml(category)}</span>`).join(" ")}</td><td>${rupiah.format(finishing.price)}</td><td>${escapeHtml({ free: "Per unit", area: "Per m²", point: "Per titik", perimeter: "Keliling", top_bottom: "Atas–bawah", left_right: "Kanan–kiri", length: "Meter lari" }[finishing.rule] || finishing.rule)}</td><td><span class="badge ${finishing.active === false ? "warn" : "ok"}">${finishing.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-finishing="${finishing.id}">Edit</button></td></tr>`).join("");
+  const finishingRows = state.finishings.map((finishing) => {
+    const categories = finishing.categories || [];
+    const scopeLabel = A3_FINISHING_SCOPES.find(([scope]) => scope === finishing.a3Scope)?.[1];
+    const categoryChips = categories.map(category => {
+      const label = scopeLabel && categoryId(category) === "print-a3" ? `${category} · ${scopeLabel}` : category;
+      return `<span class="mini-chip">${escapeHtml(label)}</span>`;
+    }).join(" ");
+    return `<tr data-finishing-type="${finishingType(finishing)}" data-categories="${escapeHtml(JSON.stringify(categories))}" data-sort-category="${escapeHtml([...categories].sort((a, b) => a.localeCompare(b, "id"))[0] || "")}"><td><strong>${escapeHtml(finishing.name)}</strong><small>${escapeHtml(finishing.code)}</small></td><td>${finishingTypeLabel(finishing)}</td><td class="compact-cell">${categoryChips}</td><td>${rupiah.format(finishing.price)}</td><td>${escapeHtml({ free: "Per unit", area: "Per m²", point: "Per titik", perimeter: "Keliling", top_bottom: "Atas–bawah", left_right: "Kanan–kiri", length: "Meter lari" }[finishing.rule] || finishing.rule)}</td><td><span class="badge ${finishing.active === false ? "warn" : "ok"}">${finishing.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-finishing="${finishing.id}">Edit</button></td></tr>`;
+  }).join("");
   const userRows = state.users.map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong><small>@${escapeHtml(user.username)}</small>${user.pinRecoveryNeeded ? '<small class="badge warn">PIN perlu diatur Owner</small>' : ""}</td><td><span class="role-badge role-${user.role.toLowerCase()}">${escapeHtml(user.roleLabel)}</span></td><td>${user.permissions.length} permission</td><td>${escapeHtml({ all: "Semua periode", today: "Hari ini", own: "Pekerjaan sendiri" }[user.reportScope] || user.reportScope)}</td><td>${user.lastLoginAt ? dateFormat.format(new Date(user.lastLoginAt)) : "Belum pernah"}</td><td><span class="badge ${user.active === false ? "warn" : "ok"}">${user.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-user="${user.id}">Atur Akses</button></td></tr>`).join("");
   const tables = {
     products: `<table><thead><tr><th>Produk</th><th>Kategori</th><th>Satuan</th><th>Bahan terkait</th><th>Mesin</th><th>Harga jual</th><th>Status</th><th></th></tr></thead><tbody>${productRows}</tbody></table>`,
@@ -2355,6 +2364,10 @@ function finishingTierRowHtml(tier = {}) {
 
 function openFinishingForm(finishing = null) {
   const categories = productCategories().filter(([id]) => id !== "all").map(([, label]) => label);
+  const isPrintA3 = category => categoryId(category) === "print-a3";
+  const unconfiguredA3 = !finishing?.a3Scope && finishing?.categories?.some(isPrintA3);
+  const a3ScopeChoices = unconfiguredA3 ? [["", "Belum diatur"], ...A3_FINISHING_SCOPES] : A3_FINISHING_SCOPES;
+  const a3Scope = finishing?.a3Scope ?? (unconfiguredA3 ? "" : "both");
   const tariffOptions = [['free','Unit'], ['sheet','Lembar'], ['length','Meter lari'], ['area','Meter persegi (m²)'], ['point','Titik']];
   const currentRule = finishing?.rule || 'free';
   const tariffRule = tariffOptions.some(([value]) => value === currentRule) ? currentRule
@@ -2368,7 +2381,8 @@ function openFinishingForm(finishing = null) {
     <label class="field"><span>Sumber jumlah</span><select name="quantitySource">${options([['','Sesuai jenis produk'], ...FINISHING_SOURCES], finishing?.quantitySource || '')}</select></label>
     <label class="field hidden" data-finishing-size-rule><span>Dasar ukuran</span><select name="sizeRule">${options(FINISHING_SIZE_RULES, currentRule)}</select></label>
     <div class="field full"><div class="builder-head"><span>Harga grosir finishing (opsional)</span><button type="button" class="text-button" id="add-finishing-tier">+ Tingkat Grosir</button></div><small>Berdasarkan jumlah finishing per item pesanan, sesuai dasar perhitungan. Di luar rentang grosir, gunakan harga biasa. Maksimal 10 tingkat.</small><div id="finishing-tiers">${(finishing?.priceTiers || []).map(finishingTierRowHtml).join("")}</div></div>
-    <div class="field full"><span>Kategori yang sesuai *</span><div class="category-checks">${categories.map((category) => `<label><input type="checkbox" name="category" value="${category}" ${(finishing?.categories || []).includes(category) ? "checked" : ""}><span>${category}</span></label>`).join("")}</div><small>Finishing hanya akan muncul saat menambahkan produk dalam kategori yang dipilih.</small></div>
+    <div class="field full"><span>Kategori yang sesuai *</span><div class="category-checks">${categories.map(category => `<label><input type="checkbox" name="category" value="${escapeHtml(category)}" ${finishing?.categories?.includes(category) ? "checked" : ""}><span>${escapeHtml(category)}</span></label>`).join("")}</div><small>Finishing tersedia untuk produk dalam kategori yang dipilih.</small></div>
+    <label class="field full hidden" data-finishing-a3-scope><span>Berlaku untuk tab Print A3+</span><select name="a3Scope">${options(a3ScopeChoices, a3Scope)}</select></label>
   </div><div class="form-footer">${switchHtml("active", finishing?.active !== false)}${deleteButtonHtml(finishing, "Finishing")}<button class="primary" type="submit">Simpan Finishing</button></div></form>`);
   bindDeleteRecord(detail, finishing, "finishings", "Finishing", "finishings");
   const form = detail.querySelector("#finishing-form");
@@ -2384,6 +2398,14 @@ function openFinishingForm(finishing = null) {
   form.elements.quantitySource.addEventListener('change', syncSizeRule);
   form.elements.tariffRule.addEventListener('change', syncSizeRule);
   syncSizeRule();
+  const selectedCategories = () => [...form.querySelectorAll('input[name="category"]:checked')].map(input => input.value);
+  const syncA3Scope = () => {
+    const allowed = selectedCategories().some(isPrintA3);
+    form.querySelector('[data-finishing-a3-scope]').classList.toggle('hidden', !allowed);
+    form.elements.a3Scope.disabled = !allowed;
+  };
+  form.querySelector('.category-checks').addEventListener('change', syncA3Scope);
+  syncA3Scope();
   const tierList = detail.querySelector("#finishing-tiers");
   tierList.onclick = (event) => { const button = event.target.closest("[data-remove-finishing-tier]"); if (button) button.closest("[data-finishing-tier]").remove(); };
   detail.querySelector("#add-finishing-tier").onclick = () => {
@@ -2395,10 +2417,10 @@ function openFinishingForm(finishing = null) {
   bindMoneyInputs(detail);
   form.onsubmit = async (event) => {
     event.preventDefault();
-    const {tariffRule:tariff, sizeRule, ...values} = Object.fromEntries(new FormData(form));
+    const {tariffRule:tariff, sizeRule, a3Scope, ...values} = Object.fromEntries(new FormData(form));
     const rule = values.quantitySource === 'size' ? sizeRule : !values.quantitySource && tariff === tariffRule ? currentRule : tariff;
-    const payload = { ...values, rule, price: parseMoney(values.price), active: form.elements.active.checked,
-      categories: [...form.querySelectorAll('input[name="category"]:checked')].map(input => input.value) };
+    const payload = { ...values, rule, a3Scope: a3Scope || undefined, price: parseMoney(values.price),
+      active: form.elements.active.checked, categories: selectedCategories() };
     try {
       payload.priceTiers = normalizeFinishingTiers([...tierList.querySelectorAll("[data-finishing-tier]")].map(row => ({
         min: row.querySelector("[data-finishing-min]").value, max: row.querySelector("[data-finishing-max]").value,
@@ -2471,16 +2493,13 @@ function finishingRowHtml(item = {}) {
   return `<div class="builder-row finishing-builder" data-finishing-row><input data-finishing-name value="${escapeHtml(item.name || "")}" placeholder="Nama finishing"><input data-finishing-price type="number" min="0" value="${item.price || 0}" placeholder="Harga"><select data-finishing-rule>${[["free","Per unit"],["point","Per titik"],["perimeter","Keliling"],["top_bottom","Atas–bawah"],["left_right","Kanan–kiri"],["length","Meter lari"]].map(([value,label]) => `<option value="${value}" ${item.rule === value ? "selected" : ""}>${label}</option>`).join("")}</select><button type="button" data-remove-builder>×</button></div>`;
 }
 
-function finishingOptionsHtml(category, selectedIds = [], product = null) {
-  const options = state.finishings.filter((item) => {
-    if (item.active === false || !(item.categories || []).includes(category)) return false;
-    if (product?.a3Family && product?.a3Kind === "sticker" && categoryId(category) === "print-a3") return item.id.startsWith("fin-a3-sticker-");
-    if (product?.a3Family && product?.a3Kind === "paper" && categoryId(category) === "print-a3") return !item.id.startsWith("fin-a3-sticker-") && item.id !== "fin-a3-two-side" &&
-      !item.id.startsWith("fin-a3-card-") && item.id !== "fin-a3-nota-design" &&
-      !(item.id.startsWith("fin-a3-lam-") && !item.id.endsWith(product.a3Side === "1S" ? "-1" : "-2"));
-    return true;
-  });
-  return options.length ? groupFinishingTypes(options).map(group => `<fieldset class="finishing-type-group" data-finishing-type="${group.id}"><legend>${group.label}</legend><div class="finishing-type-grid">${group.items.map((item) => `<label class="finishing-master-option"><input type="checkbox" name="finishingId" value="${item.id}" ${selectedIds.includes(item.id) ? "checked" : ""}><span><strong>${escapeHtml(item.name)}</strong><small>${item.price ? rupiah.format(item.price) : "Gratis"} · ${escapeHtml({ free: "per unit", area: "per m²", point: "per titik", perimeter: "keliling", top_bottom: "atas–bawah", left_right: "kanan–kiri", length: "meter lari" }[item.rule] || item.rule)}</small></span></label>`).join("")}</div></fieldset>`).join("") : '<p class="empty-inline">Belum ada finishing aktif untuk kategori ini. Tambahkan melalui tab Finishing.</p>';
+function finishingOptionsHtml(category, a3Kind, selectedIds, current) {
+  const context = { category, categoryId: categoryId(category), a3Kind, current };
+  if (context.categoryId === "print-a3" && !a3Kind) {
+    return '<p class="empty-inline">Pilih tab Print A3+ di Informasi Produk untuk melihat finishing.</p>';
+  }
+  const options = state.finishings.filter(item => canUseProductFinishing(item, context));
+  return options.length ? groupFinishingTypes(options).map(group => `<fieldset class="finishing-type-group" data-finishing-type="${group.id}"><legend>${group.label}</legend><div class="finishing-type-grid">${group.items.map((item) => `<label class="finishing-master-option"><input type="checkbox" name="finishingId" value="${escapeHtml(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><span><strong>${escapeHtml(item.name)}</strong><small>${item.price ? rupiah.format(item.price) : "Gratis"} · ${escapeHtml({ free: "per unit", area: "per m²", point: "per titik", perimeter: "keliling", top_bottom: "atas–bawah", left_right: "kanan–kiri", length: "meter lari" }[item.rule] || item.rule)}</small></span></label>`).join("")}</div></fieldset>`).join("") : '<p class="empty-inline">Belum ada finishing aktif yang sesuai. Atur melalui tab Finishing.</p>';
 }
 
 function minimumSettingsHtml(product) {

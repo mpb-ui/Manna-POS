@@ -17,6 +17,9 @@ export function openProductEditor(ctx, product = null) {
   const {state,dialog,api,e,toast,showDialog,finishingOptionsHtml,materialRowHtml,readMaterialRows,variantSourcesHtml,deleteButtonHtml,bindDeleteRecord} = ctx;
   const id = prefix => prefix + '-' + crypto.randomUUID();
   const categories = ctx.categories(), unit = product ? productSaleUnit(product) : '';
+  const initialCategory = product?.category || '';
+  const initialA3Kind = ctx.categoryId(initialCategory) === 'print-a3' ? a3ProductKind(product) ?? '' : '';
+  const selectedFinishingIds = new Set(product?.finishingIds || []);
   const units = normalizeSaleUnitOptions([...(state.catalogOptions.saleUnits || []), ...(unit ? [unit] : [])]);
   const types = state.catalogOptions.variantTypes || DEFAULT_VARIANT_TYPES;
   const optionTypes = state.catalogOptions.variantOptionTypes || DEFAULT_OPTION_TYPES;
@@ -29,12 +32,22 @@ export function openProductEditor(ctx, product = null) {
   for (const v of originalVariants) {
     const sources = product.productEditorVersion === 1 ? v.materialSources || [] : mergeMaterialSources(product.materialSources || [], v.materialSources || []);
     const tiers = v.priceTiers?.length ? v.priceTiers : v.price != null ? [] : product.wholesaleEnabled ? product.priceTiers || [] : [];
-    cards.set(v.id, {...empty(),...structuredClone(v),price:v.price ?? product.price,baseCost:v.baseCost ?? product.baseCost ?? 0,priceTiers:structuredClone(tiers),materialSources:structuredClone(sources)});
+    cards.set(v.id, {
+      price: v.price ?? product.price,
+      baseCost: v.baseCost ?? product.baseCost ?? 0,
+      priceTiers: structuredClone(tiers),
+      materialSources: structuredClone(sources),
+      active: v.active !== false
+    });
     for (const o of product.subVariants || []) {
       const c = v.combinations?.find(c => c.subVariantId === o.id) || {};
-      cards.set(v.id+'|'+o.id,{...empty(),...structuredClone(c),price:c.price ?? v.price ?? product.price,baseCost:c.baseCost ?? v.baseCost ?? product.baseCost ?? 0,
-        priceTiers:structuredClone(c.priceTiers?.length ? c.priceTiers : c.price != null ? [] : tiers),
-        materialSources:structuredClone(product.productEditorVersion === 1 ? c.materialSources || [] : sources)});
+      cards.set(v.id+'|'+o.id, {
+        price: c.price ?? v.price ?? product.price,
+        baseCost: c.baseCost ?? v.baseCost ?? product.baseCost ?? 0,
+        priceTiers: structuredClone(c.priceTiers?.length ? c.priceTiers : c.price != null ? [] : tiers),
+        materialSources: structuredClone(product.productEditorVersion === 1 ? c.materialSources || [] : sources),
+        active: c.active !== false
+      });
     }
   }
   const discount = product?.discount || {};
@@ -65,7 +78,7 @@ export function openProductEditor(ctx, product = null) {
       ${field('Nama Produk',input('name',product?.name,'required maxlength="150"'),'name')}
       ${reference('Kategori','category',categories,product?.category || '', 'categories','Pilih kategori')}
       ${field('Jenis Produk',select('productKind',productKinds,product ? product.productKind || '' : PRODUCT_KIND.PRODUCTION,product && !product.productKind ? 'Pilih jenis produk' : ''),'productKind','data-product-kind-field hidden')}
-      ${field('Tab Print A3+',select('a3Kind',A3_TABS.map(([value,label])=>({value,label})),product&&ctx.categoryId(product.category)==='print-a3'?a3ProductKind(product):'','Pilih tab'),'a3Kind','data-a3-field')}
+      ${field('Tab Print A3+',select('a3Kind',A3_TABS.map(([value,label])=>({value,label})),initialA3Kind,'Pilih tab'),'a3Kind','data-a3-field')}
       ${field('Tab Produk Kertas',select('paperProductTab',PAPER_PRODUCT_TABS.map(([value,label])=>({value,label})),product?.paperProductTab || '','Otomatis dari nama'),'paperProductTab','data-paper-product-tab-field hidden')}
       ${reference('Satuan Jual','saleUnit',units,unit,'saleUnits','Pilih satuan jual')}
       ${field('<span id="pe-width-label">Pilihan Lebar Bahan</span>',`<div id="pe-width-chips" class="pe-width-chips" role="group" aria-labelledby="pe-width-label"></div>${input('widths',(product?.widths || []).join(', '),'placeholder="Contoh: 1, 1.5" aria-describedby="pe-width-help"')}<small id="pe-width-help" class="pe-width-help"></small>`,'widths','data-width-field')}
@@ -94,7 +107,7 @@ export function openProductEditor(ctx, product = null) {
       ${field('Dasar Harga Grosir',select('wholesaleBasis',[{value:'quantity',label:'Jumlah pcs / lembar'},{value:'area',label:'Luas tagihan (m²)'},{value:'length',label:'Panjang tagihan (m)'}],basis),'wholesaleBasis','data-wholesale-basis-field')}
       <div data-price-cards></div>
       <div class="pe-legacy-sources">${variantSourcesHtml(product)}</div>
-      <section class="pe-finishing" aria-label="Pilihan finishing"><div id="finishing-options" class="finishing-type-groups">${finishingOptionsHtml(product?.category || '',product?.finishingIds || [],product)}</div></section>
+      <section class="pe-finishing" aria-label="Pilihan finishing"><div id="finishing-options" class="finishing-type-groups">${finishingOptionsHtml(initialCategory, initialA3Kind, selectedFinishingIds, product)}</div></section>
       <section class="pe-promo">${toggle('discountEnabled',Boolean(discount.enabled),'Promo Produk')}<div class="pe-promo-fields" data-promo-fields ${discount.enabled?'':'hidden'}>
       ${field('Jenis Diskon',select('discountType',[{value:'percent',label:'Persentase (%)'},{value:'nominal',label:'Nominal (Rp)'}],discount.type || 'percent'),'discountType')}
       ${field('Nilai Diskon',`<span class="money-input"><b data-discount-prefix>${discount.type==='nominal'?'Rp':'%'}</b>${input('discountValue',discount.type==='nominal' && discount.value ? Number(discount.value).toLocaleString('id-ID') : discount.value || '',`type="${discount.type==='nominal'?'text':'number'}" min="0" step="any" inputmode="decimal"`)}</span>`,'discountValue')}
@@ -229,7 +242,15 @@ export function openProductEditor(ctx, product = null) {
       renderNames();renderCards();
     }
     else if(name==='productMode'||name==='hasOptions') { syncBasics();renderCards(); }
-    else if(name==='category'||name==='a3Kind') { const selected=[...form.querySelectorAll('[name=finishingId]:checked')].map(i=>i.value);form.querySelector('#finishing-options').innerHTML=finishingOptionsHtml(el('category').value,selected,product?.a3Kind===el('a3Kind').value?product:null);syncBasics(); }
+    else if(name==='category'||name==='a3Kind') {
+      const finishingOptions = form.querySelector('#finishing-options');
+      for (const input of finishingOptions.querySelectorAll('[name=finishingId]')) {
+        if (input.checked) selectedFinishingIds.add(input.value);
+        else selectedFinishingIds.delete(input.value);
+      }
+      finishingOptions.innerHTML = finishingOptionsHtml(el('category').value, el('a3Kind').value, selectedFinishingIds, product);
+      syncBasics();
+    }
     else if(name==='a3Popular')syncBasics();
     else if(['minimumEnabled','purchaseMultipleEnabled','sheetCalculatorEnabled','discountEnabled','discountType','productKind','retailAtK'].includes(name)) syncBasics();
   });
@@ -295,7 +316,21 @@ export function openProductEditor(ctx, product = null) {
       }
       const specs=cardSpecs(),first=cards.get(specs.find(s=>cards.get(s.key).active!==false && Number(cards.get(s.key).price)>0)?.key || specs.find(s=>Number(cards.get(s.key).price)>0)?.key || specs[0].key),variantMode=isVariants();
       const normalizedCard=c=>({...c,baseCost:Number(c.baseCost || 0),price:c.price===''?null:Number(c.price),priceTiers:c.priceTiers.map(t=>({...t,price:Number(t.price)}))});
-      const materialVariants=variantMode?variants.map(v=>{const c=normalizedCard(cardState(v.id));const combinations=hasOptions()?options.map(o=>({subVariantId:o.id,...normalizedCard(cardState(v.id+'|'+o.id))})):[];return {id:v.id,label:v.label.trim(),...c,price:c.price || combinations[0]?.price || Number(first.price),sheetProfileId:v.sheetProfileId || '',combinations};}):[];
+      const materialVariants = variantMode ? variants.map(variant => {
+        const card = normalizedCard(cardState(variant.id));
+        const combinations = hasOptions() ? options.map(option => ({
+          ...normalizedCard(cardState(variant.id+'|'+option.id)),
+          subVariantId: option.id
+        })) : [];
+        return {
+          ...card,
+          id: variant.id,
+          label: variant.label.trim(),
+          price: card.price || combinations[0]?.price || Number(first.price),
+          sheetProfileId: variant.sheetProfileId || '',
+          combinations
+        };
+      }) : [];
       const payload={productEditorVersion:1,productKind:selectedKind(),sku:el('sku').value.trim(),name:el('name').value.trim(),category:el('category').value,paperProductTab:el('paperProductTab').disabled?null:el('paperProductTab').value,a3Kind:el('a3Kind').disabled?null:el('a3Kind').value,a3Popular:ctx.categoryId(el('category').value)==='print-a3'&&el('a3Popular').checked,saleUnit:normalizeSaleUnit(el('saleUnit').value),widths:el('widths').disabled?[]:readWidths(),machineIds:el('machineId').value?[el('machineId').value]:[],note:el('note').value,
         active:el('active').checked,featured:el('featured').checked,minimumEnabled:el('minimumEnabled').checked,minimumQuantity:Number(el('minimumQuantity').value),purchaseMultiple:multipleActive?multipleValue:1,sheetCalculatorEnabled:el('sheetCalculatorEnabled').checked,sheetProfileId:el('sheetProfileId')?.value || '',retailAtK:el('retailAtK').value==='true',atkGroup:el('atkGroup').value,
         price:Number(first.price),baseCost:Number(first.baseCost || 0),materialSources:variantMode?[]:first.materialSources,wholesaleEnabled:!variantMode && first.priceTiers.length>0,wholesaleBasis:el('wholesaleBasis').value,priceTiers:variantMode?[]:normalizedCard(first).priceTiers,
