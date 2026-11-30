@@ -13,6 +13,21 @@ const productKinds = [
   { value: PRODUCT_KIND.MERCHANDISE, label: 'Barang dagangan' }
 ];
 
+const tierQuantityFormatter = new Intl.NumberFormat('id-ID');
+
+function readTierQuantity(value) {
+  const text = value.trim();
+  if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(text)) return text;
+  const quantity = Number(text.replaceAll('.', ''));
+  return Number.isSafeInteger(quantity) ? quantity : text;
+}
+
+function formatTierQuantity(value) {
+  if (Number.isSafeInteger(value)) return tierQuantityFormatter.format(value);
+  // A measured minimum may be fractional. Keep its decimal point distinct from grouping.
+  return typeof value === 'number' ? String(value).replace('.', ',') : value;
+}
+
 export function openProductEditor(ctx, product = null) {
   const {state,dialog,api,e,toast,showDialog,finishingOptionsHtml,materialRowHtml,readMaterialRows,variantSourcesHtml,deleteButtonHtml,bindDeleteRecord} = ctx;
   const id = prefix => prefix + '-' + crypto.randomUUID();
@@ -67,7 +82,7 @@ export function openProductEditor(ctx, product = null) {
   const profiles = state.catalogOptions.sheetCalculatorProfiles || [];
   const profileChoices = profiles.filter(p=>['a3-plus','a3'].includes(p.id) || p.id===product?.sheetProfileId);
   const machineOptions = state.machines.filter(m=>m.active!==false || product?.machineIds?.includes(m.id)).map(m=>({value:m.id,label:m.name}));
-  let basis = product && usesPrintRollRules({...product,priceBasis:saleUnitBasis(unit)}) ? 'area'
+  const basis = product && usesPrintRollRules({...product,priceBasis:saleUnitBasis(unit)}) ? 'area'
     : product?.wholesaleBasis || defaultWholesaleBasis(saleUnitBasis(unit));
   let previousSaleBasis = saleUnitBasis(unit);
   const detail = showDialog(product?'Edit Produk':'Tambah Produk', `<form id="product-form" class="product-form pe-form" novalidate>
@@ -152,10 +167,37 @@ export function openProductEditor(ctx, product = null) {
     });
   }
   function money(value,attr,label) { return `<span class="money-input"><b>Rp</b><input type="text" inputmode="numeric" ${attr} value="${value==='' || value==null?'':e(Number(value).toLocaleString('id-ID'))}" aria-label="${e(label)}"></span>`; }
-  function tierHtml(tier={}) { return `<div class="pe-tier ${measured()?'pe-tier-measured':''}" data-tier><input type="number" data-tier-min min="${measured()?'0.0001':'1'}" step="${measured()?'any':'1'}" value="${e(tier.min ?? 1)}" aria-label="Minimum grosir"><span class="pe-tier-dash">−</span><input type="number" data-tier-max min="1" step="1" value="${e(tier.max ?? '')}" placeholder="Maks" aria-label="Maksimum grosir" ${measured()?'disabled':''}>${money(tier.price,'data-tier-price','Harga grosir')}<button type="button" class="pe-remove" data-remove-tier aria-label="Hapus tingkat grosir"><img src="/product-editor-assets/remove.svg" alt=""></button></div>`; }
+  function tierHtml(tier={}) {
+    const isMeasured = measured();
+    const min = tier.min ?? 1;
+    const hasFraction = typeof min === 'number' && !Number.isInteger(min);
+    const minAttributes = isMeasured ? 'type="number" inputmode="decimal" min="0.0001" step="any"'
+      : `type="text" inputmode="numeric" ${hasFraction ? `data-measured-min="${e(min)}" aria-invalid="true"` : ''}`;
+    const minValue = isMeasured ? (typeof min === 'number' ? min : '') : formatTierQuantity(min);
+    return `<div class="pe-tier ${isMeasured ? 'pe-tier-measured' : ''}" data-tier>
+      <input ${minAttributes} data-tier-min value="${e(minValue)}" aria-label="Minimum grosir">
+      <span class="pe-tier-dash" aria-hidden="true">−</span>
+      <input type="text" inputmode="numeric" data-tier-max value="${e(formatTierQuantity(tier.max ?? ''))}" placeholder="Maks" aria-label="Maksimum grosir" ${isMeasured ? 'disabled' : ''}>
+      ${money(tier.price,'data-tier-price','Harga grosir')}
+      <button type="button" class="pe-remove" data-remove-tier aria-label="Hapus tingkat grosir"><img src="/product-editor-assets/remove.svg" alt=""></button>
+    </div>`;
+  }
   function cardState(key) { if(!cards.has(key)) cards.set(key,empty()); return cards.get(key); }
   function cardSpecs() { return !isVariants()?[{key:'single',title:''}]:variants.flatMap((v,i)=>hasOptions()?options.map((o,j)=>({key:v.id+'|'+o.id,title:variantCardName(v,o,i,j)})):[{key:v.id,title:variantCardName(v,null,i)}]); }
-  function readTiers(card) { return [...card.querySelectorAll('[data-tier]')].map(row=>({min:row.querySelector('[data-tier-min]').value,max:measured()?null:row.querySelector('[data-tier-max]').value,price:number(row.querySelector('[data-tier-price]').value)})); }
+  function readTier(row) {
+    const minimum = row.querySelector('[data-tier-min]');
+    // Read the existing fields even if the basis select already changed.
+    let min;
+    if (minimum.type === 'number') min = minimum.value === '' ? '' : minimum.valueAsNumber;
+    else if (minimum.dataset.measuredMin && minimum.value === minimum.defaultValue) min = Number(minimum.dataset.measuredMin);
+    else min = readTierQuantity(minimum.value);
+    return {
+      min,
+      max: readTierQuantity(row.querySelector('[data-tier-max]').value),
+      price: number(row.querySelector('[data-tier-price]').value)
+    };
+  }
+  function readTiers(card) { return [...card.querySelectorAll('[data-tier]')].map(readTier); }
   function capture() { list.querySelectorAll('[data-price-card]').forEach(card=>cards.set(card.dataset.priceCard,{...cardState(card.dataset.priceCard),baseCost:number(card.querySelector('[data-card-cost]').value),price:number(card.querySelector('[data-card-price]').value),priceTiers:readTiers(card),materialSources:readMaterialRows(card),active:card.querySelector('[data-card-active]')?.checked ?? true})); }
   function cardHtml(spec,index) {
     const c=cardState(spec.key), sourceRows=c.materialSources.length?c.materialSources:[{}];
@@ -225,6 +267,27 @@ export function openProductEditor(ctx, product = null) {
       else if (blankCount === initialCount) items.push({id:id(prefix),label});
     }
   }
+  const tierQuantityInput = '.pe-tier > input[type="text"]';
+  list.addEventListener('focusin', ({target}) => {
+    if (!target.matches(tierQuantityInput)) return;
+    const quantity = readTierQuantity(target.value);
+    if (typeof quantity !== 'number') return;
+    target.value = String(quantity);
+    target.select();
+  });
+  list.addEventListener('focusout', ({target}) => {
+    if (!target.matches(tierQuantityInput)) return;
+    const quantity = readTierQuantity(target.value);
+    if (typeof quantity === 'number' || quantity === '') {
+      target.value = formatTierQuantity(quantity);
+      target.removeAttribute('aria-invalid');
+    } else {
+      target.setAttribute('aria-invalid', 'true');
+    }
+  });
+  list.addEventListener('wheel', ({target}) => {
+    if (target === document.activeElement && target.matches('.pe-tier > input[type="number"]')) target.blur();
+  }, {passive:true});
   form.addEventListener('input',event=>{
     if(event.target.name==='discountValue' && el('discountType').value==='nominal')event.target.value=event.target.value.trim()===''?'':ctx.parseMoney(event.target.value).toLocaleString('id-ID');
     const v=event.target.dataset.variantName,o=event.target.dataset.optionName;
@@ -234,8 +297,8 @@ export function openProductEditor(ctx, product = null) {
   });
   form.addEventListener('change',event=>{
     const name=event.target.name;
-    if(name==='saleUnit') { capture();const newMode=saleUnitBasis(el('saleUnit').value);if(newMode!==previousSaleBasis)el('wholesaleBasis').value=defaultWholesaleBasis(newMode);previousSaleBasis=newMode;syncBasics();renderCards(); }
-    else if(name==='wholesaleBasis') { capture();basis=el('wholesaleBasis').value;renderCards(); }
+    if(name==='saleUnit') { const newMode=saleUnitBasis(el('saleUnit').value);if(newMode!==previousSaleBasis)el('wholesaleBasis').value=defaultWholesaleBasis(newMode);previousSaleBasis=newMode;syncBasics();renderCards(); }
+    else if(name==='wholesaleBasis') { renderCards(); }
     else if(name==='variantType'||name==='optionType') {
       capture();
       fillPrintSides(event.target.value, name==='variantType'?variants:options, name==='variantType'?'v':'o');
@@ -265,11 +328,28 @@ export function openProductEditor(ctx, product = null) {
       control.value = Math.max(minimum, (Number(control.value) || minimum) + Number(b.dataset.quantityStep));
     }
     const card=b.closest('[data-price-card]');
-    if(b.hasAttribute('data-add-tier')) {const rows=card.querySelector('.pe-tier-list');if(rows.children.length>=10)return toast('Maksimal 10 tingkat harga','error');const last=rows.lastElementChild;rows.insertAdjacentHTML('beforeend',tierHtml({min:last?Number(last.querySelector('[data-tier-max]').value || last.querySelector('[data-tier-min]').value)+1:1}));bindMoney(rows.lastElementChild);syncCopies();}
+    if(b.hasAttribute('data-add-tier')) {
+      const rows = card.querySelector('.pe-tier-list');
+      if (rows.children.length >= 10) return toast('Maksimal 10 tingkat harga','error');
+      const last = rows.lastElementChild ? readTier(rows.lastElementChild) : null;
+      const bound = last ? (measured() || last.max === '' ? last.min : last.max) : '';
+      const min = bound === '' ? 1 : bound + 1;
+      if (!Number.isFinite(min) || (!measured() && !Number.isSafeInteger(min))) {
+        return toast('Periksa jumlah pada tingkat grosir terakhir','error');
+      }
+      rows.insertAdjacentHTML('beforeend', tierHtml({min}));
+      bindMoney(rows.lastElementChild);
+      syncCopies();
+    }
     if(b.hasAttribute('data-remove-tier')){b.closest('[data-tier]').remove();syncCopies();}
     if(b.hasAttribute('data-copy-tiers')) {
-      const tiers=readTiers(list.firstElementChild);
-      if(tiers.some(t=>!Number(t.min) || t.max!==null && t.max!=='' && Number(t.max)<Number(t.min)))return toast('Lengkapi rentang grosir kartu pertama','error');
+      const isMeasured = measured();
+      const tiers = readTiers(list.firstElementChild).map(tier => ({...tier, max:isMeasured ? null : tier.max}));
+      if (tiers.some(({min,max}) => !Number.isFinite(min) || min <= 0
+        || (!isMeasured && !Number.isSafeInteger(min))
+        || (max != null && max !== '' && (!Number.isSafeInteger(max) || max < min)))) {
+        return toast('Lengkapi rentang grosir kartu pertama','error');
+      }
       if(card.querySelector('[data-tier]') && !window.confirm('Ganti rentang grosir kartu ini mengikuti kartu pertama? Harga grosir perlu diisi kembali.'))return;
       card.querySelector('.pe-tier-list').innerHTML=copyTierRanges(tiers).map(tierHtml).join('');bindMoney(card);card.querySelector('[data-tier-price]')?.focus();
     }
@@ -309,13 +389,32 @@ export function openProductEditor(ctx, product = null) {
         if(hasOptions()&&!el('optionType').value)fail('Pilih tipe opsi',el('optionType'));
         for(const [items,kind] of [[variants,'variant'],...(hasOptions()?[[options,'option']]:[])]){const names=new Set();for(const v of items){const name=v.label.trim();if(!name || names.has(name.toLocaleLowerCase('id-ID')))fail('Nama pilihan wajib diisi dan tidak boleh duplikat',form.querySelector(`[data-${kind}-name="${v.id}"]`));names.add(name.toLocaleLowerCase('id-ID'));}}
       }
+      const isMeasured = measured();
       for(const spec of cardSpecs()) {
         const c=cards.get(spec.key),node=[...list.children].find(n=>n.dataset.priceCard===spec.key);
         if(c.active!==false && (!Number.isSafeInteger(Number(c.price)) || Number(c.price)<=0))fail('Isi harga jual '+(spec.title || 'produk'),node.querySelector('[data-card-price]'));
+        if (!isMeasured) {
+          const rows = node.querySelectorAll('[data-tier]');
+          for (const [index, {min,max}] of c.priceTiers.entries()) {
+            if (!Number.isSafeInteger(min) || min < 1) fail('Minimum grosir harus bilangan bulat minimal 1', rows[index].querySelector('[data-tier-min]'));
+            if (max != null && max !== '' && !Number.isSafeInteger(max)) fail('Maksimum grosir harus bilangan bulat atau kosong', rows[index].querySelector('[data-tier-max]'));
+          }
+        }
         if(c.priceTiers.some(t=>t.price==='' || Number(t.price)<=0))fail('Lengkapi harga grosir '+(spec.title || 'produk'),node.querySelector('[data-tier-price]'));
       }
       const specs=cardSpecs(),first=cards.get(specs.find(s=>cards.get(s.key).active!==false && Number(cards.get(s.key).price)>0)?.key || specs.find(s=>Number(cards.get(s.key).price)>0)?.key || specs[0].key),variantMode=isVariants();
-      const normalizedCard=c=>({...c,baseCost:Number(c.baseCost || 0),price:c.price===''?null:Number(c.price),priceTiers:c.priceTiers.map(t=>({...t,price:Number(t.price)}))});
+      const normalizedCard = c => ({
+        ...c,
+        baseCost: Number(c.baseCost || 0),
+        price: c.price === '' ? null : Number(c.price),
+        priceTiers: c.priceTiers.map(({min,max,price}) => {
+          const maximum = isMeasured || max == null || max === '' ? null : max;
+          if (!Number.isFinite(min) || (maximum !== null && !Number.isFinite(maximum))) {
+            throw new Error('Lengkapi batas minimum dan maksimum grosir');
+          }
+          return {min, max:maximum, price:Number(price)};
+        })
+      });
       const materialVariants = variantMode ? variants.map(variant => {
         const card = normalizedCard(cardState(variant.id));
         const combinations = hasOptions() ? options.map(option => ({
