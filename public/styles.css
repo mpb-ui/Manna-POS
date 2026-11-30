@@ -810,3 +810,7 @@ input[name="deadline"]{cursor:pointer}
 .checkout-tax-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .checkout-tax .field{max-width:155px;margin:0}
 .checkout-tax .summary-row{color:#53647c}
+
+.size-variant-chip input[name="material-variant"]:not(:checked) + label [data-variant-price] {
+  visibility: hidden;
+}

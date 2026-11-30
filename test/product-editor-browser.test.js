@@ -89,10 +89,20 @@ test("Chromium menyimpan perubahan nama Varian Bahan dan membacanya kembali di E
   await search.fill(product.name);
   await page.locator(`[data-search-product="${product.id}"]`).click();
   assert.deepEqual(await dialog.locator('input[name="material-variant"] + label strong').allTextContents(), names);
-  const sides = dialog.locator('[data-sub-options-for="cream"] input[name="sub-variant"] + label strong');
-  assert.deepEqual(await sides.allTextContents(), options.map(option => option.label));
-  await dialog.locator('input[name="material-variant"][value="white"] + label').click();
+  assert.equal(await dialog.locator('input[name="material-variant"] + label small').count(), 0);
+  const creamOptions = dialog.locator('[data-sub-options-for="cream"]');
+  assert.deepEqual(await creamOptions.locator('input[name="sub-variant"] + label strong').allTextContents(), options.map(option => option.label));
+  assert.deepEqual((await creamOptions.locator('input[name="sub-variant"] + label small').allTextContents())
+    .map(price => price.replace(/\s/g, "")), ["Rp12.000", "Rp24.000"]);
+
+  const selectMaterial = id => dialog.locator(`input[name="material-variant"][value="${id}"] + label`).click();
+  const selectedSide = () => dialog.locator('[data-sub-options-for]:visible input[name="sub-variant"]:checked').inputValue();
+  await selectMaterial("white");
+  assert.equal(await selectedSide(), "two");
   assert.deepEqual(await dialog.locator('[data-sub-options-for="white"]:visible input[name="sub-variant"] + label strong').allTextContents(), ["2 Sisi"]);
+  await selectMaterial("cream");
+  assert.equal(await selectedSide(), "two");
+  assert.match((await dialog.locator("[data-print-wholesale]").textContent()).replace(/\s/g, ""), /HargaSatuanRp24\.000/);
 
   const quote = await owner.ok("/api/orders/check", "POST", {
     items: [{ productId: product.id, materialVariantId: "white", subVariantId: "two", quantity: 2 }],
@@ -175,4 +185,56 @@ test("Chromium menampilkan cakupan finishing dari Master Data hingga konfigurasi
   await page.locator(`[data-search-product="${bontak.id}"]`).click();
   const available = await dialog.locator("input[data-print-finish]").evaluateAll(inputs => inputs.map(input => input.value));
   assert.deepEqual(available.sort(), [...bontak.finishingIds, sticker.id, both.id].sort());
+});
+
+test("Chromium menampilkan harga varian terpilih dan harga Produk Satuan", {
+  skip: !executablePath, timeout: 60_000
+}, async t => {
+  const { chromium } = await import(process.env.TEST_STOCK_SCAN_PLAYWRIGHT || "playwright");
+  const base = await startStockTestServer(t);
+  const owner = await stockTestLogin(base);
+  const fields = {
+    productEditorVersion: 1, category: "Print A3+", a3Kind: "paper", saleUnit: "lbr",
+    price: 12000, machineIds: ["mach-digital"], materialSources: []
+  };
+  const withVariants = await owner.ok("/api/products", "POST", {
+    ...fields, name: "Kertas Varian Harga Uji", sku: "A3-VARIANT-PRICES-QA",
+    hasMaterialVariants: true, variantType: "Varian Bahan",
+    materialVariants: [
+      { id: "cream", label: "Cream", price: 12000, materialSources: [] },
+      { id: "white", label: "White", price: 14000, materialSources: [] }
+    ]
+  });
+  const single = await owner.ok("/api/products", "POST", {
+    ...fields, name: "Kertas Satuan Harga Uji", sku: "A3-SINGLE-PRICE-QA"
+  });
+  const browser = await chromium.launch({ executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(8000);
+  const dialog = page.getByRole("dialog");
+  const search = page.locator("#product-search");
+  const configure = async product => {
+    await search.fill(product.name);
+    await page.locator(`[data-search-product="${product.id}"]`).click();
+    await dialog.waitFor();
+  };
+  const visiblePrices = async () => (await dialog.locator("[data-variant-price]:visible").allTextContents())
+    .map(price => price.replace(/\s/g, ""));
+
+  await page.goto(base);
+  await page.locator("#login-username").fill("admin");
+  await page.locator("#login-pin").fill("4321");
+  await page.getByRole("button", { name: "Masuk", exact: true }).click();
+  await search.waitFor();
+
+  await configure(withVariants);
+  assert.deepEqual(await visiblePrices(), ["Rp12.000"]);
+  await dialog.locator('input[name="material-variant"][value="white"] + label').click();
+  assert.deepEqual(await visiblePrices(), ["Rp14.000"]);
+  await dialog.getByRole("button", { name: "Tutup konfigurasi", exact: true }).click();
+
+  await configure(single);
+  assert.match((await dialog.locator(".configurator-title p").textContent()).replace(/\s/g, ""), /Rp12\.000/);
+  assert.equal(await dialog.locator('[data-variant-price], [data-sub-options-for]').count(), 0);
 });
