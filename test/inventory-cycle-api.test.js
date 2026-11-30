@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import test from 'node:test';
+import pg from 'pg';
+import { databaseConfig } from '../lib/database-config.js';
+import { inventoryCoverage, inventoryProtectedFingerprint } from '../lib/inventory-cycle.js';
+import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-server.js';
+
+const cycle = '/api/stock/inventory-cycle';
+const scan = '/api/stock/scan';
+const pin = '4321';
+const body = (preview, extra = {}) => ({ pin, requestId: randomUUID(), revision: preview.revision, ...extra });
+
+test('API membatasi akses Owner, menjaga status scan, dan menetapkan saldo awal dengan barcode fisik', async t => {
+  const base = await startStockTestServer(t);
+  const owner = await stockTestLogin(base);
+  await owner.ok('/api/users', 'POST', { name: 'Manager QA', username: 'manager-qa', pin: '7654', role: 'MANAGER' });
+  await owner.ok('/api/users', 'POST', { name: 'Gudang QA', username: 'gudang-qa', pin: '7654', role: 'WAREHOUSE', permissions: ['stock.view', 'stock.scan'] });
+  const manager = await stockTestLogin(base, 'manager-qa', '7654');
+  const staff = await stockTestLogin(base, 'gudang-qa', '7654');
+  assert.equal((await fetch(`${base}${cycle}/preview/activate`)).status, 401);
+  assert.equal((await manager.request(`${cycle}/preview/activate`)).status, 403);
+  assert.equal((await staff.request(`${cycle}/transition/activate`, 'POST', {})).status, 403);
+  const preview = await owner.ok(`${cycle}/preview/activate`);
+  assert.ok(preview.totals.roll && preview.totals.unit && preview.totals.retail);
+  assert.ok(preview.excluded.length);
+  const credentials = body(preview);
+  assert.equal((await owner.request(`${cycle}/transition/activate`, 'POST', { ...credentials, pin: '0000' })).status, 401);
+  const activated = await owner.ok(`${cycle}/transition/activate`, 'POST', credentials);
+  const sessionId = activated.cycle.id;
+  const createMaterial = (name, quantity) => owner.ok('/api/materials', 'POST', {
+    sku: name, name, unit: 'pack', stock: quantity, minStock: 2, cost: 123, stockMethod: 'UNIT'
+  });
+  const item = await createMaterial('PACK-TEST', 50);
+  assert.equal(item.stock, 100000);
+  const balance = async sku => (await owner.ok('/api/stock-balances')).inventory.find(row => row.sku === sku);
+  await owner.ok(`/api/inventory/${item.sku}`, 'PATCH', { change: -7, reason: 'Koreksi uji' });
+  const updated = await owner.ok(`/api/materials/${item.id}`, 'PUT', { ...item, name: 'Pack tetap ada', cost: 345 });
+  assert.equal(updated.cost, 345);
+  assert.equal((await balance(item.sku)).quantity, 99993);
+  assert.equal((await owner.ok(`${cycle}/transition/activate`, 'POST', credentials)).replayed, true);
+  assert.equal((await balance(item.sku)).quantity, 99993);
+  const { staff: badges } = await owner.ok(`${scan}/staff`);
+  const staffBarcode = badges.find(row => row.role === 'OWNER').barcode;
+  const { materials } = await owner.ok(`${scan}/catalog`);
+  const roll = materials.find(row => row.stockMethod === 'ROLL');
+  const sheet = materials.find(row => row.sku === 'KRT-AP150');
+  const draftId = randomUUID();
+  const register = status => staff.ok(`${scan}/draft`, 'POST', { id: draftId, sessionId, status });
+  const release = () => staff.ok(`${scan}/draft`, 'POST', { id: draftId, release: true });
+  await register('TESTING');
+  const inTesting = { requestId: randomUUID(), direction: 'OUT', staffBarcode, items: [{ materialId: roll.materialId, barcode: roll.barcode, version: roll.version, quantity: 1 }],
+    inventorySessionId: sessionId, inventoryStatus: 'TESTING', draftId };
+  const receipt = await staff.ok(`${scan}/commit`, 'POST', inTesting);
+  assert.equal(receipt.movements[0].balance, 99999);
+  const blocked = await owner.ok(`${cycle}/preview/reset`);
+  assert.equal(blocked.pendingScans.length, 1);
+  assert.equal((await owner.request(`${cycle}/transition/reset`, 'POST', body(blocked, { phrase: 'RESET STOK SAJA' }))).body.code, 'INVENTORY_PREFLIGHT');
+  await release();
+  const resetPreview = await owner.ok(`${cycle}/preview/reset`);
+  assert.equal((await manager.request(`${cycle}/transition/reset`, 'POST', body(resetPreview, { phrase: 'RESET STOK SAJA' }))).status, 403);
+  assert.equal((await owner.request(`${cycle}/transition/reset`, 'POST', body(resetPreview))).status, 400);
+  const reset = await owner.ok(`${cycle}/transition/reset`, 'POST', body(resetPreview, { phrase: 'RESET STOK SAJA' }));
+  assert.equal(reset.cycle.status, 'INITIALIZING_ACTUAL_STOCK');
+  assert.equal((await balance(sheet.sku)).quantity, 0);
+  assert.equal((await owner.request(`/api/inventory/${sheet.sku}`, 'PATCH', { change: 1, reason: 'Uji' })).body.code, 'INVENTORY_STOCK_PAUSED');
+  assert.equal((await staff.ok(`${scan}/commit`, 'POST', inTesting)).replayed, true);
+  assert.equal((await staff.request(`${scan}/commit`, 'POST', { ...inTesting, requestId: randomUUID() })).body.code, 'INVENTORY_STOCK_PAUSED');
+
+  await register('INITIALIZING_ACTUAL_STOCK');
+  const readOpening = async item => (await staff.ok(`${scan}/opening/${item.barcode}`)).material;
+  const rows = await Promise.all([readOpening(sheet), readOpening(roll)]);
+  const opening = { requestId: randomUUID(), sessionId, draftId, staffBarcode, items: rows.map(({ key, version, barcode }, index) => ({
+    key, version, barcode, quantity: index ? 0 : 1200
+  })) };
+  const invalid = structuredClone(opening);
+  invalid.items[1].quantity = 0.5;
+  assert.equal((await staff.request(`${scan}/opening`, 'POST', invalid)).status, 400);
+  assert.equal((await staff.ok(`${scan}/inventory-cycle`)).progress.counted, 0);
+  const results = await Promise.all([staff.ok(`${scan}/opening`, 'POST', opening), staff.ok(`${scan}/opening`, 'POST', opening)]);
+  assert.equal(results.filter(row => !row.replayed).length, 1);
+  assert.equal((await readOpening(roll)).counted, true);
+  assert.equal((await balance(roll.sku)).quantity, 0);
+  assert.equal((await balance(sheet.sku)).quantity, 1200);
+  assert.equal((await staff.request(`${scan}/opening`, 'POST', { ...opening, requestId: randomUUID() })).status, 409);
+  await release();
+  const corrected = await readOpening(sheet);
+  const correction = { requestId: randomUUID(), version: corrected.version, quantity: 1175, correction: true, reason: 'Hitung fisik ulang' };
+  const correctedPath = `${cycle}/opening/${encodeURIComponent(corrected.key)}`;
+  assert.equal((await staff.request(correctedPath, 'POST', correction)).status, 403);
+  assert.equal((await owner.ok(correctedPath, 'POST', correction)).movements[0].balance, 1175);
+  assert.ok((await owner.ok(`${cycle}/preview/live`)).blockers.some(message => /seluruh SKU/.test(message)));
+  const report = await owner.ok('/api/reports');
+  assert.equal(report.inventoryTemporary, true);
+  assert.equal(report.summary.sales, 0);
+  assert.equal(report.summary.paid, 0);
+});
+
+const databaseUrl = process.env.TEST_SECURITY_DATABASE_URL;
+test('PostgreSQL verifies a durable backup, fences races and preserves protected JSONB and POS barcode rows', {
+  skip: !databaseUrl, timeout: 45_000
+}, async t => {
+  const root = new pg.Pool(databaseConfig(databaseUrl));
+  const schema = `inventory_${randomBytes(6).toString('hex')}`;
+  await root.query(`CREATE SCHEMA ${schema}`);
+  t.after(async () => { await root.query(`DROP SCHEMA ${schema} CASCADE`); await root.end(); });
+  const url = new URL(databaseUrl);
+  url.searchParams.set('options', `-csearch_path=${schema}`);
+  const base = await startStockTestServer(t, { databaseUrl: url.href });
+  const owner = await stockTestLogin(base);
+  const state = async () => (await root.query(`SELECT data FROM ${schema}.app_state WHERE id = 'main'`)).rows[0].data;
+  const report = () => owner.ok('/api/reports');
+  const initial = await state();
+  const products = initial.inventory.filter(row => row.productId);
+  const retail = products[0];
+  const code = '036000291452';
+  const target = '["","",""]';
+  await root.query(`INSERT INTO ${schema}.pos_product_barcodes (code, product_id, target_key, kind) VALUES ($1,$2,$3,'FACTORY')`, [code, retail.productId, target]);
+  const baseline = await state();
+  const keys = new Set(inventoryCoverage(baseline).rows.map(row => row.materialId ? `material:${row.materialId}` : `product:${row.productId}`));
+  const settings = await owner.ok(`${cycle}/preview/activate`);
+  const start = body(settings);
+  const [first, retry] = await Promise.all([owner.ok(`${cycle}/transition/activate`, 'POST', start), owner.ok(`${cycle}/transition/activate`, 'POST', start)]);
+  assert.equal(Boolean(first.replayed) + Boolean(retry.replayed), 1);
+  const started = await state();
+  assert.equal(first.backup.durable, true);
+  assert.equal(first.backup.verified, true);
+  const persisted = (await root.query(`SELECT data FROM ${schema}.app_state_backups WHERE tag=$1`, [first.backup.reference])).rows[0].data;
+  const { posBarcodeRegistry, ...snapshot } = persisted;
+  assert.deepEqual(snapshot, baseline);
+  assert.deepEqual(posBarcodeRegistry.map(row => row.code), [code]);
+  const beforeFingerprint = inventoryProtectedFingerprint(baseline, { keys });
+  assert.equal(inventoryProtectedFingerprint(started, { keys, newMovements: keys.size, newAudit: 1 }), beforeFingerprint);
+  const totalsBefore = (await report()).summary;
+  const newer = await startStockTestServer(t, { databaseUrl: url.href });
+  const afterRestart = await stockTestLogin(newer);
+  assert.equal((await afterRestart.ok(`${cycle}/preview/reset`)).cycle.startedAt, first.cycle.startedAt);
+
+  const stale = await owner.ok(`${cycle}/preview/reset`);
+  const sku = initial.inventory.find(row => row.stockMethod === 'UNIT' && row.materialId).sku;
+  await afterRestart.ok(`/api/inventory/${sku}`, 'PATCH', { change: -3, reason: 'Uji transaksi antar instance' });
+  const crossed = await owner.request(`${cycle}/transition/reset`, 'POST', body(stale, { phrase: 'RESET STOK SAJA' }));
+  assert.equal(crossed.body.code, 'INVENTORY_PREVIEW_CHANGED');
+  const resetBaseline = await state();
+  const resetting = body(await owner.ok(`${cycle}/preview/reset`), { phrase: 'RESET STOK SAJA' });
+  const resetResults = await Promise.all([owner.ok(`${cycle}/transition/reset`, 'POST', resetting), afterRestart.ok(`${cycle}/transition/reset`, 'POST', resetting)]);
+  assert.equal(resetResults.filter(result => !result.replayed).length, 1);
+  const reset = await state();
+  assert.equal(inventoryProtectedFingerprint(reset, { keys, newMovements: keys.size, newAudit: 1 }), inventoryProtectedFingerprint(resetBaseline, { keys }));
+  assert.equal(reset.inventory.find(row => row.sku === sku).quantity, 0);
+  assert.deepEqual((await report()).summary, totalsBefore);
+  assert.equal((await owner.ok(`${scan}/opening/${code}`)).material.productId, retail.productId);
+  assert.deepEqual((await root.query(`SELECT code, product_id FROM ${schema}.pos_product_barcodes`)).rows, [{ code, product_id: retail.productId }]);
+});

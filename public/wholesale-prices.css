@@ -1,6 +1,7 @@
 .configurator-body .quantity-field.has-wholesale-prices,.configurator-body .quantity-field:has(.sheet-quantity-row){max-width:none;width:100%;min-width:0}
 .wholesale-prices{margin-top:4px;border:1px solid #dce5f0;border-radius:7px;background:#f3f7fc;min-width:0;color:#52637c;font-size:12px}
-.wholesale-prices summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;list-style:none;cursor:pointer}
+.wholesale-prices :is(summary,.wholesale-summary){display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px}
+.wholesale-prices summary{list-style:none;cursor:pointer}
 .wholesale-prices summary::-webkit-details-marker{display:none}
 .wholesale-current{min-width:0}
 .wholesale-current strong{font-size:13px;color:#26374e;margin:0 3px}
@@ -18,7 +19,7 @@
 .wholesale-prices td small{display:block;font-size:10px;color:#64748b;font-weight:400;margin-top:2px}
 .wholesale-prices td .wholesale-active-label{color:#1769e8}
 .wholesale-discount-note{display:block;padding:0 16px 10px;font-size:11px;color:#64748b}
-@media(max-width:400px){.wholesale-prices summary{gap:6px;padding:10px 8px;font-size:11px}.wholesale-current strong{font-size:12px;margin:0 2px}.wholesale-expand{font-size:10px;gap:4px}}
+@media(max-width:400px){.wholesale-prices :is(summary,.wholesale-summary){gap:6px;padding:10px 8px;font-size:11px}.wholesale-current strong{font-size:12px;margin:0 2px}.wholesale-expand{font-size:10px;gap:4px}}
 @media(pointer:coarse){.wholesale-prices summary{min-height:44px}}
 
 .wholesale-quantity-note{margin:0;padding:0 12px 8px;font-size:11px}.wholesale-quantity-note:empty{display:none}

@@ -239,6 +239,7 @@ test('Chromium global toast, native dialog layering and transaction feedback', {
     await clear();
 
     await nav('stock');
+    await page.locator('#stock-search').fill(product.sku);
     const stockRow = page.locator('tr').filter({ hasText: product.sku });
     await stockRow.getByRole('button', { name: /Stok Masuk/ }).click();
     await active.locator('#stock-entry-form [name=change]').fill('2');

@@ -16,7 +16,6 @@ test("Chromium menyimpan perubahan nama Varian Bahan dan membacanya kembali di E
     name: "Print A3 Concorde",
     sku: "A3-CONCORDE-VARIANT-QA",
     category: "Print A3+",
-    a3Kind: "paper",
     saleUnit: "lbr",
     price: 12000,
     machineIds: ["mach-digital"],
@@ -113,7 +112,7 @@ test("Chromium menyimpan perubahan nama Varian Bahan dan membacanya kembali di E
     [{ materialId: "mat-a3-concorde-white", units: 2 }]);
 });
 
-test("Chromium menampilkan cakupan finishing dari Master Data hingga konfigurasi Bontak di POS", {
+test("Chromium memisahkan katalog A3 dan menyediakan finishing Bontak berdasarkan kategori", {
   skip: !executablePath, timeout: 60_000
 }, async t => {
   const { chromium } = await import(process.env.TEST_STOCK_SCAN_PLAYWRIGHT || "playwright");
@@ -121,19 +120,21 @@ test("Chromium menampilkan cakupan finishing dari Master Data hingga konfigurasi
   const owner = await stockTestLogin(base);
   const { products } = await owner.ok("/api/bootstrap?view=master");
   const bontak = products.find(product => product.a3Family === "Bontak" && product.a3Kind === "sticker");
-  const create = (name, code, a3Scope, categories = ["Print A3+"]) => owner.ok("/api/finishings", "POST", {
-    name, code, type: "CUTTING", rule: "free", price: 5000, categories, a3Scope
+  const create = (name, code, categories) => owner.ok("/api/finishings", "POST", {
+    name, code, type: "CUTTING", rule: "free", price: 5000, categories
   });
-  const sticker = await create("Cutting Putus Uji", "FINA3-DCSTICKER-QA", undefined, ["Print A3+", "ATK"]);
-  const paper = await create("Cutting Bentuk Uji", "FINA3-DCPAPER-QA", "paper");
-  const both = await create("Cutting Pisau Uji", "FINA3-CUT8-QA", "both");
+  const sticker = await create("Cutting Putus Uji", "FINA3-DCSTICKER-QA", ["Print A3+", "ATK"]);
+  const paper = await create("Cutting Bentuk Uji", "FINA3-DCPAPER-QA", ["Print A3+"]);
+  const both = await create("Cutting Pisau Uji", "FINA3-CUT8-QA", ["Print A3+", "Sticker A3+"]);
   const browser = await chromium.launch({ executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(8000);
   const dialog = page.getByRole("dialog");
-  const scope = dialog.getByLabel("Berlaku untuk tab Print A3+");
-  const category = dialog.getByRole("checkbox", { name: "Print A3+", exact: true });
+  const category = dialog.getByLabel("Kategori", { exact: true });
+  const paperCatalog = page.getByRole("tab", { name: "Print A3+", exact: true });
+  const stickerCatalog = page.getByRole("tab", { name: "Sticker A3+", exact: true });
+  const productSelect = page.locator("#a3-product-select");
   const infoTab = dialog.getByRole("tab", { name: "Informasi Produk" });
   const productionTab = dialog.getByRole("tab", { name: "Kebutuhan Produksi" });
   const finishing = item => dialog.locator(`label:has(input[name="finishingId"][value="${item.id}"])`);
@@ -147,18 +148,23 @@ test("Chromium menampilkan cakupan finishing dari Master Data hingga konfigurasi
   await page.locator('[data-view="master"]').click();
   await page.locator('[data-master-tab="finishings"]').click();
   await page.locator(`[data-edit-finishing="${sticker.id}"]`).click();
-  assert.equal(await scope.inputValue(), "");
-  await category.uncheck();
-  await scope.waitFor({ state: "hidden" });
-  await category.check();
-  await scope.selectOption("sticker");
+  assert.equal(await dialog.locator('[name="a3Scope"]').count(), 0);
+  await dialog.getByRole("checkbox", { name: "Print A3+", exact: true }).uncheck();
+  await dialog.getByRole("checkbox", { name: "Sticker A3+", exact: true }).check();
   await dialog.getByRole("button", { name: "Simpan Finishing", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
-  await page.getByText("Print A3+ · Sticker", { exact: true }).waitFor();
+  const finishingRow = page.getByRole("row").filter({ hasText: sticker.name });
+  await page.locator("#filter-category").selectOption("Sticker A3+");
+  await finishingRow.getByText("Sticker A3+", { exact: true }).waitFor();
+  await page.locator("#filter-category").selectOption("Print A3+");
+  await finishingRow.waitFor({ state: "hidden" });
 
   await page.locator('[data-master-tab="products"]').click();
   await page.locator("#master-search").fill(bontak.name);
   await page.locator(`[data-edit-product="${bontak.id}"]`).click();
+  assert.equal(await category.inputValue(), "Sticker A3+");
+  assert.equal(await dialog.locator('[name="a3Kind"]').count(), 0);
+  assert.equal(await dialog.locator('[name="sheetCalculatorEnabled"]').isChecked(), true);
   await productionTab.click();
   await finishing(sticker).waitFor();
   assert.equal(await finishing(paper).count(), 0);
@@ -166,14 +172,14 @@ test("Chromium menampilkan cakupan finishing dari Master Data hingga konfigurasi
   await finishing(both).getByRole("checkbox").check();
 
   await infoTab.click();
-  await dialog.getByLabel("Tab Print A3+", { exact: true }).selectOption("paper");
+  await category.selectOption("Print A3+");
   await productionTab.click();
   await finishing(paper).waitFor();
   assert.equal(await finishing(sticker).count(), 0);
   assert.equal(await finishing(both).locator("input").isChecked(), true);
 
   await infoTab.click();
-  await dialog.getByLabel("Tab Print A3+", { exact: true }).selectOption("sticker");
+  await category.selectOption("Sticker A3+");
   await productionTab.click();
   assert.equal(await finishing(sticker).locator("input").isChecked(), true);
   assert.equal(await finishing(both).locator("input").isChecked(), true);
@@ -181,8 +187,22 @@ test("Chromium menampilkan cakupan finishing dari Master Data hingga konfigurasi
   await dialog.waitFor({ state: "hidden" });
 
   await page.locator('[data-view="pos"]').click();
+  await paperCatalog.click();
+  assert.equal(await page.locator("[data-a3-kind]").count(), 0);
+  assert.equal(await productSelect.locator('option[value="family:Bontak"]').count(), 0);
+  await productSelect.selectOption("family:Concorde");
+  await dialog.locator('[data-a3-side="2S"]').click();
+  assert.equal(await dialog.locator('[data-a3-side="2S"]').getAttribute("aria-pressed"), "true");
+  await dialog.locator(".detail-close").click();
+  await stickerCatalog.click();
+  assert.equal(await page.locator("[data-a3-kind]").count(), 0);
+  assert.equal(await productSelect.locator('option[value="family:Concorde"]').count(), 0);
+  await productSelect.selectOption("family:Bontak");
+  await dialog.locator("#sheet-toggle").waitFor();
+  await dialog.locator(".detail-close").click();
   await search.fill(bontak.name);
   await page.locator(`[data-search-product="${bontak.id}"]`).click();
+  assert.equal(await stickerCatalog.getAttribute("aria-selected"), "true");
   const available = await dialog.locator("input[data-print-finish]").evaluateAll(inputs => inputs.map(input => input.value));
   assert.deepEqual(available.sort(), [...bontak.finishingIds, sticker.id, both.id].sort());
 });
@@ -194,7 +214,7 @@ test("Chromium menampilkan harga varian terpilih dan harga Produk Satuan", {
   const base = await startStockTestServer(t);
   const owner = await stockTestLogin(base);
   const fields = {
-    productEditorVersion: 1, category: "Print A3+", a3Kind: "paper", saleUnit: "lbr",
+    productEditorVersion: 1, category: "Print A3+", saleUnit: "lbr",
     price: 12000, machineIds: ["mach-digital"], materialSources: []
   };
   const withVariants = await owner.ok("/api/products", "POST", {

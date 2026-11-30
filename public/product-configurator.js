@@ -5,12 +5,6 @@ export function configurationSection(number, title, content, {className='', acti
   return `<section class="config-section ${className}"><div class="config-section-heading"><h3>${configurationBadge(number)}<span>${title}</span></h3>${action}</div><div class="config-section-content">${content}</div></section>`;
 }
 
-export function configurationFinishing(number, content, available = true) {
-  return configurationSection(number, 'FINISHING', `<div class="finishing-dropdowns" id="finishing-grid">${content}</div>`, {
-    className:'config-finishing', action:available?'<button id="add-finishing" type="button" class="text-button">+ Tambah Finishing</button>':''
-  });
-}
-
 export const configurationDesign = (number, content) => `<div class="config-design">${configurationBadge(number)}${content}</div>`;
 export const configurationNotes = () => '<label class="config-production-note"><textarea id="production-note" rows="1" aria-label="Catatan produksi (opsional)" placeholder="Catatan produksi (opsional)"></textarea></label>';
 export const configurationActions = (quantity = '') => `<div class="item-action-bar ${quantity ? 'print-action-bar' : ''}">${quantity}

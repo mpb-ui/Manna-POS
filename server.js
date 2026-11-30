@@ -8,7 +8,7 @@ import { prepareImage } from './lib/media.js';
 import { registerPrintHelper } from './lib/print-helper-routes.js';
 import { DEFAULT_VARIANT_TYPES, DEFAULT_OPTION_TYPES, promoDateBoundary } from './public/product-variants.js';
 import { finishingType, validateFinishingType } from './public/finishing-types.js';
-import { A3_FINISHING_SCOPES, canUseProductFinishing } from './public/finishing-availability.js';
+import { canUseProductFinishing } from './public/finishing-availability.js';
 import { SALE_UNIT_PRICING_VERSION, normalizeSaleUnit, saleUnitBasis, PRICE_BASIS_LABELS, defaultWholesaleBasis } from './public/sale-units.js';
 import { applyInvoiceDiscount } from './lib/order-discount.js';
 import { invoiceDiscount, settledOrder } from './public/order-discount.js';
@@ -43,7 +43,9 @@ import crypto from "node:crypto";
 import express from "express";
 import { addCategory, renameCategory, deleteCategory, reorderCategories, categoryKey, savePic, deletePic } from "./lib/catalog-settings.js";
 import { calculateOrder, allowedNextStatus, STATUS, STATUS_LABEL } from "./lib/domain.js";
-import { Store } from "./lib/store.js";
+import { Store, stockScanStaffRows } from "./lib/store.js";
+import { registerInventoryCycle } from "./lib/inventory-cycle-routes.js";
+import { assertStockWritable, inventoryCycleView } from "./lib/inventory-cycle.js";
 import { registerStockScan } from "./lib/stock-scan-routes.js";
 import { canScanPosBarcode, registerPosBarcodeRoutes } from "./lib/pos-barcode-routes.js";
 import { barcodeCodes } from "./lib/pos-barcode-store.js";
@@ -82,6 +84,7 @@ security.registerAuthenticated();
 registerBackupRoutes(app,{store,security,backups});
 registerPrintHelperAuthenticated();
 registerStockScan(app, { store, audit });
+registerInventoryCycle(app, { store, security, scanStaffRows: stockScanStaffRows });
 registerPosBarcodeRoutes(app, { store, audit });
 
 function requirePermission(permission) {
@@ -221,6 +224,7 @@ app.get("/api/bootstrap", async (req, res, next) => {
         return result;
       }),
       inventory: canStock ? state.inventory.filter((item) => !state.materials.find((material) => material.id === item.materialId || material.sku === item.sku)?.deletedAt) : [], shirtStock: canCatalog ? shirtAvailability(state) : [],
+      inventoryCycle: canStock ? inventoryCycleView(state) : { status: state.inventoryCycle?.status || "NORMAL" },
       stockMovementCount: canStock ? state.stockMovements.length : 0,
       stockMovements: canStock ? listStockMovements(state, 0, view === "full" ? 50 : 15, permissions.includes("orders.view")) : [],
       statusLabels: {...STATUS_LABEL,BATAL:"Dibatalkan"},
@@ -444,11 +448,6 @@ app.put("/api/materials/:id", requirePermission("master.materials"), async (req,
   } catch (error) { next(error); }
 });
 
-function finishingA3Scope(state, categories, scope, current) {
-  if (scope !== undefined && !A3_FINISHING_SCOPES.some(([value]) => value === scope)) throw new Error("Pilih tab Print A3+ untuk finishing");
-  if (categories.some(category => categoryKey(state.catalogOptions, category) === "print-a3")) return scope ?? current?.a3Scope;
-}
-
 app.post("/api/finishings", requirePermission("master.finishings"), async (req, res, next) => {
   try {
     const result = await store.mutate((state) => {
@@ -458,8 +457,6 @@ app.post("/api/finishings", requirePermission("master.finishings"), async (req, 
       if (categories.some((category) => !state.catalogOptions.categories.includes(category))) throw new Error("Kategori finishing tidak tersedia");
       unique(state, "finishings", "code", code); unique(state, "finishings", "name", name);
       const finishing = { id: identifier("fin", code), type:validateFinishingType(req.body.type,finishingType({name})), code, name, categories, price: Math.max(0, Number(req.body.price || 0)), rule: text(req.body.rule) || "free", active: req.body.active !== false };
-      const a3Scope = finishingA3Scope(state, categories, req.body.a3Scope);
-      if (a3Scope !== undefined) finishing.a3Scope = a3Scope;
       const quantitySource = validateFinishingSource(req.body.quantitySource, finishing.rule);
       if (quantitySource) finishing.quantitySource = quantitySource;
       finishing.priceTiers = normalizeFinishingTiers(req.body.priceTiers ?? []);
@@ -482,10 +479,8 @@ app.put("/api/finishings/:id", requirePermission("master.finishings"), async (re
       const priceTiers = normalizeFinishingTiers(req.body.priceTiers ?? finishing.priceTiers ?? []);
       const rule = text(req.body.rule ?? finishing.rule) || "free";
       const quantitySource = validateFinishingSource(req.body.quantitySource ?? finishing.quantitySource, rule);
-      const a3Scope = finishingA3Scope(state, categories, req.body.a3Scope, finishing);
       Object.assign(finishing, { type:validateFinishingType(req.body.type,finishingType(finishing)), priceTiers, code, name, categories, price: Math.max(0, Number(req.body.price || 0)), rule, active: req.body.active !== false });
       if (quantitySource) finishing.quantitySource = quantitySource; else delete finishing.quantitySource;
-      if (a3Scope !== undefined) finishing.a3Scope = a3Scope; else delete finishing.a3Scope;
       audit(state, req.user, "FINISHING_UPDATE", `Memperbarui finishing ${name}`, { finishingId: finishing.id, type:finishing.type });
       return finishing;
     });
@@ -665,7 +660,7 @@ function saveProduct(state, body, current = null) {
   const unitLabels = { pcs: "/pcs", lbr: "/lembar", "m²": "/m²", pack: "/pack", rim: "/rim", set: "/set", "m lari": "/m lari" };
   const {a3Kind,a3Popular,preserveLegacy}=productA3Settings(state,body,current,category);
   const paperProductTab = normalizePaperProductTab(category, body.paperProductTab === undefined ? current?.paperProductTab : body.paperProductTab);
-  const finishingContext = { category, categoryId, a3Kind, current };
+  const finishingContext = { category, categoryId, current };
   const finishing = [...new Set(simpleSale ? [] : body.finishingIds || [])]
     .map(id => state.finishings.find(item => item.id === id))
     .filter(item => canUseProductFinishing(item, finishingContext))
@@ -1021,9 +1016,9 @@ app.patch("/api/orders/:id/status", async (req, res, next) => {
 
 app.get("/api/stock-balances", requirePermission("stock.view"), async (_req, res, next) => {
   try {
-    const { materials, inventory } = await store.readStockScanCatalog();
+    const { materials, inventory, inventoryCycle } = await store.readStockScanCatalog();
     const archived = new Set(materials.filter(material => material.deletedAt).flatMap(material => [material.id, material.sku]));
-    res.json({ inventory: inventory.filter(stock => !archived.has(stock.materialId) && !archived.has(stock.sku)) });
+    res.json({ inventory: inventory.filter(stock => !archived.has(stock.materialId) && !archived.has(stock.sku)), inventoryCycle: inventoryCycleView({ inventoryCycle }) });
   } catch (error) { next(error); }
 });
 
@@ -1052,6 +1047,7 @@ app.get("/api/stock-movements", requirePermission("stock.view"), async (req, res
 app.post("/api/inventory/:sku/count", requirePermission("stock.view"), requirePermission("stock.adjust"), async (req, res, next) => {
   try {
     const result = await store.mutate(state => {
+      assertStockWritable(state);
       const stock = state.inventory.find(item => item.sku === req.params.sku);
       const material = state.materials.find(item => item.id === stock?.materialId && !item.deletedAt);
       if (!stock || stock.materialId && !material) throw new Error("Item stok tidak ditemukan");
@@ -1089,6 +1085,7 @@ app.patch("/api/inventory/:sku", requirePermission("stock.adjust"), async (req, 
       const change = Number(req.body.change);
       if (!Number.isFinite(change) || change === 0) throw new Error("Jumlah penyesuaian tidak valid");
       if (req.body.requestId && state.stockMovements.some(move=>move.requestId===req.body.requestId && move.source!=="BARCODE" && move.source!=="CORRECTION")) return adjustPhysicalStock(state, stock, req.body, req.user.name, now());
+      assertStockWritable(state);
       const { expectedUnit, expectedMethod } = req.body;
       if (expectedUnit !== undefined && expectedUnit !== stock.unit || expectedMethod !== undefined && expectedMethod !== stock.stockMethod) {
         throw Object.assign(new Error("Satuan atau metode stok telah berubah. Muat ulang lalu buka kembali form."), { status: 409 });

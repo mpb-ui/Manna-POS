@@ -1,8 +1,9 @@
 import { parseStockBarcode, POS_STOCK_NOTICE, SCAN_REASONS, scanMaterialInfo, scanModeLabel, scanQuantityStep, scanTotals,
-  signalStockUpdate, stockAmount, stockNumber, stockScanAccess, stockUpdatedKey } from "./stock-scan-rules.js";
+  scanItemId, signalStockUpdate, stockAmount, stockNumber, stockScanAccess, stockUpdatedKey } from "./stock-scan-rules.js";
 import { acceptsScan, deliberateClick, needsScanReason, resetScan, reviewScan, scanDraft, scanProblem, selectScanMode,
   setScanQuantity, setScanReason, stageScannedMaterial, stockAfterScan, updateScanReview } from "./stock-scan-machine.js";
 import { createStockScanSession, escapeScanText as h, scanPendingKey } from "./stock-scan-session.js";
+import { ACTUAL_STOCK_SETUP, inventoryNotice } from "./inventory-cycle.js";
 
 const get = id => document.getElementById(id);
 const reader = get("barcode-input");
@@ -27,6 +28,11 @@ let ready = false;
 let reading = false;
 let identityVersion = 0;
 let pending = null;
+let inventory = { status: "NORMAL" };
+let lastInventoryCheck = 0;
+let registeredDraft = null;
+const opening = () => inventory.status === ACTUAL_STOCK_SETUP;
+const draftStorageKey = userId => `manna-stock-scan-draft:${userId}`;
 
 const session = createStockScanSession("scan", { onReady, onReset, onError: error => message(error, "error") });
 
@@ -68,9 +74,13 @@ function render() {
   const available = ready && navigator.onLine && acceptsScan(draft) && !pending && !reading;
   reader.disabled = !ready || !navigator.onLine || !acceptsScan(draft) || Boolean(pending);
   modeButtons.forEach(button => {
+    button.hidden = (button.dataset.mode === "OPENING") !== opening();
     button.disabled = !available;
     button.setAttribute("aria-pressed", String(button.dataset.mode === draft.direction));
   });
+  const notice = get("scan-inventory-notice");
+  notice.hidden = !inventoryNotice(inventory.status);
+  notice.textContent = `${inventoryNotice(inventory.status)}${inventory.progress ? ` ${inventory.progress.counted} dari ${inventory.progress.total} SKU sudah dihitung.` : ""}`;
   const staffLabel = draft.staff?.name || "Untuk mengisi, scan barcode staff";
   if (staffName.textContent !== staffLabel) staffName.textContent = staffLabel;
   staffName.classList.toggle("assigned", Boolean(draft.staff));
@@ -78,18 +88,20 @@ function render() {
   get("scan-cancel").disabled = !acceptsScan(draft) || Boolean(pending) || (!draft.direction && !draft.staff) || reading;
   note.disabled = !acceptsScan(draft) || Boolean(pending);
   const rows = [...draft.items.values()];
-  list.innerHTML = rows.length ? `<ul class="scan-rows">${rows.map(row => `<li class="scan-row${row.materialId === draft.activeId ? " active" : ""}">
+  list.innerHTML = rows.length ? `<ul class="scan-rows">${rows.map(row => {
+    const id = h(scanItemId(row)), minimum = draft.direction === "OPENING" ? 0 : scanQuantityStep(row);
+    return `<li class="scan-row${scanItemId(row) === draft.activeId ? " active" : ""}">
     <div><strong>${h(row.name)}</strong><span class="muted">${h(scanMaterialInfo(row))}</span>${needsScanReason(draft, row) && row.reason ? `<span class="muted">${h(SCAN_REASONS[row.reason])}</span>` : ""}</div>
     <div class="balance"><span class="muted">Saldo</span><strong class="${row.balance < 0 ? "negative" : ""}">${row.unavailable ? "—" : h(stockAmount(row.balance, row.unit))}</strong></div>
     <div class="scan-quantity">
       <div class="scan-stepper">
-        <button type="button" data-quantity-step="-1" aria-label="Kurangi jumlah ${h(row.unit)} ${h(row.name)}" ${!available || row.quantity <= 1 ? "disabled" : ""}>−</button>
-        <input id="scan-quantity-${h(row.materialId)}" type="number" min="${scanQuantityStep(row)}" step="${scanQuantityStep(row)}" inputmode="${scanQuantityStep(row) === 1 ? "numeric" : "decimal"}" value="${h(row.invalidQuantity ?? row.quantity)}" data-quantity="${h(row.materialId)}" aria-label="Jumlah ${h(row.unit)} ${h(row.name)}" aria-invalid="${row.invalidQuantity !== undefined}" ${!available ? "disabled" : ""}>
+        <button type="button" data-quantity-step="-1" aria-label="Kurangi jumlah ${h(row.unit)} ${h(row.name)}" ${!available || row.quantity <= (minimum === 0 ? 0 : 1) ? "disabled" : ""}>−</button>
+        <input id="scan-quantity-${id}" type="number" min="${minimum}" step="${scanQuantityStep(row)}" inputmode="${scanQuantityStep(row) === 1 ? "numeric" : "decimal"}" value="${h(row.invalidQuantity ?? row.quantity)}" data-quantity="${id}" aria-label="Jumlah ${h(row.unit)} ${h(row.name)}" aria-invalid="${row.invalidQuantity !== undefined}" ${!available ? "disabled" : ""}>
         <button type="button" data-quantity-step="1" aria-label="Tambah jumlah ${h(row.unit)} ${h(row.name)}" ${!available || row.quantity >= Number.MAX_SAFE_INTEGER ? "disabled" : ""}>+</button>
       </div>
     </div>
-    <button class="scan-remove" type="button" data-remove="${h(row.materialId)}" aria-label="Hapus ${h(row.name)} dari draft" ${!available ? "disabled" : ""}>×</button>
-  </li>`).join("")}</ul>` : '<p class="scan-empty">Bahan yang dipindai akan muncul di sini.</p>';
+    <button class="scan-remove" type="button" data-remove="${id}" aria-label="Hapus ${h(row.name)} dari draft" ${!available ? "disabled" : ""}>×</button>
+  </li>`; }).join("")}</ul>` : '<p class="scan-empty">Bahan yang dipindai akan muncul di sini.</p>';
   get("scan-kind-count").textContent = `${rows.length} jenis bahan`;
   get("scan-pos-notice").hidden = !rows.some(row => needsScanReason(draft, row));
   renderTotals();
@@ -112,7 +124,7 @@ function applyQuantity(input, quantity) {
   }
   input.setAttribute("aria-invalid", String(item.invalidQuantity !== undefined));
   const [decrement, increment] = input.parentElement.querySelectorAll("[data-quantity-step]");
-  decrement.disabled = item.quantity <= 1;
+  decrement.disabled = item.quantity <= (draft.direction === "OPENING" ? 0 : 1);
   increment.disabled = item.quantity >= Number.MAX_SAFE_INTEGER;
   renderTotals();
 }
@@ -143,14 +155,15 @@ function renderReview() {
     scanTotals(rows)
   ].filter(Boolean).join(" · ");
   const incoming = draft.direction === "IN";
-  const sign = incoming ? "+" : "−";
+  const count = draft.direction === "OPENING";
+  const sign = count ? "" : incoming ? "+" : "−";
   const submitting = draft.phase === "SUBMITTING";
   get("review-items").innerHTML = `<ul class="review-rows">${rows.map(row => `<li class="review-row">
-    <div><strong>${h(row.name)}</strong><span class="muted">${h(scanMaterialInfo(row))}</span>${incoming ? ""
+    <div><strong>${h(row.name)}</strong><span class="muted">${h(scanMaterialInfo(row))}</span>${incoming || count ? ""
       : needsScanReason(draft, row) && !pending && !submitting
         ? `<select data-review-reason="${h(row.materialId)}" aria-label="Alasan pengeluaran ${h(row.name)}">${reasonOptions(row.reason)}</select>`
         : `<span class="muted">${h(row.stockMethod === "ROLL" ? "Buka Roll Baru" : SCAN_REASONS[row.reason] || "")}</span>`}</div>
-    <div class="review-numbers"><strong class="${incoming ? "positive" : "negative"}">${sign}${h(stockAmount(row.quantity, row.unit))}</strong><span class="muted">${row.unavailable ? h(row.unavailable) : `Saldo ${stockNumber(row.balance)} → ${h(stockAmount(stockAfterScan(draft.direction, row), row.unit))}`}</span></div>
+    <div class="review-numbers"><strong class="${count ? "" : incoming ? "positive" : "negative"}">${sign}${h(stockAmount(row.quantity, row.unit))}</strong><span class="muted">${row.unavailable ? h(row.unavailable) : `Saldo ${stockNumber(row.balance)} → ${h(stockAmount(stockAfterScan(draft.direction, row), row.unit))}`}</span></div>
   </li>`).join("")}</ul>`;
   get("review-cancel").disabled = submitting || Boolean(pending);
   get("review-edit").hidden = submitting || Boolean(pending);
@@ -168,6 +181,8 @@ function cancel() {
   if (pending || draft.phase === "SUBMITTING") return;
   if (dialog.open) dialog.close();
   resetScan(draft);
+  if (opening()) draft.direction = "OPENING";
+  void releaseDraft();
   frames.length = 0;
   note.value = "";
   reader.value = "";
@@ -189,6 +204,9 @@ function onReset() {
   reading = false;
   frames.length = 0;
   pending = null;
+  registeredDraft = null;
+  inventory = { status: "NORMAL" };
+  lastInventoryCheck = 0;
   catalog.clear();
   controls.clear();
   resetScan(draft);
@@ -209,7 +227,7 @@ function restorePending(saved) {
   resetScan(draft, "ERROR");
   draft.direction = saved.body.direction;
   draft.staff = saved.staff || null;
-  draft.items = new Map(saved.items.map(item => [item.materialId, { stockMethod: "ROLL", unit: "roll", ...item }]));
+  draft.items = new Map(saved.items.map(item => [scanItemId(item), { stockMethod: "ROLL", unit: "roll", ...item }]));
   note.value = saved.body.note;
   render();
   reviewMessage("Hasil penyimpanan sebelumnya belum diketahui. Periksa dengan ID transaksi yang sama.");
@@ -221,10 +239,47 @@ function onReady(user) {
   try {
     const saved = savedPending(user.id);
     if (saved) restorePending(saved);
+    else if (sessionStorage.getItem(draftStorageKey(user.id))) void releaseDraft(sessionStorage.getItem(draftStorageKey(user.id)));
   } catch {
     message("Penyimpanan browser tidak tersedia. Periksa izin browser sebelum mengonfirmasi.", "error");
   }
   loadControls();
+}
+
+async function refreshInventory() {
+  const version = identityVersion;
+  const next = await session.api("/api/stock/scan/inventory-cycle");
+  if (identityVersion !== version) return;
+  const changed = next.id !== inventory.id || next.status !== inventory.status;
+  inventory = next;
+  lastInventoryCheck = Date.now();
+  if (!changed) return;
+  catalog.clear();
+  if (pending || draft.items.size) return;
+  if (opening()) selectScanMode(draft, "OPENING");
+  else if (draft.direction === "OPENING") resetScan(draft);
+}
+
+async function registerDraft() {
+  if (!inventory.id || !["TESTING", ACTUAL_STOCK_SETUP].includes(inventory.status) || registeredDraft) return;
+  const id = crypto.randomUUID(), userId = session.user().id, version = identityVersion;
+  sessionStorage.setItem(draftStorageKey(userId), id);
+  await session.api("/api/stock/scan/draft", { method: "POST", body: JSON.stringify({ id, sessionId: inventory.id, status: inventory.status }) });
+  if (version === identityVersion) registeredDraft = id;
+}
+
+async function releaseDraft(id = registeredDraft) {
+  if (!session.user()) return;
+  const userId = session.user().id;
+  if (!id) {
+    try { id = sessionStorage.getItem(draftStorageKey(userId)); } catch { return; }
+  }
+  if (!id) return;
+  if (registeredDraft === id) registeredDraft = null;
+  try {
+    await session.api("/api/stock/scan/draft", { method: "POST", body: JSON.stringify({ id, release: true }), keepalive: true });
+    if (sessionStorage.getItem(draftStorageKey(userId)) === id) sessionStorage.removeItem(draftStorageKey(userId));
+  } catch (error) { message(`Draft pemindai belum dapat ditutup. Muat ulang saat koneksi pulih. ${error.message}`, "error"); }
 }
 
 async function loadControls() {
@@ -232,7 +287,7 @@ async function loadControls() {
   message("Menyiapkan Stock Scan…");
   retry.hidden = true;
   try {
-    const result = await session.api("/api/stock/scan/controls");
+    const [result] = await Promise.all([session.api("/api/stock/scan/controls"), refreshInventory()]);
     if (identityVersion !== version) return;
     controls.clear();
     result.controls.forEach(control => controls.set(control.code, control));
@@ -250,11 +305,15 @@ async function loadControls() {
 }
 
 async function handleBarcode(code) {
-  const token = parseStockBarcode(code, controls);
+  const version = identityVersion;
+  if (!draft.items.size && Date.now() - lastInventoryCheck > 5000) await refreshInventory();
+  if (version !== identityVersion) return;
+  const token = parseStockBarcode(code, controls) || (opening() ? { type: "material", value: code } : null);
   if (!token) throw new Error("Barcode tidak dikenal. Gunakan label numerik Stock Scan.");
   if (token.type === "command") {
     if (token.value === "CANCEL") return cancel();
     if (token.value === "REVIEW") return openReview();
+    if (opening()) throw new Error("Saldo Awal Operasional sedang aktif.");
     selectScanMode(draft, token.value);
     message(`Mode ${scanModeLabel(draft.direction)} aktif.`);
     return;
@@ -279,26 +338,33 @@ async function handleBarcode(code) {
     return;
   }
   if (!draft.direction) throw new Error("Pilih atau scan Stok Masuk / Keluar terlebih dahulu.");
-  let material = catalog.get(token.value);
+  let material = opening() ? null : catalog.get(token.value);
   if (!material) {
-    const version = identityVersion;
-    ({ material } = await session.api(`/api/stock/scan/catalog/${encodeURIComponent(token.value)}`));
+    ({ material } = await session.api(`/api/stock/scan/${opening() ? "opening" : "catalog"}/${encodeURIComponent(token.value)}`));
     if (version !== identityVersion) return;
-    catalog.set(token.value, material);
+    if (!opening()) catalog.set(token.value, material);
   }
-  const alreadyStaged = draft.items.has(material.materialId);
+  if (material.counted) throw new Error(`${material.name} sudah dihitung. Koreksi saldo awal tersedia di Stok Bahan.`);
+  await registerDraft();
+  if (version !== identityVersion) return;
+  const alreadyStaged = draft.items.has(scanItemId(material));
   stageScannedMaterial(draft, material);
   message(`${material.name} ${alreadyStaged ? "aktif kembali" : "terbaca"}.`);
 }
 
 function makePending() {
   const items = [...draft.items.values()];
+  const count = draft.direction === "OPENING";
   return {
     body: {
       requestId: crypto.randomUUID(),
       direction: draft.direction,
       staffBarcode: draft.staff.barcode,
-      items: items.map(({ materialId, barcode, quantity, version, reason }) => ({ materialId, barcode, quantity, version, reason })),
+      ...(count ? { sessionId: inventory.id, draftId: registeredDraft } : inventory.id ? {
+        inventoryStatus: inventory.status, inventorySessionId: inventory.id, draftId: registeredDraft
+      } : {}),
+      items: items.map(({ key, materialId, barcode, quantity, version, reason }) => count ? { key, barcode, quantity, version }
+        : { materialId, barcode, quantity, version, reason }),
       note: note.value.trim()
     },
     items,
@@ -335,27 +401,33 @@ async function submitReview(event) {
     }
     pending = stored;
     try {
-      const response = await session.api("/api/stock/scan/commit", { method: "POST", body: JSON.stringify(stored.body) });
+      const count = stored.body.direction === "OPENING";
+      const response = await session.api(`/api/stock/scan/${count ? "opening" : "commit"}`, { method: "POST", body: JSON.stringify(stored.body) });
       if (version !== identityVersion) return;
       if (response.requestId !== stored.body.requestId || !response.groupId || !response.movements?.length) throw new Error("Server belum mengirim bukti transaksi.");
       resolvePending(id, stored);
+      void releaseDraft(stored.body.draftId);
       for (const movement of response.movements) {
         const item = draft.items.get(movement.materialId);
         if (item?.barcode && !response.replayed) catalog.set(item.barcode, { ...item, balance: movement.balance, version: movement.balanceVersion });
       }
       dialog.close();
       resetScan(draft, "SUCCESS");
+      if (opening()) draft.direction = "OPENING";
       note.value = "";
       reader.value = "";
       signalStockUpdate();
       render();
       focusReader();
-      message(`${scanModeLabel(response.direction)} tersimpan. ${scanTotals(response.movements, row => Math.abs(row.change))} tercatat di Mutasi Stok.`, "success");
+      message(`${scanModeLabel(response.direction)} tersimpan. ${scanTotals(response.movements, row => count ? row.balance : Math.abs(row.change))} tercatat di Mutasi Stok.`, "success");
+      if (count) void refreshInventory().then(render).catch(() => {});
     } catch (error) {
       if (version !== identityVersion) return;
-      if (error.code === "SCAN_LEGACY_EXPIRED") {
+      if (["SCAN_LEGACY_EXPIRED", "INVENTORY_SCAN_PERIOD", "INVENTORY_DRAFT", "INVENTORY_STOCK_PAUSED", "INVENTORY_OPENING_SKU", "INVENTORY_OPENING_CHANGED"].includes(error.code)) {
         resolvePending(id, stored);
         cancel();
+        void releaseDraft(stored.body.draftId);
+        void refreshInventory().then(render).catch(() => {});
         message(error.message, "error");
         return;
       }
@@ -453,6 +525,7 @@ list.onclick = event => {
     if (event.detail > 0) focusReader();
   } else if (remove) {
     draft.items.delete(remove);
+    if (!draft.items.size) void releaseDraft();
     if (draft.activeId === remove) draft.activeId = [...draft.items.keys()].at(-1);
     message("");
     render();
@@ -507,17 +580,28 @@ for (const event of ["online", "offline"]) window.addEventListener(event, () => 
   if (dialog.open) renderReview();
   if (event === "online") {
     if (session.user() && !ready) loadControls();
+    else if (session.user() && !draft.items.size && !pending) void refreshInventory().then(render).catch(() => {});
     focusReader();
   }
 });
 window.addEventListener("storage", event => {
   const id = session.user()?.id;
   if (!id) return;
-  if (event.key === stockUpdatedKey) catalog.clear();
+  if (event.key === stockUpdatedKey) {
+    catalog.clear();
+    if (!draft.items.size && !pending) void refreshInventory().then(render).catch(() => {});
+  }
   if (event.key === scanPendingKey(id) && event.newValue && draft.phase !== "SUBMITTING" && !pending) {
     if (!draft.items.size) restorePending(JSON.parse(event.newValue));
     else message("Ada transaksi yang sedang diproses di tab lain. Periksa hasilnya sebelum mengonfirmasi draft ini.");
   }
+});
+
+window.addEventListener("focus", () => {
+  if (session.user() && !reading && !draft.items.size && !pending) void refreshInventory().then(render).catch(() => {});
+});
+window.addEventListener("pagehide", () => {
+  if (!pending && draft.phase !== "SUBMITTING") void releaseDraft();
 });
 
 render();

@@ -201,6 +201,7 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
 
   const secondMutation = stock.locator(".stock-movement").filter({ hasText: second.name });
   await secondMutation.getByText("Barcode · Staff Mariano Fadi · Dicatat oleh Owner Manna").waitFor();
+  await stock.locator("#stock-search").fill(second.sku);
   assert.match(await stock.locator("tr").filter({ hasText: second.sku }).innerText(), /3 roll/);
   await secondMutation.getByRole("button", { name: "Koreksi" }).click();
   const correction = stock.getByRole("dialog");

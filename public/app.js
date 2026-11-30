@@ -1,10 +1,11 @@
 import { grossUpQuote, taxRateBps } from './order-tax.js';
+import { inventoryNotice } from './inventory-cycle.js';
 import { invoiceDetailHtml, invoicePaymentHistoryHtml, invoicePickupAllowed } from './invoice-detail.js';
 import { closeProjectItems, openProjectItem } from './project-item-ui.js';
 import { PRODUCTION_STATUSES, productionStatusLabel, canMoveProduction, driveLink, productionSpecification } from './project-item.js';
 import {createMasterFilters,bindMasterFilters,compareMasterNames} from './master-filters.js';
 import {bindBackdropClose,trackDialogMutation} from './dialog-dismiss.js';
-import {A3_TABS,a3ProductKind,a3Choices,a3QuickProducts} from './a3-selection.js';
+import {A3_STICKER_CATEGORY,A3_STICKER_CATEGORY_ID,a3CategoryKind,a3Choices,a3QuickProducts,isA3CatalogProduct} from './a3-selection.js';
 import { PAPER_PRODUCT_TABS, isPaperProductCategory, paperProductTab } from './paper-product-tabs.js';
 import { isMerchandise, isQuickSale, PRODUCT_KIND } from './product-kind.js';
 import { createSecurityUI } from './security-ui.js';
@@ -14,7 +15,7 @@ import { masterPanelHeader } from './page-header.js';
 import { openProductEditor } from './product-editor.js';
 import { availableVariants } from './product-variants.js';
 import { FINISHING_TYPES, finishingType, finishingTypeLabel, groupFinishingTypes } from './finishing-types.js';
-import { A3_FINISHING_SCOPES, canUseProductFinishing } from './finishing-availability.js';
+import { canUseProductFinishing } from './finishing-availability.js';
 import { normalizeSaleUnit, normalizeSaleUnitOptions, saleUnitBasis, productSaleUnit, defaultWholesaleBasis } from './sale-units.js';
 import { invoiceDiscount, settledOrder, discountPrintLines } from './order-discount.js';
 import { bindPaymentDiscount } from './payment-discount-ui.js';
@@ -40,7 +41,7 @@ import { imageGeometry, supportsOutdoorAllowance, supportsAutoRollWidth, suggest
 import { supportsRollPlacement, supportsOutdoorPlacement, selectRollPlacement, rollPlacementNote } from "./roll-placement.js";
 import { rollConfigurationHtml, syncRollConfigurator, bindRollDetails } from "./roll-configurator.js";
 import { printFinishingSections, readPrintFinishings, restorePrintFinishings, bindPrintFinishings } from "./print-finishing.js";
-import { configurationSection, configurationFinishing, configurationDesign, configurationNotes, configurationActions, bindConfigurationNotes } from "./product-configurator.js";
+import { configurationSection, configurationDesign, configurationNotes, configurationActions, bindConfigurationNotes } from "./product-configurator.js";
 import { bindShirtStockSelection } from "./dtf-stock-selection.js";
 import { MAX_DTF_VARIANTS, dtfSizeSurcharge, dtfLinePrice, dtfWholesaleTier } from "./dtf-variants.js";
 import { dtfProductEditor } from "./dtf-product-editor.js";
@@ -61,7 +62,7 @@ import { openPurchaseOrder } from "./po-documents.js";
 import { mountAssets, openAssetForm, openAssetDetail } from "./assets-ui.js";
 import { createOrderAssistance, briefingProfileOptions } from "./order-assistance-ui.js";
 import { needsFile, cancelled, paymentHistoryVisible } from "./order-rules.js";
-import { finishingPriceForUnits, normalizeFinishingTiers, manualAreaFinishing, manualLfCutting, FINISHING_SOURCES, FINISHING_SIZE_RULES } from "./finishing-pricing.js";
+import { normalizeFinishingTiers, FINISHING_SOURCES, FINISHING_SIZE_RULES } from "./finishing-pricing.js";
 import { mountEmployees, hasUnsavedPayroll, discardPayrollDrafts, clearEmployeeSession } from "./employees-ui.js";
 import { createToastProvider, reportOperationError } from "./toast.js";
 installDatePickers();
@@ -78,7 +79,7 @@ function localDateTimeInput(value) {
 }
 function makassarInputToIso(value) { return value ? new Date(`${value}:00+08:00`).toISOString() : ""; }
 const defaultProductCategories = [
-  ["all", "Home"], ["outdoor", "Outdoor"], ["print-a3", "Print A3+"], ["lf-poster", "LF Poster"],
+  ["all", "Home"], ["outdoor", "Outdoor"], ["print-a3", "Print A3+"], [A3_STICKER_CATEGORY_ID, A3_STICKER_CATEGORY], ["lf-poster", "LF Poster"],
   ["lf-sticker", "LF Sticker"], ["display-banner", "Display & Banner"],
   ["merchandise", "Merchandise"], ["atk", "ATK"], ["akrilik", "Akrilik"], ["stempel", "Stempel"]
 ];
@@ -107,7 +108,7 @@ const state = {
   products: [], allProducts: [], materials: [], finishings: [], machines: [], orders: [], pics: [], inventory: [], shirtStock: [], stockMovements: [], statusLabels: {}, catalogOptions: { categories: [], materialCategories: [], saleUnits: [], priceBases: [] }, categoryScroll: 0,
   currentUser: null, permissions: [], permissionCatalog: [], rolePresets: {}, users: [], auditLogs: [],
   posBarcodeEnabled: false, posBarcodeCodes: [],
-  cart: [], view: location.hash === "#stock" ? "stock" : "pos", selectedProduct: null, selectedCategory: "all", a3Kind: "paper", paperProductTab: PAPER_PRODUCT_TABS[0][0], atkGroup: "Semua", editingOrderId: null,
+  cart: [], view: location.hash === "#stock" ? "stock" : "pos", selectedProduct: null, selectedCategory: "all", paperProductTab: PAPER_PRODUCT_TABS[0][0], atkGroup: "Semua", editingOrderId: null,
   masterTab: "products", categorySettingsKind: "products", projectView: "list", projectSearch: "", projectStatus: "all", projectDeadlineSort: "nearest",
   stockSearch: "", stockCategory: "", stockMovementDate: "",
   projectCollapsed: new Set(["DIAMBIL"]),
@@ -311,16 +312,6 @@ function productBase(product, width, length, quantity, fixedVariant = null, mate
   const unitPrice = promoPrice(product, originalUnitPrice);
   return { billed, units, wholesaleQuantity:pricingQuantity, total: units * unitPrice, unitPrice, originalUnitPrice, tier, discountApplied: unitPrice < originalUnitPrice };
 }
-function suggestedFinishUnits(finish, width, length) {
-  if (finish.rule === "free") return 1;
-  if (finish.rule === "point") return 4;
-  if (finish.rule === "perimeter") return Math.ceil((Number(width) + Number(length)) * 2);
-  if (finish.rule === "top_bottom") return Math.ceil(Number(width) * 2);
-  if (finish.rule === "left_right") return Math.ceil(Number(length) * 2);
-  if (finish.rule === "length") return Math.ceil(Number(length));
-  return 1;
-}
-
 function quantitySelectorHtml(unit = "Lembar") {
   if (/^lbr$/i.test(unit)) unit = "lembar";
   const product = selectedProduct();
@@ -338,54 +329,6 @@ function imageMeasurementHtml(product, includeQuantity = true) {
     ? `<div class="measurement-row outdoor-width-row">${width}<label class="field allowance-field"><span>Lebihan / sisi</span><span class="input-with-unit"><input id="allowance" type="number" min="0" step="any" value="0" required aria-label="Lebihan per sisi"><b>cm</b></span></label>${material}</div><div class="measurement-row outdoor-length-row">${length}${billed}</div>`
     : `<div class="measurement-row image-dimension-row">${width}${length}${billed}</div><div class="measurement-row material-dimension-row">${material}</div>`;
   return `<div class="image-measurements${outdoor ? ' outdoor-measurements' : ''}">${rows}${includeQuantity ? quantitySelectorHtml() : ""}</div>`;
-}
-
-function posFinishingRowHtml(product, selected = null) {
-  const finish = product.finishing.find(item => item.id === selected?.id);
-  const options = `<option value="">Pilih finishing…</option>${product.finishing.map(item => `<option value="${escapeHtml(item.id)}" ${item.id === finish?.id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}`;
-  return `<div class="finish-dropdown-row" data-finish-option="${escapeHtml(finish?.id || "")}"><div class="finish-dropdown-main"><select data-finish-select aria-label="Pilihan finishing">${options}</select>${finish ? `<input type="checkbox" id="f-${escapeHtml(finish.id)}" value="${escapeHtml(finish.id)}" checked hidden><small data-finishing-price="${escapeHtml(finish.id)}"></small><div class="qty-stepper" data-stepper="${escapeHtml(finish.id)}"><button type="button" data-minus="${escapeHtml(finish.id)}" ${finish.rule === "area" && !manualAreaFinishing(finish) ? "disabled" : ""}>−</button><input type="number" min="1" step="${manualAreaFinishing(finish) ? "0.1" : "1"}" data-finish-qty="${escapeHtml(finish.id)}" value="${Number(selected?.units || 1)}" aria-label="Jumlah ${escapeHtml(finish.name)}" ${finish.rule === "area" && !manualAreaFinishing(finish) ? "readonly" : ""}><button type="button" data-plus="${escapeHtml(finish.id)}" ${finish.rule === "area" && !manualAreaFinishing(finish) ? "disabled" : ""}>+</button></div><button type="button" class="finish-note-toggle" data-finish-note-toggle="${escapeHtml(finish.id)}">Catatan</button>` : ""}<button type="button" class="finish-remove" data-remove-finish aria-label="Hapus finishing">×</button></div>${finish ? `<div class="finish-note-row ${selected?.note ? "" : "hidden"}" data-finish-note-row="${escapeHtml(finish.id)}"><input type="text" data-finish-note="${escapeHtml(finish.id)}" value="${escapeHtml(selected?.note || "")}" placeholder="Catatan khusus ${escapeHtml(finish.name)}"></div>` : ""}</div>`;
-}
-
-function finishingHtml(product) {
-  if (!product.finishing.length) return '<span class="note">Tidak ada finishing tambahan untuk bahan ini.</span>';
-  return posFinishingRowHtml(product);
-}
-
-function bindFinishingDropdown(product) {
-  const grid = document.querySelector("#finishing-grid");
-  if (!grid) return;
-  const syncOptions = () => {
-    const selected = [...grid.querySelectorAll("[data-finish-select]")].map(select => select.value).filter(Boolean);
-    grid.querySelectorAll("[data-finish-select]").forEach(select => [...select.options].forEach(option => { option.disabled = Boolean(option.value && option.value !== select.value && selected.includes(option.value)); }));
-  };
-  document.querySelector("#add-finishing")?.addEventListener("click", () => {
-    const empty = grid.querySelector('[data-finish-option=""] select');
-    if (empty) return empty.focus();
-    if (grid.querySelectorAll("[data-finish-select]").length >= product.finishing.length) return;
-    grid.insertAdjacentHTML("beforeend", posFinishingRowHtml(product)); syncOptions(); grid.lastElementChild.querySelector("select").focus();
-  });
-  grid.addEventListener("change", event => {
-    const select = event.target.closest("[data-finish-select]");
-    if (!select) return;
-    const row = select.closest("[data-finish-option]");
-    const duplicates = [...grid.querySelectorAll("[data-finish-select]")].filter(other => other !== select && other.value === select.value);
-    if (select.value && duplicates.length) { select.value = row.dataset.finishOption; return; }
-    row.outerHTML = posFinishingRowHtml(product, select.value ? { id: select.value } : null);
-    if (select.value) toggleFinishing(document.getElementById(`f-${select.value}`));
-    syncOptions(); updatePreview();
-  });
-  grid.addEventListener("input", updatePreview);
-  grid.addEventListener("click", event => {
-    const button = event.target.closest("button"); if (!button) return;
-    const row = button.closest("[data-finish-option]");
-    if (button.hasAttribute("data-remove-finish")) { row.remove(); syncOptions(); updatePreview(); return; }
-    if (button.hasAttribute("data-finish-note-toggle")) { const notes = row.querySelector(".finish-note-row"); notes.classList.toggle("hidden"); if (!notes.classList.contains("hidden")) notes.querySelector("input").focus(); return; }
-    if (button.hasAttribute("data-minus") || button.hasAttribute("data-plus")) {
-      const input = row.querySelector("[data-finish-qty]"); const step = Number(input.step || 1);
-      input.value = Math.max(1, Number((Number(input.value || 1) + (button.hasAttribute("data-plus") ? step : -step)).toFixed(4))); updatePreview();
-    }
-  });
-  syncOptions();
 }
 
 function fixedSizeMeasurementHtml(product, includeQuantity = true) {
@@ -461,28 +404,32 @@ function paperProductsCatalogHtml(products) {
     ${unassigned.length ? `<section class="paper-products-unassigned"><div class="catalog-heading"><h3>Belum masuk tab</h3></div><div class="product-grid">${productCardsHtml(unassigned)}</div></section>` : ''}`;
 }
 
-function a3CatalogHtml(products, selected) {
-  const kind=selected?a3ProductKind(selected):state.a3Kind,choices=a3Choices(products,kind);
-  const quickCards=a3QuickProducts(products,kind).map(product=>`<button type="button" class="a3-quick-card ${selected?.id===product.id?'active':''}" data-config-product="${escapeHtml(product.id)}" aria-pressed="${selected?.id===product.id}"><strong>${escapeHtml(product.name)}</strong><small>${rupiah.format(promoPrice(product,product.price))} ${escapeHtml(product.unitLabel || '')}</small></button>`).join('');
+function a3CatalogHtml(products, selected, kind) {
+  const choices=a3Choices(products);
+  const quickCards=a3QuickProducts(products).map(product=>`<button type="button" class="a3-quick-card ${selected?.id===product.id?'active':''}" data-config-product="${escapeHtml(product.id)}" aria-pressed="${selected?.id===product.id}"><strong>${escapeHtml(product.name)}</strong><small>${rupiah.format(promoPrice(product,product.price))} ${escapeHtml(product.unitLabel || '')}</small></button>`).join('');
   const options=choices.map(choice=>`<option value="${escapeHtml(choice.value)}" ${selected&&(choice.family?selected.a3Family===choice.family:selected.id===choice.product.id)?'selected':''}>${escapeHtml(choice.label)}</option>`).join('');
   const placeholder=kind==='paper'?'Pilih bahan kertas…':'Pilih jenis sticker…';
   const selectedOption=selected?.a3Family || selected?.name;
-  return `${catalogTabsHtml(A3_TABS, kind, 'data-a3-kind', 'Jenis bahan Print A3+')}
-    ${quickCards?`<div class="a3-quick"><span>Sering Dipilih</span><div class="a3-quick-list">${quickCards}</div></div>`:''}
+  return `${quickCards?`<div class="a3-quick"><span>Sering Dipilih</span><div class="a3-quick-list">${quickCards}</div></div>`:''}
     <label class="field a3-picker"><span>Pilih bahan atau produk</span><select id="a3-product-select" aria-label="${placeholder}" ${!choices.length?'disabled':''}><option value="">${placeholder}</option>${options}</select></label>
-    ${!choices.length?'<div class="category-empty"><strong>Belum ada produk pada tab ini</strong><p>Produk dapat ditambahkan melalui Master Data.</p></div>':''}
+    ${!choices.length?'<div class="category-empty"><strong>Belum ada produk</strong><p>Produk dapat ditambahkan melalui Master Data.</p></div>':''}
     ${selected?`<button type="button" class="secondary a3-reconfigure" data-config-product="${escapeHtml(selected.id)}">Konfigurasi ${escapeHtml(selectedOption)}</button>`:''}`;
 }
 
+function a3FamilyProducts(product) {
+  return state.products.filter(item => item.category === product.category && item.a3Kind === product.a3Kind &&
+    item.a3Family === product.a3Family && item.active !== false);
+}
+
 function a3ConfigurationOptionsHtml(selected) {
-  const curated = state.products.filter(item => item.active !== false && item.a3Kind === selected.a3Kind);
-  const variants = selected?.a3Family ? [...new Set(curated.filter((item) => item.a3Family === selected.a3Family).map((item) => item.a3Variant))].sort((a, b) => a.localeCompare(b, "id", { numeric: true })) : [];
+  const curated = selected.a3Family ? a3FamilyProducts(selected) : [];
+  const variants = [...new Set(curated.map(item => item.a3Variant))].sort((a, b) => a.localeCompare(b, "id", { numeric: true }));
   const variantsHtml = variants.length > 1 ? `<div class="a3-field"><span>Varian bahan</span><div class="chips">${variants.map((variant) => `<button type="button" class="a3-option ${selected?.a3Variant === variant ? "active" : ""}" data-a3-variant="${escapeHtml(variant)}" aria-pressed="${selected?.a3Variant === variant}">${escapeHtml(variant)}</button>`).join("")}</div></div>` : "";
   const printModes = selected?.a3Family === "HVS" ? `<div class="a3-field"><span>Varian print</span><div class="chips">${[["BW", "Print BW"], ["Warna", "Print Warna"]].map(([mode, label]) => `<button type="button" class="a3-option ${selected.a3PrintMode === mode ? "active" : ""}" data-a3-print-mode="${mode}" aria-pressed="${selected.a3PrintMode === mode}">${label}</button>`).join("")}</div></div>` : "";
   const sides = selected?.a3Kind === "paper" && selected.a3Family && ["1S","2S"].includes(selected.a3Side) ? `<div class="a3-field"><span>Sisi cetak</span><div class="chips">${["1S", "2S"].map((side) => {
     const option = curated.find((item) => item.a3Family === selected.a3Family && item.a3Variant === selected.a3Variant && item.a3PrintMode === selected.a3PrintMode && item.a3Side === side);
     return `<button type="button" class="a3-option ${selected.id === option?.id ? "active" : ""}" data-a3-side="${side}" aria-pressed="${selected.id === option?.id}" ${option ? "" : "disabled"}><span class="radio-chip-copy"><strong>Cetak ${side === "1S" ? "1 Sisi" : "2 Sisi"}</strong>${option ? `<small>${rupiah.format(option.price)}</small>` : ""}</span></button>`;
-  }).join("")}</div></div>` : selected?.a3Kind === "sticker" ? `<p class="a3-sticker-price">Sticker A3+ · ${rupiah.format(selected.price)} ${escapeHtml(selected.unitLabel || "/lembar")}</p>` : "";
+  }).join("")}</div></div>` : selected.a3Kind === "sticker" && selected.a3Family ? `<p class="a3-sticker-price">${escapeHtml(selected.category)} · ${rupiah.format(selected.price)} ${escapeHtml(selected.unitLabel || "/lembar")}</p>` : "";
   return `${variantsHtml}${printModes}${sides}`;
 }
 
@@ -569,7 +516,11 @@ function productConfigurationHtml(product) {
   if (product.dtfShirt) return dtfShirtConfigurationHtml(product);
   if (configurationEditingLine && plainRetailLine(configurationEditingLine) && allowsQuickQuantity(product) && !product.finishing.length) return `<div class="product-config">${configurationSection(1,"JUMLAH",quantitySelectorHtml(product.unitName || "pcs"))}${configurationNotes()}${configurationActions()}</div>`;
   const printConfig = usesPrintConfiguration(product);
-  const printFinishing = printConfig ? printFinishingSections(product, 2, escapeHtml, {outdoor:supportsOutdoorPlacement(product)}) : null;
+  const printFinishing = printFinishingSections(product, 2, escapeHtml, {
+    outdoor: supportsOutdoorPlacement(product),
+    legacyLine: !printConfig,
+    previous: configurationEditingLine?.productId === product.id ? configurationEditingLine.finishing : []
+  });
   if (supportsRollPlacement(product)) return rollConfigurationHtml(product, {
     escapeHtml, finishing:printFinishing.html, designStep:printFinishing.next, files:fileServicesHtml(product),
     options:materialVariantOptionsHtml(product)+subVariantOptionsHtml(product)+choiceGroupsHtml(product)
@@ -582,14 +533,12 @@ function productConfigurationHtml(product) {
     ? fixedSizeMeasurementHtml(product, !printConfig) : isUnit ? hasMaterialChoice || printConfig ? "" : unitQuantity : imageMeasurementHtml(product, !hasMaterialChoice && !printConfig);
   const measurementTitle = product.templateProduct ? "PILIHAN VARIAN" : printConfig ? "CETAK" : "UKURAN & JUMLAH";
   const productNote = String(supportsOutdoorAllowance(product) ? String(product.note || "").replace(/Minimum\s+1\s*[×x]\s*1\s*m\.?\s*/gi, "") : product.note || "");
-  const measurementContent = `${product.a3Kind ? a3ConfigurationOptionsHtml(product) : ""}${measurement}${materialVariantOptionsHtml(product)}${subVariantOptionsHtml(product)}${hasMaterialChoice && !printConfig ? isUnit ? unitQuantity : areaQuantity : ""}${choiceGroupsHtml(product)}${productNote && !printConfig ? `<p class="product-note" id="product-note">${escapeHtml(productNote)}</p>` : ""}${printConfig ? '<div data-print-wholesale></div><p class="roll-error hidden" data-print-error role="status"></p>' : ''}`;
-  let step = 1;
-  const main = configurationSection(step++, measurementTitle, measurementContent + (product.sheetCalculatorEnabled ? sheetCalculatorHtml(product) : ''), {className:product.sheetCalculatorEnabled?'sheet-config-layout':''});
-  const finishing = printFinishing ? printFinishing.html : product.finishing.length ? configurationFinishing(step++, finishingHtml(product)) : "";
-  if (printFinishing) step = printFinishing.next;
+  const measurementContent = `${product.a3Kind ? a3ConfigurationOptionsHtml(product) : ""}${measurement}${materialVariantOptionsHtml(product)}${subVariantOptionsHtml(product)}${hasMaterialChoice && !printConfig ? isUnit ? unitQuantity : areaQuantity : ""}${choiceGroupsHtml(product)}${productNote && !printConfig ? `<p class="product-note" id="product-note">${escapeHtml(productNote)}</p>` : ""}${printConfig ? '<div data-print-wholesale></div>' : ''}`;
+  const main = configurationSection(1, measurementTitle, measurementContent + (product.sheetCalculatorEnabled ? sheetCalculatorHtml(product) : ''), {className:product.sheetCalculatorEnabled?'sheet-config-layout':''});
+  const finishingError = printFinishing.html ? '<p class="roll-error hidden" data-print-error role="status"></p>' : '';
   const design = product.productKind === PRODUCT_KIND.MERCHANDISE || product.templateProduct || product.a3Kind === "ready"
-    ? "" : configurationDesign(step++, fileServicesHtml(product));
-  const content = `${main}${finishing}${design}${configurationNotes()}`;
+    ? "" : configurationDesign(printFinishing.next, fileServicesHtml(product));
+  const content = `${main}${printFinishing.html}${finishingError}${design}${configurationNotes()}`;
   return `<div class="product-config">${content}${printConfig ? '' : configurationActions()}</div>`;
 }
 
@@ -616,7 +565,8 @@ function dtfShirtRowHtml(product,index,saved) {
 
 function dtfShirtConfigurationHtml(product) {
   const packages = `<div class="dtf-packages" role="group" aria-label="Paket sablon">${product.dtfPackages.map((pack, index) => `<div class="chip"><input type="radio" name="dtf-package" id="dtf-package-${escapeHtml(pack.id)}" value="${escapeHtml(pack.id)}" ${index === 0 ? "checked" : ""}><label for="dtf-package-${escapeHtml(pack.id)}"><strong>${escapeHtml(pack.label)}</strong><small><span class="config-price">${rupiah.format(pack.price)}</span> / kaos</small></label></div>`).join("")}</div>`;
-  const variants = `<div id="dtf-shirt-rows">${dtfShirtRowHtml(product,0)}</div><button id="add-shirt-row" type="button" class="secondary dtf-add-row">+ Tambah kombinasi warna/ukuran</button><p class="product-note">Stok mengikuti warna dan ukuran. Tambahan harga ukuran, jika ada, dihitung per kaos.</p><div class="dtf-stock-feedback" data-dtf-stock-feedback hidden><span id="dtf-stock-feedback-message" data-dtf-stock-message role="status" aria-live="polite"></span><button type="button" class="text-button" data-dtf-stock-retry hidden>Cek ulang stok</button></div><p class="dtf-stock-help">Stok tersedia memperhitungkan pesanan aktif dan kaos di keranjang.</p>`;
+  const notice = inventoryNotice(state.inventoryCycle?.status);
+  const variants = `<div id="dtf-shirt-rows">${dtfShirtRowHtml(product,0)}</div><button id="add-shirt-row" type="button" class="secondary dtf-add-row">+ Tambah kombinasi warna/ukuran</button><p class="product-note">Stok mengikuti warna dan ukuran. Tambahan harga ukuran, jika ada, dihitung per kaos.</p><div class="dtf-stock-feedback" data-dtf-stock-feedback hidden><span id="dtf-stock-feedback-message" data-dtf-stock-message role="status" aria-live="polite"></span><button type="button" class="text-button" data-dtf-stock-retry hidden>Cek ulang stok</button></div><p class="dtf-stock-help">Stok tersedia memperhitungkan pesanan aktif dan kaos di keranjang.</p>${notice ? `<p class="dtf-stock-help">${escapeHtml(notice)}</p>` : ''}`;
   return `<div class="product-config">${configurationSection(1, "PILIH PAKET SABLON", packages)}${configurationSection(2, "WARNA, UKURAN & JUMLAH KAOS", variants)}${configurationNotes()}${configurationActions()}</div>`;
 }
 
@@ -632,14 +582,13 @@ function renderPos({ animateTotal = false } = {}) {
     : "";
   const categories = productCategories();
   const categoryLabel = categories.find(([id]) => id === state.selectedCategory)?.[1];
-  const a3Kind = product && a3ProductKind(product);
+  const a3Kind = a3CategoryKind(state.selectedCategory);
   const paperTab = paperProductTab(product);
-  if (a3Kind && state.selectedCategory === 'print-a3') state.a3Kind = a3Kind;
   if (paperTab) state.paperProductTab = paperTab;
   const categoryTabs = categories.map(([id, label]) => `<button type="button" role="tab" aria-selected="${state.selectedCategory === id}" class="category-tab ${state.selectedCategory === id ? "active" : ""}" data-category="${id}">${escapeHtml(label)}</button>`).join("");
   const intro = `<div class="catalog-heading pos-category-title"><h3>${escapeHtml(categoryLabel || "Produk")}</h3></div>`;
-  const productContent = state.selectedCategory === "all" ? allCatalogHtml() : state.selectedCategory === "print-a3"
-    ? intro+a3CatalogHtml(visibleProducts, a3Kind ? product : null) : isPaperProductCategory(categoryLabel)
+  const productContent = state.selectedCategory === "all" ? allCatalogHtml() : a3Kind
+    ? intro+a3CatalogHtml(visibleProducts, product && isA3CatalogProduct(product) ? product : null, a3Kind) : isPaperProductCategory(categoryLabel)
     ? intro+paperProductsCatalogHtml(visibleProducts) : ["atk", "akrilik", "stempel"].includes(state.selectedCategory)
     ? intro+flatCatalogHtml(visibleProducts, productCategories().find(([id]) => id === state.selectedCategory)?.[1] || "ATK") : visibleProducts.length
     ? `${intro}<div class="product-grid">${productCardsHtml(visibleProducts)}</div>`
@@ -946,25 +895,11 @@ function readCurrentLine() {
   const area = isFixedSize ? Number(fixedVariant.area || 1) : isUnit ? Number(product.areaPerUnit || 1)
     : product.priceBasis === "sqm" ? width * base.billed : base.billed;
   const printGrid = document.querySelector(".print-finishing-grid");
-  const preserveFinishing = isUnit ? sameProductQuantity && (fixedVariant?.id || '') === (old.sizeVariantId || '') : unchangedSize;
-  const printFinishing = printGrid ? readPrintFinishings(printGrid, product, {...geometry,width,length,area}, quantity, preserveFinishing) : null;
-  let finishTotal = printFinishing?.total ?? 0;
-  if (!printFinishing) document.querySelectorAll("[data-finishing-price]").forEach((label) => {
-    const finish = product.finishing.find((item) => item.id === label.dataset.finishingPrice);
-    if (finish) label.textContent = finish.price ? `${rupiah.format(finish.price)}${({ area: " /m²", point: " /titik" }[finish.rule] || " /unit")}` : "Gratis";
-  });
-  const finishing = printFinishing?.finishing ?? [...document.querySelectorAll('#finishing-grid input[type="checkbox"]:checked')].map((input) => {
-    const finish = product.finishing.find((f) => f.id === input.value);
-    const areaUnits = area * quantity;
-    const quantityInput = document.querySelector(`[data-finish-qty="${finish.id}"]`);
-    const units = manualAreaFinishing(finish) ? Math.max(1, Number(quantityInput?.value || 1)) : finish.rule === "area" ? Number(areaUnits.toFixed(4)) : Math.max(1, Number(quantityInput?.value || 1));
-    if (finish.rule === "area" && !manualAreaFinishing(finish) && quantityInput) quantityInput.value = units;
-    const unitPrice = finishingPriceForUnits(finish, units);
-    finishTotal += Math.round(units * unitPrice);
-    const priceLabel = [...document.querySelectorAll("[data-finishing-price]")].find((label) => label.dataset.finishingPrice === finish.id);
-    if (priceLabel) priceLabel.textContent = `${rupiah.format(unitPrice)}${({ area: " /m²", point: " /titik" }[finish.rule] || " /unit")}${unitPrice !== Number(finish.price) ? " · Grosir" : ""}`;
-    return { id: finish.id, units, note: document.querySelector(`[data-finish-note="${finish.id}"]`)?.value.trim() || "" };
-  });
+  const preserveFinishing = isUnit ? sameProductQuantity && (fixedVariant?.id || '') === (old.sizeVariantId || '')
+    : product.templateProduct ? sameProductQuantity && width === old.width && length === old.length : unchangedSize;
+  const printFinishing = printGrid ? readPrintFinishings(printGrid, product, {...geometry,width,length,area,billedLength:base.billed}, quantity, preserveFinishing)
+    : {finishing:[], total:0};
+  const {finishing, total:finishTotal} = printFinishing;
   const choices = (product.choiceGroups || []).map((group) => ({ groupId: group.id, optionId: document.querySelector(`input[name="choice-${group.id}"]:checked`)?.value || "" }));
   const choiceLabels = choices.map((choice) => product.choiceGroups.find((group) => group.id === choice.groupId)?.options.find((option) => option.id === choice.optionId)?.label).filter(Boolean);
   return {
@@ -1072,30 +1007,6 @@ function syncMaterialVariantUi(scope) {
   }
 }
 
-function toggleFinishing(input) {
-  const product = selectedProduct();
-  const finish = product.finishing.find((item) => item.id === input.value);
-  const stepper = document.querySelector(`[data-stepper="${finish.id}"]`);
-  const noteToggle = document.querySelector(`[data-finish-note-toggle="${finish.id}"]`);
-  const noteRow = document.querySelector(`[data-finish-note-row="${finish.id}"]`);
-  stepper?.classList.toggle("hidden", !input.checked);
-  if (noteToggle) noteToggle.disabled = !input.checked;
-  if (!input.checked) noteRow?.classList.add("hidden");
-  if (input.checked) {
-    const fixedVariantId = document.querySelector('input[name="size-variant"]:checked')?.value || "";
-    const fixedVariant = (product.fixedSizeVariants || []).find((item) => item.id === fixedVariantId);
-    const templateSize = document.querySelector('input[name="template-size"]:checked')?.value?.split("x").map(Number);
-    const width = product.templateProduct ? Number(templateSize?.[0]) : product.priceBasis === "unit" ? 1 : Number(document.querySelector('input[name="width"]:checked')?.value || product.widths[0]);
-    const length = product.templateProduct ? Number(templateSize?.[1]) : billedLength(Number(document.querySelector("#image-length")?.value || 100) / 100, product.billingIncrement);
-    const quantity = Math.max(1, Number(document.querySelector("#quantity")?.value || 1));
-    const suggested = manualLfCutting(finish) ? 1 : finish.rule === "area"
-      ? (fixedVariant ? Number(fixedVariant.area || 1) * quantity : product.priceBasis === "unit" ? Number(product.areaPerUnit || 1) * quantity : Number(width) * Number(length) * quantity)
-      : finish.id === "fin-a3-card-rounded" ? 1 : suggestedFinishUnits(finish, width, length);
-    document.querySelector(`[data-finish-qty="${finish.id}"]`).value = manualAreaFinishing(finish) ? Math.max(1, Number(suggested.toFixed?.(4) ?? suggested)) : Number(suggested.toFixed?.(4) ?? suggested);
-  }
-  updatePreview();
-}
-
 function syncDraft(form) {
   const values = Object.fromEntries(new FormData(form));
   state.draft = { ...state.draft, customerName: values.customerName || "", phone: values.phone || "", deadline: values.deadline || "", fileStatus: values.fileStatus || "SIAP_CETAK", fileReadiness: values.fileReadiness || state.draft.fileReadiness || "UNCONFIRMED" };
@@ -1193,7 +1104,6 @@ function bindProductConfiguration(onAdd, sheetSaved = null) {
   const scope = document.querySelector('#order-detail');
   const printGrid = scope.querySelector('.print-finishing-grid');
   if (printGrid) bindPrintFinishings(printGrid, scope, updatePreview);
-  else bindFinishingDropdown(selectedProduct());
   bindRollDetails(scope);
   document.querySelectorAll('#image-width,#image-length,#allowance,input[name="width"],input[name="size-variant"],input[name="sub-variant"],input[name^="choice-"],input[name="template-size"],input[name="template-design"],input[name="file-service"]').forEach((input) => {
     input.addEventListener("input", updatePreview); input.addEventListener("change", updatePreview);
@@ -1319,7 +1229,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   const detail = document.querySelector("#order-detail");
   const capture = () => ({
     line: readCurrentLine(),
-    fields: [...detail.querySelectorAll("input,textarea,select")].map(input => {
+    fields: [...detail.querySelectorAll("input,textarea,select")].filter(input => !input.matches("[data-print-finish],[data-print-no-finish],[data-print-keep]")).map(input => {
       const attribute = [...input.attributes].find(attr => ["data-design-qty", "data-design-note", "data-finish-qty", "data-finish-note"].includes(attr.name));
       return { id: input.id, attribute: attribute?.name, key: attribute?.value, value: input.value, checked: input.checked };
     }).filter(field => field.id || field.attribute),
@@ -1337,13 +1247,15 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
       detail.querySelectorAll('input[name="dtf-package"]').forEach(input => { input.checked = input.value === saved.line.dtfPackageId; });
     } else if (detail.querySelector(".print-finishing-grid")) {
       restorePrintFinishings(detail.querySelector(".print-finishing-grid"), saved.line);
-    } else if (detail.querySelector("#finishing-grid")) {
-      detail.querySelector("#finishing-grid").innerHTML = saved.line.finishing.filter(finish => product.finishing.some(item => item.id === finish.id)).map(finish => posFinishingRowHtml(product, finish)).join("") || finishingHtml(product);
     }
     if(editingLine && !carryDraft) restoreCartEditor(detail,editingLine);
     (saved.fields || []).forEach(field => {
       const input = field.id ? document.getElementById(field.id) : detail.querySelector(`[${field.attribute}="${CSS.escape(field.key)}"]`);
-      if (input && detail.contains(input)) { input.value = field.value; if (["checkbox", "radio"].includes(input.type)) input.checked = field.checked; }
+      if (input && detail.contains(input)) {
+        input.value = field.value;
+        if (["checkbox", "radio"].includes(input.type)) input.checked = field.checked;
+        if (input.matches("[data-finish-qty]") && field.value) input.dataset.finishInitialized = "";
+      }
     });
     detail.querySelectorAll("[data-design-note]").forEach(input => { if (input.value) input.closest(".finish-note-row").classList.remove("hidden"); });
     if (detail.querySelector(".production-note-details")) detail.querySelector(".production-note-details").open = saved.notesOpen;
@@ -1364,7 +1276,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
     try {
       const changed = await mutateCart(cart => editCartId ? editCartLine(cart,editCartId,line) : addCartLine(cart,line,product), {
         guard:()=>token.active && dialog.open && detail.contains(body),
-        afterCommit:()=>{token.active=false;configurationDrafts.delete(product.id);if(product.a3Family)state.products.filter(p=>p.a3Family===product.a3Family&&p.a3Kind===product.a3Kind).forEach(p=>configurationDrafts.delete(p.id));if(needsFile(line,product))state.draft.fileReadiness='UNCONFIRMED';dialog.close();detail.replaceChildren();}
+        afterCommit:()=>{token.active=false;configurationDrafts.delete(product.id);if(product.a3Family)a3FamilyProducts(product).forEach(p=>configurationDrafts.delete(p.id));if(needsFile(line,product))state.draft.fileReadiness='UNCONFIRMED';dialog.close();detail.replaceChildren();}
       });
       if (changed) {
         if (quantityNotice) toast(quantityNotice, "warning");
@@ -1378,7 +1290,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   configurationNotesCleanup = bindConfigurationNotes(detail);
   const switchA3 = next => { if (next) { const draft = capture(); configurationDrafts.set(product.id, draft); openProductConfigurator(next.id, draft, editCartId); } };
   detail.querySelectorAll("[data-a3-variant],[data-a3-print-mode],[data-a3-side]").forEach(button => button.onclick = () => {
-    const variants = state.products.filter(item => item.active !== false && item.a3Family === product.a3Family && item.a3Kind === product.a3Kind);
+    const variants = a3FamilyProducts(product);
     const desired = { a3Variant: button.dataset.a3Variant || product.a3Variant, a3PrintMode: button.dataset.a3PrintMode || product.a3PrintMode, a3Side: button.dataset.a3Side || product.a3Side };
     switchA3(variants.find(item => Object.entries(desired).every(([key,value]) => item[key] === value)));
   });
@@ -1458,22 +1370,12 @@ function bindPos() {
     }
   });
   const selectA3Family = (family) => {
-    const candidates = state.products.filter((item) => item.active !== false && item.a3Kind === state.a3Kind && item.a3Family === family);
+    const candidates = productsForCategory(state.selectedCategory).filter(item => isA3CatalogProduct(item) && item.a3Family === family);
     state.selectedProduct = (candidates.find((item) => item.a3PrintMode === "BW" && item.a3Side === "1S")
       || candidates.find((item) => item.a3Side === "1S") || candidates[0])?.id || null;
     renderPos();
     if (state.selectedProduct) openProductConfigurator(state.selectedProduct);
   };
-  document.querySelectorAll("[data-a3-kind]").forEach((button) => button.addEventListener("click", () => {
-    syncDraft(document.querySelector("#checkout"));
-    state.a3Kind = button.dataset.a3Kind;
-    state.selectedProduct = null;
-    renderPos();
-  }));
-  document.querySelectorAll("[data-a3-family]").forEach((button) => button.addEventListener("click", () => {
-    syncDraft(document.querySelector("#checkout"));
-    selectA3Family(button.dataset.a3Family);
-  }));
   document.querySelectorAll('[data-paper-product-tab]').forEach(button => button.addEventListener('click', () => {
     syncDraft(document.querySelector('#checkout'));
     state.paperProductTab = button.dataset.paperProductTab;
@@ -2035,7 +1937,7 @@ function cartLineFromPricedItem(item) {
     materialVariantId: item.materialVariantId || "", materialVariantLabel: item.materialVariantLabel || "",
     subVariantId: item.subVariantId || "", subVariantLabel: item.subVariantLabel || "",
     choices: (item.choices || []).map((choice) => ({ groupId: choice.groupId, optionId: choice.optionId })),
-    finishing: (item.finishing || []).map((finish) => ({ id: finish.id, units: finish.units,
+    finishing: (item.finishing || []).map((finish) => ({ id: finish.id, name: finish.name, units: finish.units,
       ...(finish.unitsPerProduct == null ? {} : {unitsPerProduct:finish.unitsPerProduct}), note: finish.note || "" })),
     finishingNames: (item.finishing || []).map((finish) => `${finish.name} × ${finish.units}${finish.note ? ` (${finish.note})` : ""}`).join(", "),
     displaySize: item.displaySize, templateDesign: item.templateDesign || "", fileServiceId: item.fileService?.id || "READY",
@@ -2206,11 +2108,7 @@ function renderMaster() {
   const machineRows = state.machines.map((machine) => `<tr><td><strong>${escapeHtml(machine.name)}</strong><small>${escapeHtml(machine.code)}</small></td><td>${escapeHtml(machine.type)}</td><td>${escapeHtml(machine.capacity || "—")}</td><td>${rupiah.format(machine.costPerHour)}/jam</td><td><span class="badge ${machine.status === "AKTIF" ? "ok" : "warn"}">${escapeHtml(machine.status)}</span></td><td><button class="secondary" data-edit-machine="${machine.id}">Edit</button></td></tr>`).join("");
   const finishingRows = state.finishings.map((finishing) => {
     const categories = finishing.categories || [];
-    const scopeLabel = A3_FINISHING_SCOPES.find(([scope]) => scope === finishing.a3Scope)?.[1];
-    const categoryChips = categories.map(category => {
-      const label = scopeLabel && categoryId(category) === "print-a3" ? `${category} · ${scopeLabel}` : category;
-      return `<span class="mini-chip">${escapeHtml(label)}</span>`;
-    }).join(" ");
+    const categoryChips = categories.map(category => `<span class="mini-chip">${escapeHtml(category)}</span>`).join(" ");
     return `<tr data-finishing-type="${finishingType(finishing)}" data-categories="${escapeHtml(JSON.stringify(categories))}" data-sort-category="${escapeHtml([...categories].sort((a, b) => a.localeCompare(b, "id"))[0] || "")}"><td><strong>${escapeHtml(finishing.name)}</strong><small>${escapeHtml(finishing.code)}</small></td><td>${finishingTypeLabel(finishing)}</td><td class="compact-cell">${categoryChips}</td><td>${rupiah.format(finishing.price)}</td><td>${escapeHtml({ free: "Per unit", area: "Per m²", point: "Per titik", perimeter: "Keliling", top_bottom: "Atas–bawah", left_right: "Kanan–kiri", length: "Meter lari" }[finishing.rule] || finishing.rule)}</td><td><span class="badge ${finishing.active === false ? "warn" : "ok"}">${finishing.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-finishing="${finishing.id}">Edit</button></td></tr>`;
   }).join("");
   const userRows = state.users.map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong><small>@${escapeHtml(user.username)}</small>${user.pinRecoveryNeeded ? '<small class="badge warn">PIN perlu diatur Owner</small>' : ""}</td><td><span class="role-badge role-${user.role.toLowerCase()}">${escapeHtml(user.roleLabel)}</span></td><td>${user.permissions.length} permission</td><td>${escapeHtml({ all: "Semua periode", today: "Hari ini", own: "Pekerjaan sendiri" }[user.reportScope] || user.reportScope)}</td><td>${user.lastLoginAt ? dateFormat.format(new Date(user.lastLoginAt)) : "Belum pernah"}</td><td><span class="badge ${user.active === false ? "warn" : "ok"}">${user.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-user="${user.id}">Atur Akses</button></td></tr>`).join("");
@@ -2263,7 +2161,7 @@ function renderSettingsMaster() {
   const names = categories ? [...state.catalogOptions[kind === "products" ? "categories" : "materialCategories"]].sort(compareMasterNames) : [];
   const rows = categories ? names.map((name) => {
     const count = (kind === "products" ? state.allProducts : state.materials).filter((item) => item.category === name).length;
-    return `<tr><td><strong>${escapeHtml(name)}</strong></td><td>${count} ${kind === "products" ? "produk" : "bahan"}</td><td><button class="secondary" data-edit-category-name="${escapeHtml(name)}">Edit</button>${kind === "products" && categoryId(name) === "print-a3" && canManageSettings() ? ' <button class="secondary" data-sheet-profiles>Profil Kalkulator</button>' : ""}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(name)}</strong></td><td>${count} ${kind === "products" ? "produk" : "bahan"}</td><td><button class="secondary" data-edit-category-name="${escapeHtml(name)}">Edit</button>${kind === "products" && a3CategoryKind(categoryId(name)) && canManageSettings() ? ' <button class="secondary" data-sheet-profiles>Profil Kalkulator</button>' : ""}</td></tr>`;
   }).join("") : [...activePics()].sort((a,b)=>compareMasterNames(a.name,b.name)).map((pic) => `<tr><td><strong>${escapeHtml(pic.name)}</strong></td><td>${projectJobs(state.orders).filter(job => job.designPicId === pic.id && !["SELESAI", "DIAMBIL"].includes(job.status)).length} produk berjalan</td><td><button class="secondary" data-edit-pic="${escapeHtml(pic.id)}">Edit</button></td></tr>`).join("");
   const title = categories ? kind === "products" ? "Kategori Produk" : "Kategori Bahan" : "Daftar PIC";
   const searchName = categories ? "kategori" : "PIC";
@@ -2379,10 +2277,6 @@ function finishingTierRowHtml(tier = {}) {
 
 function openFinishingForm(finishing = null) {
   const categories = productCategories().filter(([id]) => id !== "all").map(([, label]) => label);
-  const isPrintA3 = category => categoryId(category) === "print-a3";
-  const unconfiguredA3 = !finishing?.a3Scope && finishing?.categories?.some(isPrintA3);
-  const a3ScopeChoices = unconfiguredA3 ? [["", "Belum diatur"], ...A3_FINISHING_SCOPES] : A3_FINISHING_SCOPES;
-  const a3Scope = finishing?.a3Scope ?? (unconfiguredA3 ? "" : "both");
   const tariffOptions = [['free','Unit'], ['sheet','Lembar'], ['length','Meter lari'], ['area','Meter persegi (m²)'], ['point','Titik']];
   const currentRule = finishing?.rule || 'free';
   const tariffRule = tariffOptions.some(([value]) => value === currentRule) ? currentRule
@@ -2397,7 +2291,6 @@ function openFinishingForm(finishing = null) {
     <label class="field hidden" data-finishing-size-rule><span>Dasar ukuran</span><select name="sizeRule">${options(FINISHING_SIZE_RULES, currentRule)}</select></label>
     <div class="field full"><div class="builder-head"><span>Harga grosir finishing (opsional)</span><button type="button" class="text-button" id="add-finishing-tier">+ Tingkat Grosir</button></div><small>Berdasarkan jumlah finishing per item pesanan, sesuai dasar perhitungan. Di luar rentang grosir, gunakan harga biasa. Maksimal 10 tingkat.</small><div id="finishing-tiers">${(finishing?.priceTiers || []).map(finishingTierRowHtml).join("")}</div></div>
     <div class="field full"><span>Kategori yang sesuai *</span><div class="category-checks">${categories.map(category => `<label><input type="checkbox" name="category" value="${escapeHtml(category)}" ${finishing?.categories?.includes(category) ? "checked" : ""}><span>${escapeHtml(category)}</span></label>`).join("")}</div><small>Finishing tersedia untuk produk dalam kategori yang dipilih.</small></div>
-    <label class="field full hidden" data-finishing-a3-scope><span>Berlaku untuk tab Print A3+</span><select name="a3Scope">${options(a3ScopeChoices, a3Scope)}</select></label>
   </div><div class="form-footer">${switchHtml("active", finishing?.active !== false)}${deleteButtonHtml(finishing, "Finishing")}<button class="primary" type="submit">Simpan Finishing</button></div></form>`);
   bindDeleteRecord(detail, finishing, "finishings", "Finishing", "finishings");
   const form = detail.querySelector("#finishing-form");
@@ -2414,13 +2307,6 @@ function openFinishingForm(finishing = null) {
   form.elements.tariffRule.addEventListener('change', syncSizeRule);
   syncSizeRule();
   const selectedCategories = () => [...form.querySelectorAll('input[name="category"]:checked')].map(input => input.value);
-  const syncA3Scope = () => {
-    const allowed = selectedCategories().some(isPrintA3);
-    form.querySelector('[data-finishing-a3-scope]').classList.toggle('hidden', !allowed);
-    form.elements.a3Scope.disabled = !allowed;
-  };
-  form.querySelector('.category-checks').addEventListener('change', syncA3Scope);
-  syncA3Scope();
   const tierList = detail.querySelector("#finishing-tiers");
   tierList.onclick = (event) => { const button = event.target.closest("[data-remove-finishing-tier]"); if (button) button.closest("[data-finishing-tier]").remove(); };
   detail.querySelector("#add-finishing-tier").onclick = () => {
@@ -2432,9 +2318,9 @@ function openFinishingForm(finishing = null) {
   bindMoneyInputs(detail);
   form.onsubmit = async (event) => {
     event.preventDefault();
-    const {tariffRule:tariff, sizeRule, a3Scope, ...values} = Object.fromEntries(new FormData(form));
+    const {tariffRule:tariff, sizeRule, ...values} = Object.fromEntries(new FormData(form));
     const rule = values.quantitySource === 'size' ? sizeRule : !values.quantitySource && tariff === tariffRule ? currentRule : tariff;
-    const payload = { ...values, rule, a3Scope: a3Scope || undefined, price: parseMoney(values.price),
+    const payload = { ...values, rule, price: parseMoney(values.price),
       active: form.elements.active.checked, categories: selectedCategories() };
     try {
       payload.priceTiers = normalizeFinishingTiers([...tierList.querySelectorAll("[data-finishing-tier]")].map(row => ({
@@ -2508,11 +2394,8 @@ function finishingRowHtml(item = {}) {
   return `<div class="builder-row finishing-builder" data-finishing-row><input data-finishing-name value="${escapeHtml(item.name || "")}" placeholder="Nama finishing"><input data-finishing-price type="number" min="0" value="${item.price || 0}" placeholder="Harga"><select data-finishing-rule>${[["free","Per unit"],["point","Per titik"],["perimeter","Keliling"],["top_bottom","Atas–bawah"],["left_right","Kanan–kiri"],["length","Meter lari"]].map(([value,label]) => `<option value="${value}" ${item.rule === value ? "selected" : ""}>${label}</option>`).join("")}</select><button type="button" data-remove-builder>×</button></div>`;
 }
 
-function finishingOptionsHtml(category, a3Kind, selectedIds, current) {
-  const context = { category, categoryId: categoryId(category), a3Kind, current };
-  if (context.categoryId === "print-a3" && !a3Kind) {
-    return '<p class="empty-inline">Pilih tab Print A3+ di Informasi Produk untuk melihat finishing.</p>';
-  }
+function finishingOptionsHtml(category, selectedIds, current) {
+  const context = { category, categoryId: categoryId(category), current };
   const options = state.finishings.filter(item => canUseProductFinishing(item, context));
   return options.length ? groupFinishingTypes(options).map(group => `<fieldset class="finishing-type-group" data-finishing-type="${group.id}"><legend>${group.label}</legend><div class="finishing-type-grid">${group.items.map((item) => `<label class="finishing-master-option"><input type="checkbox" name="finishingId" value="${escapeHtml(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><span><strong>${escapeHtml(item.name)}</strong><small>${item.price ? rupiah.format(item.price) : "Gratis"} · ${escapeHtml({ free: "per unit", area: "per m²", point: "per titik", perimeter: "keliling", top_bottom: "atas–bawah", left_right: "kanan–kiri", length: "meter lari" }[item.rule] || item.rule)}</small></span></label>`).join("")}</div></fieldset>`).join("") : '<p class="empty-inline">Belum ada finishing aktif yang sesuai. Atur melalui tab Finishing.</p>';
 }

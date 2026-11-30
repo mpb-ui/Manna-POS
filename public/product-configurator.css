@@ -113,28 +113,17 @@
 .roll-table-scroll tr.chosen{background:#eaf5ee}
 .roll-error{margin:0;padding:10px 12px;font-size:12px;color:#bc3038;background:#fff3f3;border:1px solid #f0c5c9;border-radius:8px}
 .roll-fixed-info{margin:0;color:#52627A;font-size:13px}
-.config-finishing{padding:20px 0;border-block:1px solid #D7DFE9}
 .config-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .config-section-heading>button{padding:0;background:transparent;border:0;font-size:14px;font-weight:700;line-height:20px;color:#0A68F4}
-.config-finishing .config-section-content{margin-top:12px}
-.product-config-dialog .finishing-dropdowns{display:grid;gap:16px}
-.product-config-dialog .finish-dropdown-row{display:grid;gap:8px;padding:0;border:0;background:transparent;min-width:0}
-.product-config-dialog .finish-dropdown-main{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:8px;align-items:center;min-width:0}
-.product-config-dialog .finish-dropdown-main:has([data-finishing-price]){grid-template-columns:minmax(0,1fr) 128px 73px 48px}
-.product-config-dialog .finish-dropdown-main select{grid-column:1;grid-row:1;width:100%;height:40px;min-height:40px;font-size:14px;font-weight:600;padding:8px 32px 8px 12px;border:1px solid #D7DFE9;border-radius:8px}
-.product-config-dialog .finish-dropdown-main [data-stepper]{grid-column:2;grid-row:1}
-.product-config-dialog .finish-dropdown-main [data-finish-note-toggle]{grid-column:3;grid-row:1}
-.product-config-dialog .finish-dropdown-main [data-remove-finish]{grid-column:-2/-1;grid-row:1;justify-self:end;width:40px;height:40px;padding:0;border:1px solid #D7DFE9;border-radius:8px;color:#BC3038;font-size:24px;line-height:1;display:grid;place-items:center}
-.product-config-dialog .finish-dropdown-main [data-finishing-price]{grid-column:1/-1;grid-row:2;min-width:0;overflow-wrap:anywhere;font-size:12px;line-height:16px;font-weight:400;color:#52627A}
 .product-config-dialog .product-config .finish-note-toggle{display:flex;align-items:center;justify-content:center;padding:8px 12px;height:40px;min-height:40px;border:1px solid #D7DFE9;border-radius:8px;font-size:12px;line-height:20px;font-weight:700;color:#0A68F4;background:#fff}
-.product-config-dialog .product-config .qty-stepper:not(.quantity-control .qty-stepper){width:128px;height:40px;grid-template-columns:40px minmax(0,1fr) 40px;border:1px solid #D7DFE9;border-radius:8px}
-.product-config-dialog .product-config .qty-stepper:not(.quantity-control .qty-stepper) input{min-width:0;width:100%;height:40px;border:0;border-radius:0;padding:0 2px;font-size:16px;font-weight:600;color:#17263C;appearance:textfield;-moz-appearance:textfield}
+.product-config-dialog .product-config .qty-stepper:not(.quantity-control .qty-stepper,.print-finish-units .qty-stepper){width:128px;height:40px;grid-template-columns:40px minmax(0,1fr) 40px;border:1px solid #D7DFE9;border-radius:8px}
+.product-config-dialog .product-config .qty-stepper:not(.quantity-control .qty-stepper,.print-finish-units .qty-stepper) input{min-width:0;width:100%;height:40px;border:0;border-radius:0;padding:0 2px;font-size:16px;font-weight:600;color:#17263C;appearance:textfield;-moz-appearance:textfield}
 /* Use the same numeric controls on Windows, macOS and mobile. Native number
    spinners otherwise overlap unit suffixes and duplicate the custom -/+ buttons.
    Keep type=number for keyboard stepping and min/step validation. */
 .product-config-dialog input[type=number]{appearance:textfield;-moz-appearance:textfield}
 .product-config-dialog input[type=number]::-webkit-inner-spin-button,.product-config-dialog input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;appearance:none;display:none;margin:0}
-.product-config-dialog .product-config .qty-stepper:not(.quantity-control .qty-stepper) button{width:40px;height:40px;border:0;padding:0;font-size:20px;color:#0A68F4;background:#F7F9FC}
+.product-config-dialog .product-config .qty-stepper:not(.quantity-control .qty-stepper,.print-finish-units .qty-stepper) button{width:40px;height:40px;border:0;padding:0;font-size:20px;color:#0A68F4;background:#F7F9FC}
 .product-config-dialog .qty-stepper button:disabled{color:#8e9aac;cursor:default}
 .product-config-dialog .product-config .finish-note-row{margin:0;min-width:0}
 .product-config-dialog .product-config .finish-note-row input{height:32px;padding:8px 12px;border:1px solid #D7DFE9;border-radius:8px;font-size:12px;line-height:14px;font-style:italic;color:#17263C}
@@ -169,15 +158,10 @@
 .product-config-dialog .price-preview strong{font-size:24px;line-height:32px;font-weight:700;color:#000;white-space:normal;overflow-wrap:anywhere}
 .product-config-dialog .item-action-bar .primary{flex:0 0 242px;min-width:0;min-height:50px;font-size:16px;font-weight:700;padding:8px 24px;background:#0A68F4;border-radius:8px}
 .product-config-dialog .item-action-bar .primary:disabled{background:#aabbd2;cursor:not-allowed}
-@media(max-width:520px){.product-config-dialog .configurator-head{padding:18px 16px}.product-config-dialog .configurator-body{padding:20px 16px;scroll-padding-bottom:180px}.config-section-content{margin-left:0}.product-config-dialog .roll-details>summary{position:static;margin-top:12px;min-height:32px}.product-config-dialog .item-action-bar{bottom:-20px;margin:0 -16px -20px;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));gap:10px;flex-wrap:wrap}.product-config-dialog .item-action-bar .primary{flex:1 0 100%}.product-config-dialog .roll-size-options .chip label{width:132px;min-height:58px}.config-section-heading>button{font-size:12px}.product-config-dialog .finish-dropdown-main{min-width:0}}
+@media(max-width:520px){.product-config-dialog .configurator-head{padding:18px 16px}.product-config-dialog .configurator-body{padding:20px 16px;scroll-padding-bottom:180px}.config-section-content{margin-left:0}.product-config-dialog .roll-details>summary{position:static;margin-top:12px;min-height:32px}.product-config-dialog .item-action-bar{bottom:-20px;margin:0 -16px -20px;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));gap:10px;flex-wrap:wrap}.product-config-dialog .item-action-bar .primary{flex:1 0 100%}.product-config-dialog .roll-size-options .chip label{width:132px;min-height:58px}.config-section-heading>button{font-size:12px}}
 @media(pointer:coarse){.product-config-dialog .roll-details>summary,.roll-details-body summary,.config-section-heading>button{min-height:44px}}
 
 @media(max-width:620px){
- .product-config-dialog .finish-dropdown-main:has([data-finishing-price]){grid-template-columns:minmax(0,1fr) 128px 73px 48px}
- .product-config-dialog .finish-dropdown-main:has([data-finishing-price]) select{grid-column:1/4;grid-row:1}
- .product-config-dialog .finish-dropdown-main [data-stepper]{grid-column:1;grid-row:2}
- .product-config-dialog .finish-dropdown-main [data-finish-note-toggle]{grid-column:2/4;grid-row:2;justify-self:end}
- .product-config-dialog .finish-dropdown-main [data-finishing-price]{grid-row:3}
  .product-config-dialog .config-design-options .file-service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:360px){.product-config-dialog .dtf-packages{grid-template-columns:minmax(0,1fr)}}
@@ -192,10 +176,6 @@
  .product-config-dialog .dtf-shirt-row [data-remove-shirt]{justify-self:end}
  .product-config-dialog .sheet-calculator{margin-left:0}
  .product-config-dialog .template-design-grid{grid-template-columns:minmax(0,1fr)}
- .product-config-dialog .finish-dropdown-main:has([data-finishing-price]){grid-template-columns:128px minmax(0,1fr) 40px}
- .product-config-dialog .finish-dropdown-main:has([data-finishing-price]) select{grid-column:1/3}
- .product-config-dialog .finish-dropdown-main [data-finish-note-toggle]{grid-column:2/4}
- .product-config-dialog .finish-dropdown-main [data-remove-finish]{grid-column:3}
 }
 
 /* Print configuration: the body scrolls independently of the quantity and total. */
@@ -230,10 +210,16 @@
 .print-config-dialog .print-roll-fields .roll-details-body { margin-top:0; }
 .print-config-dialog .roll-error { border:0; padding:0; background:transparent; font-weight:600; }
 .print-config-dialog [data-print-wholesale] .wholesale-prices { margin:0; }
-.print-config-dialog .wholesale-finishing-rates caption { padding:8px 0; color:#17263C; font-size:12px; font-weight:700; text-align:left; }
 .print-config-dialog .file-design-actions { flex-wrap:wrap; }
 .print-config-dialog .design-quantity-label { order:-2; color:#52627A; font-size:12px; }
 .print-finishing-grid { display:contents; }
+.product-config-dialog:not(.print-config-dialog) .print-finish-section { padding-top:16px; border-top:1px solid #D7DFE9; }
+.product-config-dialog .print-finishing-wholesale .ui-chevron { background:url('./assets/print-config/imgChevronDown1.svg') center no-repeat; width:12px; height:12px; border:0; transform:none; }
+.product-config-dialog .print-finishing-wholesale[open] .ui-chevron { transform:rotate(180deg); }
+.print-finish-choice>input[data-print-legacy-active]+.print-finish-option { background:#F3F7FC; border-color:#A8B9CF; }
+.print-finish-measure { margin:0; padding:8px 12px; font-size:12px; color:#52627A; }
+.print-finish-measure strong { color:#17263C; margin-left:4px; }
+[data-print-unavailable] p { margin:0 0 6px; }
 .print-finish-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
 .print-finish-choice { position:relative; min-width:0; }
 .print-finish-choice>input { position:absolute; width:1px; height:1px; opacity:0; }
@@ -267,24 +253,25 @@
   border:1px solid #D7DFE9; border-radius:8px; background:#F3F7FB;
   color:#17263C; font-size:12px; font-weight:700;
 }
+.print-finish-units label { min-width:0; overflow-wrap:anywhere; }
+.print-finish-units label small { display:block; font-size:11px; font-weight:400; color:#52627A; }
 .print-finish-units b { text-align:right; }
-.print-config-dialog .product-config .print-finish-units .qty-stepper {
+.product-config-dialog .product-config .print-finish-units .qty-stepper {
   display:grid; grid-template-columns:40px minmax(0,1fr) 40px;
   height:36px; width:100%; overflow:hidden; background:#fff; border:1px solid #D7DFE9; border-radius:8px; gap:0;
 }
-.print-config-dialog .product-config .print-finish-units .qty-stepper input {
+.product-config-dialog .product-config .print-finish-units .qty-stepper input {
   width:100%; min-width:0; min-height:0; height:100%; padding:0 2px; border:0; border-radius:0; text-align:center;
 }
-.print-config-dialog .product-config .print-finish-units .qty-stepper button[data-print-step] {
+.product-config-dialog .product-config .print-finish-units .qty-stepper button[data-print-step] {
   width:100%; min-width:0; min-height:0; height:100%; border:0; padding:0;
 }
-.print-config-dialog .product-config .print-finish-units .print-calculated-qty.qty-stepper { grid-template-columns:1fr; }
-.print-config-dialog .product-config .print-finish-units .qty-stepper button[data-print-step],
+.product-config-dialog .product-config .print-finish-units .qty-stepper button[data-print-step],
 .print-config-dialog .product-config .qty-stepper button:is([data-design-minus],[data-design-plus]),
 .print-config-dialog .print-action-bar .qty-stepper button:is([data-product-minus],[data-product-plus]) {
   background:#F4F7FA url('./assets/print-config/imgPlus.svg') center no-repeat; font-size:0;
 }
-.print-config-dialog .product-config .print-finish-units .qty-stepper button[data-print-step="-1"],
+.product-config-dialog .product-config .print-finish-units .qty-stepper button[data-print-step="-1"],
 .print-config-dialog .product-config .qty-stepper button[data-design-minus],
 .print-config-dialog .print-action-bar .qty-stepper button[data-product-minus] { background-image:url('./assets/print-config/imgMinus.svg'); }
 .print-config-dialog .print-action-bar .qty-stepper button:disabled { opacity:.55; }
@@ -314,5 +301,5 @@
   .print-config-dialog .configurator-head .sheet-toggle { padding:6px; font-size:11px; }
   .print-finish-options { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   .print-finish-units { grid-template-columns:minmax(0,1fr) 100px minmax(max-content,1fr); gap:8px; }
-  .print-config-dialog .product-config .print-finish-units .qty-stepper { grid-template-columns:30px minmax(0,1fr) 30px; }
+  .product-config-dialog .product-config .print-finish-units .qty-stepper { grid-template-columns:30px minmax(0,1fr) 30px; }
 }
