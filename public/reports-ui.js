@@ -2,6 +2,7 @@ import {goodsReturnReportHtml} from './goods-returns-ui.js';
 import { bindCalendarPicker } from './calendar-picker.js';
 import { itemQuantityLabel } from './item-workflow.js';
 import { witaDay } from './order-rules.js';
+import { inventoryNotice } from './inventory-cycle.js';
 
 const compactDay = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" });
 const compactDate = day => compactDay.format(new Date(`${day}T00:00:00Z`));
@@ -187,6 +188,7 @@ export function createReportsUI(c) {
             <span>${e(dateLabel)}</span><img src="/report-assets/range-chevron.svg" width="16" height="16" alt="">
           </button>
           ${scopeNote() ? `<p class="report-period-note">${scopeNote()}</p>` : ''}
+          ${report.inventoryTemporary ? `<p class="report-period-note">${e(inventoryNotice(report.inventoryStatus))}</p>` : ''}
         </div>
         <div class="report-overview">
           ${metricsHtml()}

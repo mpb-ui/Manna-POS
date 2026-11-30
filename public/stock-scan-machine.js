@@ -1,4 +1,4 @@
-import { MAX_SCAN_ITEMS, SCAN_REASONS, scanBalanceIssue, scanModeLabel, stockScanBalance, validScanQuantity } from "./stock-scan-rules.js";
+import { MAX_SCAN_ITEMS, SCAN_REASONS, scanBalanceIssue, scanItemId, scanModeLabel, stockScanBalance, validOpeningQuantity, validScanQuantity } from "./stock-scan-rules.js";
 import { normalizedStockUnit } from "./stock-methods.js";
 
 export function scanDraft() {
@@ -11,7 +11,7 @@ export function resetScan(draft, phase = "IDLE") {
 
 export const acceptsScan = draft => ["IDLE", "SCANNING", "SUCCESS"].includes(draft.phase);
 const scanChange = (direction, item) => (direction === "OUT" ? -1 : 1) * item.quantity;
-export const stockAfterScan = (direction, item) => stockScanBalance(item, scanChange(direction, item));
+export const stockAfterScan = (direction, item) => direction === "OPENING" ? item.quantity : stockScanBalance(item, scanChange(direction, item));
 export const deliberateClick = event => event.isTrusted && event.detail > 0;
 export const needsScanReason = (draft, row) => draft.direction === "OUT" && row.stockMethod === "UNIT";
 
@@ -32,11 +32,13 @@ function differentStockIdentity(before, after) {
 export function stageScannedMaterial(draft, material) {
   if (!acceptsScan(draft)) return;
   if (!draft.direction) throw new Error("Pilih atau scan Stok Masuk / Keluar terlebih dahulu.");
-  const current = draft.items.get(material.materialId);
+  const id = scanItemId(material);
+  if (draft.direction === "OPENING" && material.counted) throw new Error(`${material.name} sudah dihitung. Koreksi saldo awal tersedia di Stok Bahan.`);
+  const current = draft.items.get(id);
   if (!current && draft.items.size >= MAX_SCAN_ITEMS) throw new Error("Satu transaksi dapat memuat maksimal 50 jenis bahan.");
   if (current && (current.identityChanged || differentStockIdentity(current, material))) throw new Error("Metode atau satuan bahan berubah. Hapus dari draft lalu scan ulang.");
-  draft.items.set(material.materialId, { ...material, quantity: current?.quantity ?? 1, invalidQuantity: current?.invalidQuantity, reason: current?.reason });
-  draft.activeId = material.materialId;
+  draft.items.set(id, { ...material, quantity: current?.quantity ?? 1, invalidQuantity: current?.invalidQuantity, reason: current?.reason });
+  draft.activeId = id;
   draft.phase = "SCANNING";
 }
 
@@ -44,7 +46,7 @@ export function setScanQuantity(draft, id, quantity) {
   if (!acceptsScan(draft)) return;
   const item = draft.items.get(id);
   if (!item) throw new Error("Scan barcode bahan sebelum memilih jumlah.");
-  if (!validScanQuantity(quantity, item)) throw new Error(`Jumlah ${item.unit} tidak valid. Periksa satuan dan ketelitian jumlah.`);
+  if (!(draft.direction === "OPENING" ? validOpeningQuantity : validScanQuantity)(quantity, item)) throw new Error(`Jumlah ${item.unit} tidak valid. Periksa satuan dan ketelitian jumlah.`);
   item.quantity = quantity;
   delete item.invalidQuantity;
   draft.activeId = id;
@@ -60,7 +62,8 @@ export function setScanReason(draft, id, reason) {
 export function scanProblem(draft, { requireReasons = false, note = "" } = {}) {
   for (const item of draft.items.values()) {
     if (item.unavailable) return item.unavailable;
-    if (item.invalidQuantity !== undefined || !validScanQuantity(item.quantity, item)) return `Periksa kembali jumlah ${item.unit} yang belum valid.`;
+    if (item.invalidQuantity !== undefined || !(draft.direction === "OPENING" ? validOpeningQuantity : validScanQuantity)(item.quantity, item)) return `Periksa kembali jumlah ${item.unit} yang belum valid.`;
+    if (draft.direction === "OPENING") continue;
     const balanceIssue = scanBalanceIssue(item, scanChange(draft.direction, item));
     if (balanceIssue) return balanceIssue;
     if (!requireReasons || !needsScanReason(draft, item)) continue;

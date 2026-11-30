@@ -1,4 +1,5 @@
 import { grossUpQuote, taxRateBps } from './order-tax.js';
+import { inventoryNotice } from './inventory-cycle.js';
 import { invoiceDetailHtml, invoicePaymentHistoryHtml, invoicePickupAllowed } from './invoice-detail.js';
 import { closeProjectItems, openProjectItem } from './project-item-ui.js';
 import { PRODUCTION_STATUSES, productionStatusLabel, canMoveProduction, driveLink, productionSpecification } from './project-item.js';
@@ -620,7 +621,8 @@ function dtfShirtRowHtml(product,index,saved) {
 
 function dtfShirtConfigurationHtml(product) {
   const packages = `<div class="dtf-packages" role="group" aria-label="Paket sablon">${product.dtfPackages.map((pack, index) => `<div class="chip"><input type="radio" name="dtf-package" id="dtf-package-${escapeHtml(pack.id)}" value="${escapeHtml(pack.id)}" ${index === 0 ? "checked" : ""}><label for="dtf-package-${escapeHtml(pack.id)}"><strong>${escapeHtml(pack.label)}</strong><small><span class="config-price">${rupiah.format(pack.price)}</span> / kaos</small></label></div>`).join("")}</div>`;
-  const variants = `<div id="dtf-shirt-rows">${dtfShirtRowHtml(product,0)}</div><button id="add-shirt-row" type="button" class="secondary dtf-add-row">+ Tambah kombinasi warna/ukuran</button><p class="product-note">Stok mengikuti warna dan ukuran. Tambahan harga ukuran, jika ada, dihitung per kaos.</p><div class="dtf-stock-feedback" data-dtf-stock-feedback hidden><span id="dtf-stock-feedback-message" data-dtf-stock-message role="status" aria-live="polite"></span><button type="button" class="text-button" data-dtf-stock-retry hidden>Cek ulang stok</button></div><p class="dtf-stock-help">Stok tersedia memperhitungkan pesanan aktif dan kaos di keranjang.</p>`;
+  const notice = inventoryNotice(state.inventoryCycle?.status);
+  const variants = `<div id="dtf-shirt-rows">${dtfShirtRowHtml(product,0)}</div><button id="add-shirt-row" type="button" class="secondary dtf-add-row">+ Tambah kombinasi warna/ukuran</button><p class="product-note">Stok mengikuti warna dan ukuran. Tambahan harga ukuran, jika ada, dihitung per kaos.</p><div class="dtf-stock-feedback" data-dtf-stock-feedback hidden><span id="dtf-stock-feedback-message" data-dtf-stock-message role="status" aria-live="polite"></span><button type="button" class="text-button" data-dtf-stock-retry hidden>Cek ulang stok</button></div><p class="dtf-stock-help">Stok tersedia memperhitungkan pesanan aktif dan kaos di keranjang.</p>${notice ? `<p class="dtf-stock-help">${escapeHtml(notice)}</p>` : ''}`;
   return `<div class="product-config">${configurationSection(1, "PILIH PAKET SABLON", packages)}${configurationSection(2, "WARNA, UKURAN & JUMLAH KAOS", variants)}${configurationNotes()}${configurationActions()}</div>`;
 }
 

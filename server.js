@@ -43,7 +43,9 @@ import crypto from "node:crypto";
 import express from "express";
 import { addCategory, renameCategory, deleteCategory, reorderCategories, categoryKey, savePic, deletePic } from "./lib/catalog-settings.js";
 import { calculateOrder, allowedNextStatus, STATUS, STATUS_LABEL } from "./lib/domain.js";
-import { Store } from "./lib/store.js";
+import { Store, stockScanStaffRows } from "./lib/store.js";
+import { registerInventoryCycle } from "./lib/inventory-cycle-routes.js";
+import { assertStockWritable, inventoryCycleView } from "./lib/inventory-cycle.js";
 import { registerStockScan } from "./lib/stock-scan-routes.js";
 import { canScanPosBarcode, registerPosBarcodeRoutes } from "./lib/pos-barcode-routes.js";
 import { barcodeCodes } from "./lib/pos-barcode-store.js";
@@ -82,6 +84,7 @@ security.registerAuthenticated();
 registerBackupRoutes(app,{store,security,backups});
 registerPrintHelperAuthenticated();
 registerStockScan(app, { store, audit });
+registerInventoryCycle(app, { store, security, scanStaffRows: stockScanStaffRows });
 registerPosBarcodeRoutes(app, { store, audit });
 
 function requirePermission(permission) {
@@ -221,6 +224,7 @@ app.get("/api/bootstrap", async (req, res, next) => {
         return result;
       }),
       inventory: canStock ? state.inventory.filter((item) => !state.materials.find((material) => material.id === item.materialId || material.sku === item.sku)?.deletedAt) : [], shirtStock: canCatalog ? shirtAvailability(state) : [],
+      inventoryCycle: canStock ? inventoryCycleView(state) : { status: state.inventoryCycle?.status || "NORMAL" },
       stockMovementCount: canStock ? state.stockMovements.length : 0,
       stockMovements: canStock ? listStockMovements(state, 0, view === "full" ? 50 : 15, permissions.includes("orders.view")) : [],
       statusLabels: {...STATUS_LABEL,BATAL:"Dibatalkan"},
@@ -1012,9 +1016,9 @@ app.patch("/api/orders/:id/status", async (req, res, next) => {
 
 app.get("/api/stock-balances", requirePermission("stock.view"), async (_req, res, next) => {
   try {
-    const { materials, inventory } = await store.readStockScanCatalog();
+    const { materials, inventory, inventoryCycle } = await store.readStockScanCatalog();
     const archived = new Set(materials.filter(material => material.deletedAt).flatMap(material => [material.id, material.sku]));
-    res.json({ inventory: inventory.filter(stock => !archived.has(stock.materialId) && !archived.has(stock.sku)) });
+    res.json({ inventory: inventory.filter(stock => !archived.has(stock.materialId) && !archived.has(stock.sku)), inventoryCycle: inventoryCycleView({ inventoryCycle }) });
   } catch (error) { next(error); }
 });
 
@@ -1043,6 +1047,7 @@ app.get("/api/stock-movements", requirePermission("stock.view"), async (req, res
 app.post("/api/inventory/:sku/count", requirePermission("stock.view"), requirePermission("stock.adjust"), async (req, res, next) => {
   try {
     const result = await store.mutate(state => {
+      assertStockWritable(state);
       const stock = state.inventory.find(item => item.sku === req.params.sku);
       const material = state.materials.find(item => item.id === stock?.materialId && !item.deletedAt);
       if (!stock || stock.materialId && !material) throw new Error("Item stok tidak ditemukan");
@@ -1080,6 +1085,7 @@ app.patch("/api/inventory/:sku", requirePermission("stock.adjust"), async (req, 
       const change = Number(req.body.change);
       if (!Number.isFinite(change) || change === 0) throw new Error("Jumlah penyesuaian tidak valid");
       if (req.body.requestId && state.stockMovements.some(move=>move.requestId===req.body.requestId && move.source!=="BARCODE" && move.source!=="CORRECTION")) return adjustPhysicalStock(state, stock, req.body, req.user.name, now());
+      assertStockWritable(state);
       const { expectedUnit, expectedMethod } = req.body;
       if (expectedUnit !== undefined && expectedUnit !== stock.unit || expectedMethod !== undefined && expectedMethod !== stock.stockMethod) {
         throw Object.assign(new Error("Satuan atau metode stok telah berubah. Muat ulang lalu buka kembali form."), { status: 409 });
