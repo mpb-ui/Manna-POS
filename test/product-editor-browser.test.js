@@ -102,3 +102,77 @@ test("Chromium menyimpan perubahan nama Varian Bahan dan membacanya kembali di E
   assert.deepEqual(quote.items[0].materials.map(({ materialId, units }) => ({ materialId, units })),
     [{ materialId: "mat-a3-concorde-white", units: 2 }]);
 });
+
+test("Chromium menampilkan cakupan finishing dari Master Data hingga konfigurasi Bontak di POS", {
+  skip: !executablePath, timeout: 60_000
+}, async t => {
+  const { chromium } = await import(process.env.TEST_STOCK_SCAN_PLAYWRIGHT || "playwright");
+  const base = await startStockTestServer(t);
+  const owner = await stockTestLogin(base);
+  const { products } = await owner.ok("/api/bootstrap?view=master");
+  const bontak = products.find(product => product.a3Family === "Bontak" && product.a3Kind === "sticker");
+  const create = (name, code, a3Scope, categories = ["Print A3+"]) => owner.ok("/api/finishings", "POST", {
+    name, code, type: "CUTTING", rule: "free", price: 5000, categories, a3Scope
+  });
+  const sticker = await create("Cutting Putus Uji", "FINA3-DCSTICKER-QA", undefined, ["Print A3+", "ATK"]);
+  const paper = await create("Cutting Bentuk Uji", "FINA3-DCPAPER-QA", "paper");
+  const both = await create("Cutting Pisau Uji", "FINA3-CUT8-QA", "both");
+  const browser = await chromium.launch({ executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(8000);
+  const dialog = page.getByRole("dialog");
+  const scope = dialog.getByLabel("Berlaku untuk tab Print A3+");
+  const category = dialog.getByRole("checkbox", { name: "Print A3+", exact: true });
+  const infoTab = dialog.getByRole("tab", { name: "Informasi Produk" });
+  const productionTab = dialog.getByRole("tab", { name: "Kebutuhan Produksi" });
+  const finishing = item => dialog.locator(`label:has(input[name="finishingId"][value="${item.id}"])`);
+  const search = page.locator("#product-search");
+
+  await page.goto(base);
+  await page.locator("#login-username").fill("admin");
+  await page.locator("#login-pin").fill("4321");
+  await page.getByRole("button", { name: "Masuk", exact: true }).click();
+  await search.waitFor();
+  await page.locator('[data-view="master"]').click();
+  await page.locator('[data-master-tab="finishings"]').click();
+  await page.locator(`[data-edit-finishing="${sticker.id}"]`).click();
+  assert.equal(await scope.inputValue(), "");
+  await category.uncheck();
+  await scope.waitFor({ state: "hidden" });
+  await category.check();
+  await scope.selectOption("sticker");
+  await dialog.getByRole("button", { name: "Simpan Finishing", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByText("Print A3+ · Sticker", { exact: true }).waitFor();
+
+  await page.locator('[data-master-tab="products"]').click();
+  await page.locator("#master-search").fill(bontak.name);
+  await page.locator(`[data-edit-product="${bontak.id}"]`).click();
+  await productionTab.click();
+  await finishing(sticker).waitFor();
+  assert.equal(await finishing(paper).count(), 0);
+  await finishing(sticker).getByRole("checkbox").check();
+  await finishing(both).getByRole("checkbox").check();
+
+  await infoTab.click();
+  await dialog.getByLabel("Tab Print A3+", { exact: true }).selectOption("paper");
+  await productionTab.click();
+  await finishing(paper).waitFor();
+  assert.equal(await finishing(sticker).count(), 0);
+  assert.equal(await finishing(both).locator("input").isChecked(), true);
+
+  await infoTab.click();
+  await dialog.getByLabel("Tab Print A3+", { exact: true }).selectOption("sticker");
+  await productionTab.click();
+  assert.equal(await finishing(sticker).locator("input").isChecked(), true);
+  assert.equal(await finishing(both).locator("input").isChecked(), true);
+  await dialog.getByRole("button", { name: "Simpan Produk", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+
+  await page.locator('[data-view="pos"]').click();
+  await search.fill(bontak.name);
+  await page.locator(`[data-search-product="${bontak.id}"]`).click();
+  const available = await dialog.locator("input[data-print-finish]").evaluateAll(inputs => inputs.map(input => input.value));
+  assert.deepEqual(available.sort(), [...bontak.finishingIds, sticker.id, both.id].sort());
+});
