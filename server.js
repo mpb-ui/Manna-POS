@@ -5,6 +5,9 @@ import {productA3Settings} from './lib/a3-presentation.js';
 import { createSecurity, installSecurityHeaders, SECURITY_VERSION } from './lib/security.js';
 import { BackupManager, registerBackupRoutes } from './lib/backups.js';
 import { prepareImage } from './lib/media.js';
+import { createMediaStorage } from './lib/media-storage.js';
+import { isR2Image, purchaseOrderImage } from './lib/media-references.js';
+import { registerMediaRoutes } from './lib/media-routes.js';
 import { registerPrintHelper } from './lib/print-helper-routes.js';
 import { DEFAULT_VARIANT_TYPES, DEFAULT_OPTION_TYPES, promoDateBoundary } from './public/product-variants.js';
 import { finishingType, validateFinishingType } from './public/finishing-types.js';
@@ -61,6 +64,7 @@ const production = process.env.NODE_ENV === 'production';
 const sessionSecret = process.env.SESSION_SECRET || "manna-pos-local-development";
 if(production && (!process.env.SESSION_SECRET || sessionSecret.length<32 || sessionSecret==='manna-pos-local-development'))throw new Error('SESSION_SECRET production harus diatur dengan minimal 32 karakter');
 const store = new Store(process.env.DATABASE_URL);
+const media = createMediaStorage();
 
 installSecurityHeaders(app,{production,origin:process.env.APP_ORIGIN || process.env.RENDER_EXTERNAL_URL || 'https://manna-pos.onrender.com'});
 app.use("/api/stock/scan", express.json({ limit: "24kb" }));
@@ -81,7 +85,8 @@ app.get("/api/health", (_req, res) => res.json({ ok: true, securityVersion:SECUR
 const registerPrintHelperAuthenticated=registerPrintHelper(app,{store,normalizeOrder,isSessionActive:security.isSessionActive});
 app.use('/api',security.middleware);
 security.registerAuthenticated();
-registerBackupRoutes(app,{store,security,backups});
+registerBackupRoutes(app,{store,security,backups,media});
+registerMediaRoutes(app, { store, media });
 registerPrintHelperAuthenticated();
 registerStockScan(app, { store, audit });
 registerInventoryCycle(app, { store, security, scanStaffRows: stockScanStaffRows });
@@ -138,6 +143,9 @@ function sanitizeOrder(order, user) {
       (item.finishing || []).forEach((finish) => { delete finish.unitPrice; delete finish.subtotal; });
       if (item.fileService) delete item.fileService.price;
     });
+  }
+  for (const payment of copy.payments || []) {
+    if (isR2Image(payment.poAttachment)) payment.poAttachment = purchaseOrderImage(copy.id, payment);
   }
   return copy;
 }
@@ -241,7 +249,7 @@ app.get('/api/pos/shirt-stock', requirePermission('pos.view'), async (_req, res,
   } catch (error) { next(error); }
 });
 
-registerHomeCampaign(app,{store,audit});
+registerHomeCampaign(app,{store,audit,media});
 registerPayrollRoutes(app, store, requireCatalogAdmin, audit);
 registerAssetRoutes(app, store, requireCatalogAdmin, audit);
 registerAssistanceRoutes(app, store, { activity, audit, normalizeOrder });
@@ -826,8 +834,12 @@ app.put("/api/orders/:id", requirePermission("pos.edit"), async (req, res, next)
 });
 
 app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (req, res, next) => {
+  const staged = [];
+  let commitAttempted = false;
   try {
-    const preparedAttachment=req.body.type==='PO'&&req.body.poAttachment?await prepareImage(req.body.poAttachment):null;
+    const preparedAttachment = req.body.type === 'PO' && req.body.poAttachment
+      ? await media.upload(await prepareImage(req.body.poAttachment), 'po') : null;
+    if (isR2Image(preparedAttachment)) staged.push(preparedAttachment);
     const result = await store.mutate((state) => {
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
@@ -866,7 +878,7 @@ app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (re
       if(type === "PO" && Number(req.body.depositAmount))throw new Error("Pencatatan PO tidak dapat memakai deposit; catat pembayaran secara terpisah");
       if (type === "PO" && !poNumber) throw new Error("Nomor PO wajib diisi");
       if (!order.paymentConfirmed) ensureShirtStock(state, order);
-      if (poAttachment) {
+      if (poAttachment && !isR2Image(poAttachment)) {
         if (!/^image\/(png|jpe?g|webp)$/i.test(String(poAttachment.type || ""))) throw new Error("File PO harus berupa gambar JPG, PNG, atau WebP");
         if (!/^data:image\/(png|jpe?g|webp);base64,/i.test(String(poAttachment.dataUrl || ""))) throw new Error("Data gambar PO tidak valid");
         if (String(poAttachment.dataUrl).length > 3_500_000) throw new Error("Ukuran gambar PO maksimal 2,5 MB");
@@ -895,9 +907,17 @@ app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (re
       if(allocation?.used)activity(state,order,"Pembayaran melalui deposit dicatat",req.user.name);
       if(operation)finishOperation(state,req.body.requestId,operation.fingerprint,req.user,{orderId:order.id});
       return order;
-    });
+    }, { onCommitAttempt: () => { commitAttempted = true; } });
+    // Replaying an existing payment leaves the newly staged object unused.
+    if (staged.length && !result.payments.some(payment => payment.poAttachment?.objectKey === preparedAttachment.objectKey)) {
+      await media.discard(preparedAttachment);
+    }
+    staged.length = 0;
     res.json(sanitizeOrder(result, req.user));
-  } catch (error) { next(error); }
+  } catch (error) {
+    await media.cleanupAfterFailure(staged, commitAttempted);
+    next(error);
+  }
 });
 
 

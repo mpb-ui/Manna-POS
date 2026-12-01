@@ -109,11 +109,17 @@ export async function buildPurchaseOrderPdf(lib, row, imageData) {
 export function openPurchaseOrder({ row, dialog, escapeHtml: h, canDownload, toast }) {
   const detail = dialog.querySelector("#order-detail");
   detail.innerHTML = `<div class="detail-head"><div><h2>Dokumen Pembayaran PO</h2><p>${h(row.poNumber)} · ${h(row.code)} · ${h(row.customer)}</p></div><button type="button" class="detail-close" aria-label="Tutup dokumen PO">×</button></div><div class="detail-body po-document-body">${row.attachment?.dataUrl ? `<img class="po-document-full" src="${h(row.attachment.dataUrl)}" alt="Dokumen PO ${h(row.poNumber)}">` : '<p>Gambar PO belum diunggah. Nota tetap dapat didownload.</p>'}</div>${canDownload ? `<div class="detail-actions po-document-actions">${row.attachment?.dataUrl ? '<button type="button" class="secondary" data-po-original>Download Gambar Asli</button>' : ""}<button type="button" class="primary" data-po-pdf>Download Nota + PO (PDF)</button></div>` : ""}`;
+  detail.querySelector('.po-document-full')?.addEventListener('error', event => {
+    const message = document.createElement('p');
+    message.textContent = 'Gambar PO gagal dimuat. Buka kembali dokumen untuk mencoba lagi.';
+    event.currentTarget.replaceWith(message);
+  });
   detail.querySelector(".detail-close").onclick = () => dialog.close(); dialog.showModal();
   detail.querySelector("[data-po-original]")?.addEventListener("click", async event => {
     const button = event.currentTarget; button.disabled = true;
     try {
       const response = await fetch(row.attachment.dataUrl);
+      if (!response.ok) throw new Error("Gambar PO gagal dimuat");
       const extension = { "image/png": "png", "image/webp": "webp" }[row.attachment.type] || "jpg";
       download(await response.arrayBuffer(), `${safeName(row.code)}-PO-${safeName(row.poNumber)}.${extension}`, row.attachment.type);
     } catch { toast("Gambar PO tidak dapat didownload", "error"); } finally { button.disabled = false; }
