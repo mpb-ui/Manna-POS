@@ -13,9 +13,11 @@ export function createStockScanSession(capability, { onReady, onReset, onError }
   let user = null;
   let csrf = "";
   let generation = 0;
+  let accountRefresh = null;
 
   function reset() {
     generation++;
+    accountRefresh = null;
     user = null;
     csrf = "";
     workspace.hidden = true;
@@ -42,6 +44,10 @@ export function createStockScanSession(capability, { onReady, onReset, onError }
 
   async function api(path, options = {}) {
     const requestGeneration = generation;
+    if (accountRefresh && path !== "/api/session") {
+      await verifyAccount();
+      if (requestGeneration !== generation) throw new Error("Akun aktif telah berubah.");
+    }
     const response = await fetch(path, {
       ...options,
       headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(csrf ? { "X-Manna-CSRF": csrf } : {}) }
@@ -56,8 +62,26 @@ export function createStockScanSession(capability, { onReady, onReset, onError }
     return body;
   }
 
+  function verifyAccount() {
+    const refresh = accountRefresh;
+    if (!refresh) return;
+    // Share the session check with requests started while another tab signs in.
+    refresh.promise ??= api("/api/session").then(session => {
+      if (refresh !== accountRefresh) return verifyAccount();
+      accountRefresh = null;
+      apply(session);
+    }).catch(error => {
+      refresh.promise = null;
+      throw error;
+    });
+    return refresh.promise;
+  }
+
   async function refreshSession() {
-    try { apply(await api("/api/session")); } catch (error) {
+    try {
+      if (accountRefresh) await verifyAccount();
+      else apply(await api("/api/session"));
+    } catch (error) {
       if (user) onError(error.message);
       else {
         signIn.hidden = false;
@@ -97,7 +121,8 @@ export function createStockScanSession(capability, { onReady, onReset, onError }
 
   if (authChannel) authChannel.onmessage = event => {
     if (!["signed-out", "account-changed"].includes(event.data)) return;
-    reset();
+    if (event.data === "account-changed" && capability === "scan" && user) accountRefresh = {};
+    else reset();
     refreshSession();
   };
   return { api, user: () => user, refreshSession };

@@ -1,4 +1,4 @@
-import { parseStockBarcode, POS_STOCK_NOTICE, SCAN_REASONS, scanMaterialInfo, scanModeLabel, scanQuantityStep, scanTotals,
+import { parseStockBarcode, SCAN_REASONS, scanMaterialInfo, scanModeLabel, scanQuantityStep, scanTotals,
   scanItemId, signalStockUpdate, stockAmount, stockNumber, stockScanAccess, stockUpdatedKey } from "./stock-scan-rules.js";
 import { acceptsScan, deliberateClick, needsScanReason, resetScan, reviewScan, scanDraft, scanProblem, selectScanMode,
   setScanQuantity, setScanReason, stageScannedMaterial, stockAfterScan, updateScanReview } from "./stock-scan-machine.js";
@@ -6,10 +6,18 @@ import { createStockScanSession, escapeScanText as h, scanPendingKey } from "./s
 import { ACTUAL_STOCK_SETUP, inventoryNotice } from "./inventory-cycle.js";
 
 const get = id => document.getElementById(id);
+const workspace = get("workspace");
 const reader = get("barcode-input");
 const dialog = get("scan-dialog");
 const note = get("scan-note");
 const list = get("scan-draft-list");
+const scanReader = get("scan-reader");
+const materials = get("scan-materials");
+const rows = get("scan-rows");
+const rowElements = new Map();
+// Two cards of at least 464px, a 24px gap, and 24px page padding on each side.
+const wideScreen = matchMedia("(min-width: 1000px)");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const modeButtons = document.querySelectorAll(".scan-modes button");
 const confirm = get("review-confirm");
 const retry = get("catalog-retry");
@@ -23,7 +31,6 @@ const frames = [];
 const reasonOptions = selected => '<option value="">Pilih alasan</option>' + Object.entries(SCAN_REASONS)
   .map(([code, label]) => `<option value="${code}" ${selected === code ? "selected" : ""}>${label}</option>`).join("");
 get("review-apply-reason").innerHTML = reasonOptions();
-get("scan-pos-notice").textContent = get("review-pos-notice").textContent = POS_STOCK_NOTICE;
 let ready = false;
 let reading = false;
 let identityVersion = 0;
@@ -31,6 +38,7 @@ let pending = null;
 let inventory = { status: "NORMAL" };
 let lastInventoryCheck = 0;
 let registeredDraft = null;
+let layoutAnimation;
 const opening = () => inventory.status === ACTUAL_STOCK_SETUP;
 const draftStorageKey = userId => `manna-stock-scan-draft:${userId}`;
 
@@ -50,8 +58,40 @@ function reviewMessage(text, tone = "error") {
 }
 
 function focusReader() {
-  if (!reader.disabled && !dialog.open) reader.focus({ preventScroll: true });
+  if (workspace.hidden || reader.disabled || dialog.open || document.activeElement.matches("#scan-note, [data-quantity]")) return;
+  reader.focus({ preventScroll: true });
 }
+
+function revealActiveMaterial() {
+  const row = document.activeElement.closest(".scan-row") || rowElements.get(draft.activeId);
+  if (!row) return;
+  const visible = list.getBoundingClientRect();
+  const item = row.getBoundingClientRect();
+  if (item.top < visible.top) list.scrollTop += item.top - visible.top;
+  else if (item.bottom > visible.bottom) list.scrollTop += item.bottom - visible.bottom;
+}
+
+function syncLayout() {
+  const expanded = wideScreen.matches && draft.items.size >= 6;
+  if (expanded === workspace.classList.contains("is-expanded")) return;
+  const focused = list.contains(document.activeElement) ? document.activeElement : null;
+  if (expanded) materials.hidden = false;
+  workspace.classList.toggle("is-expanded", expanded);
+  const destination = expanded ? materials : scanReader;
+  if (destination.moveBefore) destination.moveBefore(list, null);
+  else destination.append(list);
+  materials.hidden = !expanded;
+  if (focused && document.activeElement !== focused) focused.focus({ preventScroll: true });
+  layoutAnimation?.cancel();
+  revealActiveMaterial();
+  if (!workspace.hidden && !reducedMotion.matches) {
+    layoutAnimation = list.animate([{ opacity: .85, transform: "translateY(4px)" }, { opacity: 1, transform: "translateY(0)" }], {
+      duration: 170, easing: "ease-out"
+    });
+  }
+  focusReader();
+}
+wideScreen.addEventListener("change", syncLayout);
 
 function connectionStatus() {
   const online = get("scan-online");
@@ -60,7 +100,7 @@ function connectionStatus() {
   const indicator = get("scan-ready");
   if (pending || dialog.open) indicator.textContent = "Scan dijeda";
   else if (reading) indicator.textContent = "Memproses barcode";
-  else if (!ready || !navigator.onLine) indicator.textContent = "Scanner belum siap";
+  else if (workspace.hidden || reader.disabled) indicator.textContent = "Scanner belum siap";
   else if (document.activeElement === reader) indicator.textContent = "Siap scan";
   else indicator.textContent = "Fokuskan input scanner";
   indicator.dataset.status = indicator.textContent === "Siap scan" ? "good" : "";
@@ -70,9 +110,74 @@ function renderTotals() {
   get("scan-quantity-totals").textContent = scanTotals(draft.items.values()) || "—";
 }
 
+function updateQuantityControls(input, row, available) {
+  const minimum = draft.direction === "OPENING" ? 0 : scanQuantityStep(row);
+  const [decrement, increment] = input.parentElement.querySelectorAll("[data-quantity-step]");
+  input.setAttribute("aria-invalid", String(row.invalidQuantity !== undefined));
+  decrement.disabled = !available || row.quantity <= (minimum === 0 ? 0 : 1);
+  increment.disabled = !available || row.quantity >= Number.MAX_SAFE_INTEGER;
+}
+
+function renderRows(available, editable) {
+  for (const [id, element] of rowElements) {
+    if (draft.items.has(id)) continue;
+    element.remove();
+    rowElements.delete(id);
+  }
+  for (const [id, row] of draft.items) {
+    let element = rowElements.get(id);
+    if (!element) {
+      element = document.createElement("li");
+      element.className = "scan-row";
+      element.innerHTML = `
+        <div><strong></strong><span class="muted"></span><span class="muted" hidden></span></div>
+        <div class="balance"><span class="muted">Saldo</span><strong></strong></div>
+        <div class="scan-stepper">
+          <button type="button" data-quantity-step="-1">−</button>
+          <input type="number">
+          <button type="button" data-quantity-step="1">+</button>
+        </div>
+        <button class="scan-remove" type="button">×</button>`;
+      rowElements.set(id, element);
+      rows.append(element);
+    }
+    const [details, balance, stepper, remove] = element.children;
+    const [name, info, reason] = details.children;
+    const [decrement, quantity, increment] = stepper.children;
+    const unitAndName = `${row.unit} ${row.name}`;
+    const step = scanQuantityStep(row);
+    element.classList.toggle("active", id === draft.activeId);
+    name.textContent = row.name;
+    info.textContent = scanMaterialInfo(row);
+    reason.textContent = needsScanReason(draft, row) ? SCAN_REASONS[row.reason] || "" : "";
+    reason.hidden = !reason.textContent;
+    balance.lastElementChild.textContent = row.unavailable ? "—" : stockAmount(row.balance, row.unit);
+    balance.lastElementChild.classList.toggle("negative", row.balance < 0);
+    decrement.setAttribute("aria-label", `Kurangi jumlah ${unitAndName}`);
+    increment.setAttribute("aria-label", `Tambah jumlah ${unitAndName}`);
+    quantity.setAttribute("aria-label", `Jumlah ${unitAndName}`);
+    quantity.id = `scan-quantity-${id}`;
+    quantity.dataset.quantity = id;
+    quantity.min = draft.direction === "OPENING" ? 0 : step;
+    quantity.step = step;
+    quantity.inputMode = step === 1 ? "numeric" : "decimal";
+    // A reconnect or layout change must preserve an unfinished manual edit.
+    const editing = document.activeElement === quantity;
+    quantity.disabled = !available && !(editable && editing);
+    if (!editing) quantity.value = row.invalidQuantity ?? row.quantity;
+    updateQuantityControls(quantity, row, available);
+    remove.setAttribute("aria-label", `Hapus ${row.name} dari draft`);
+    remove.dataset.remove = id;
+    remove.disabled = !available;
+  }
+  rows.hidden = !draft.items.size;
+  get("scan-empty").hidden = Boolean(draft.items.size);
+}
+
 function render() {
-  const available = ready && navigator.onLine && acceptsScan(draft) && !pending && !reading;
-  reader.disabled = !ready || !navigator.onLine || !acceptsScan(draft) || Boolean(pending);
+  const editable = acceptsScan(draft) && !pending;
+  const available = ready && navigator.onLine && editable && !reading;
+  reader.disabled = !ready || !navigator.onLine || !editable;
   modeButtons.forEach(button => {
     button.hidden = (button.dataset.mode === "OPENING") !== opening();
     button.disabled = !available;
@@ -85,26 +190,12 @@ function render() {
   if (staffName.textContent !== staffLabel) staffName.textContent = staffLabel;
   staffName.classList.toggle("assigned", Boolean(draft.staff));
   finish.disabled = !available || !draft.items.size || !draft.staff;
-  get("scan-cancel").disabled = !acceptsScan(draft) || Boolean(pending) || (!draft.direction && !draft.staff) || reading;
-  note.disabled = !acceptsScan(draft) || Boolean(pending);
-  const rows = [...draft.items.values()];
-  list.innerHTML = rows.length ? `<ul class="scan-rows">${rows.map(row => {
-    const id = h(scanItemId(row)), minimum = draft.direction === "OPENING" ? 0 : scanQuantityStep(row);
-    return `<li class="scan-row${scanItemId(row) === draft.activeId ? " active" : ""}">
-    <div><strong>${h(row.name)}</strong><span class="muted">${h(scanMaterialInfo(row))}</span>${needsScanReason(draft, row) && row.reason ? `<span class="muted">${h(SCAN_REASONS[row.reason])}</span>` : ""}</div>
-    <div class="balance"><span class="muted">Saldo</span><strong class="${row.balance < 0 ? "negative" : ""}">${row.unavailable ? "—" : h(stockAmount(row.balance, row.unit))}</strong></div>
-    <div class="scan-quantity">
-      <div class="scan-stepper">
-        <button type="button" data-quantity-step="-1" aria-label="Kurangi jumlah ${h(row.unit)} ${h(row.name)}" ${!available || row.quantity <= (minimum === 0 ? 0 : 1) ? "disabled" : ""}>−</button>
-        <input id="scan-quantity-${id}" type="number" min="${minimum}" step="${scanQuantityStep(row)}" inputmode="${scanQuantityStep(row) === 1 ? "numeric" : "decimal"}" value="${h(row.invalidQuantity ?? row.quantity)}" data-quantity="${id}" aria-label="Jumlah ${h(row.unit)} ${h(row.name)}" aria-invalid="${row.invalidQuantity !== undefined}" ${!available ? "disabled" : ""}>
-        <button type="button" data-quantity-step="1" aria-label="Tambah jumlah ${h(row.unit)} ${h(row.name)}" ${!available || row.quantity >= Number.MAX_SAFE_INTEGER ? "disabled" : ""}>+</button>
-      </div>
-    </div>
-    <button class="scan-remove" type="button" data-remove="${id}" aria-label="Hapus ${h(row.name)} dari draft" ${!available ? "disabled" : ""}>×</button>
-  </li>`; }).join("")}</ul>` : '<p class="scan-empty">Bahan yang dipindai akan muncul di sini.</p>';
-  get("scan-kind-count").textContent = `${rows.length} jenis bahan`;
-  get("scan-pos-notice").hidden = !rows.some(row => needsScanReason(draft, row));
+  get("scan-cancel").disabled = !ready || !editable || reading;
+  note.disabled = !editable;
+  renderRows(available, editable);
+  get("scan-kind-count").textContent = `${draft.items.size} jenis bahan`;
   renderTotals();
+  syncLayout();
   connectionStatus();
 }
 
@@ -122,10 +213,7 @@ function applyQuantity(input, quantity) {
     item.invalidQuantity = input.value;
     message(error.message, "error");
   }
-  input.setAttribute("aria-invalid", String(item.invalidQuantity !== undefined));
-  const [decrement, increment] = input.parentElement.querySelectorAll("[data-quantity-step]");
-  decrement.disabled = item.quantity <= (draft.direction === "OPENING" ? 0 : 1);
-  increment.disabled = item.quantity >= Number.MAX_SAFE_INTEGER;
+  updateQuantityControls(input, item, navigator.onLine && !reading);
   renderTotals();
 }
 
@@ -135,7 +223,6 @@ function updateReviewControls() {
   const needsReason = rows.some(row => needsScanReason(draft, row));
   const editReasons = needsReason && !pending && !submitting;
   const editNote = editReasons && rows.some(row => needsScanReason(draft, row) && row.reason === "OTHER");
-  get("review-pos-notice").hidden = !needsReason;
   get("review-reason-tools").hidden = !editReasons || rows.filter(row => needsScanReason(draft, row)).length < 2;
   get("review-note-field").hidden = !editNote;
   const reviewNote = get("review-note");
@@ -200,6 +287,8 @@ function openReview() {
 
 function onReset() {
   identityVersion++;
+  if (dialog.open) dialog.close();
+  if (workspace.contains(document.activeElement)) document.activeElement.blur();
   ready = false;
   reading = false;
   frames.length = 0;
@@ -213,7 +302,6 @@ function onReset() {
   reader.value = "";
   note.value = "";
   message("");
-  if (dialog.open) dialog.close();
   render();
 }
 
@@ -337,7 +425,6 @@ async function handleBarcode(code) {
     message("");
     return;
   }
-  if (!draft.direction) throw new Error("Pilih atau scan Stok Masuk / Keluar terlebih dahulu.");
   let material = opening() ? null : catalog.get(token.value);
   if (!material) {
     ({ material } = await session.api(`/api/stock/scan/${opening() ? "opening" : "catalog"}/${encodeURIComponent(token.value)}`));
@@ -423,7 +510,9 @@ async function submitReview(event) {
       if (count) void refreshInventory().then(render).catch(() => {});
     } catch (error) {
       if (version !== identityVersion) return;
-      if (["SCAN_LEGACY_EXPIRED", "INVENTORY_SCAN_PERIOD", "INVENTORY_DRAFT", "INVENTORY_STOCK_PAUSED", "INVENTORY_OPENING_SKU", "INVENTORY_OPENING_CHANGED"].includes(error.code)) {
+      const invalidDraft = ["SCAN_LEGACY_EXPIRED", "INVENTORY_SCAN_PERIOD", "INVENTORY_DRAFT",
+        "INVENTORY_STOCK_PAUSED", "INVENTORY_OPENING_SKU", "INVENTORY_OPENING_CHANGED"].includes(error.code);
+      if (invalidDraft && stored.body.direction === "OPENING") {
         resolvePending(id, stored);
         cancel();
         void releaseDraft(stored.body.draftId);
@@ -441,8 +530,9 @@ async function submitReview(event) {
         focusReader();
         return;
       }
-      if (["SCAN_REVIEW_CHANGED", "SCAN_INPUT"].includes(error.code)) {
+      if (invalidDraft || ["SCAN_REVIEW_CHANGED", "SCAN_INPUT"].includes(error.code)) {
         resolvePending(id, stored);
+        if (invalidDraft) lastInventoryCheck = 0;
         updateScanReview(draft, error.materials || []);
         for (const { materialId, current } of error.materials || []) {
           if (current?.barcode) catalog.set(current.barcode, current);
@@ -495,6 +585,7 @@ reader.addEventListener("keydown", async event => {
       frames.length = 0;
       reading = false;
       render();
+      revealActiveMaterial();
       focusReader();
     }
   }
@@ -511,7 +602,7 @@ modeButtons.forEach(button => button.onclick = () => {
 });
 list.onchange = event => {
   const input = event.target;
-  if (!input.dataset.quantity || !acceptsScan(draft) || reading) return;
+  if (!input.dataset.quantity || !acceptsScan(draft) || pending) return;
   applyQuantity(input, input.valueAsNumber);
 };
 list.onclick = event => {
@@ -529,6 +620,7 @@ list.onclick = event => {
     if (draft.activeId === remove) draft.activeId = [...draft.items.keys()].at(-1);
     message("");
     render();
+    revealActiveMaterial();
     focusReader();
   }
 };
@@ -548,6 +640,7 @@ get("review-edit").onclick = () => {
 dialog.oncancel = event => {
   event.preventDefault();
   if (draft.phase === "REVIEW") {
+    if (!opening()) return cancel();
     dialog.close();
     draft.phase = "SCANNING";
     render();
@@ -577,7 +670,7 @@ confirm.onclick = submitReview;
 retry.onclick = loadControls;
 for (const event of ["online", "offline"]) window.addEventListener(event, () => {
   render();
-  if (dialog.open) renderReview();
+  if (dialog.open) updateReviewControls();
   if (event === "online") {
     if (session.user() && !ready) loadControls();
     else if (session.user() && !draft.items.size && !pending) void refreshInventory().then(render).catch(() => {});

@@ -78,7 +78,7 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
   assert.equal(await style(reader, "height"), "52px");
   assert.equal(await activeScannerIcon.isVisible(), true);
   await page.locator("#scan-note").focus();
-  assert.equal(await style(reader, "height"), "50px");
+  assert.equal(await style(reader, "height"), "52px");
   assert.equal(await scannerIcon.isVisible(), true);
   assert.equal(await activeScannerIcon.isVisible(), false);
   for (const icon of [scannerIcon, activeScannerIcon]) {
@@ -88,12 +88,9 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
     }), [24, 24]);
   }
   await reader.focus();
-  await read(barcode(first));
-  await page.locator("#scan-message").getByText(/terlebih dahulu/).waitFor();
-  await read(mode);
   const outgoing = page.getByRole("button", { name: "Stok Keluar", exact: true });
   assert.equal(await outgoing.getAttribute("aria-pressed"), "true");
-  assert.equal(await style(outgoing, "backgroundColor"), "rgb(210, 45, 36)");
+  assert.equal(await style(outgoing, "backgroundColor"), "rgb(255, 41, 27)");
   await read(quantityCode(3));
   await page.locator("#scan-message").getByText(/sebelum memilih jumlah/).waitFor();
   await read(barcode(first));
@@ -178,10 +175,13 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
   await owner.ok("/api/inventory/" + first.sku.replace("/", "%2F"), "PATCH", { change: 1, reason: "Penerimaan manual uji" });
   await dialog.getByRole("button", { name: "Konfirmasi", exact: true }).click();
   await dialog.getByText(/Saldo atau informasi bahan berubah/).waitFor();
+  await dialog.getByText("Konfirmasi Stok Masuk").waitFor();
   await dialog.getByText("Saldo 10 → 11 roll").waitFor();
   assert.equal(await count(first), 10);
   await dialog.getByRole("button", { name: "Konfirmasi", exact: true }).click();
   await page.locator("#scan-message").getByText(/Stok Masuk tersimpan/).waitFor();
+  assert.equal(await outgoing.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "barcode-input");
   assert.equal(await count(first), 11);
 
   await scanStaff();
@@ -194,6 +194,7 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
   await dialog.waitFor({ state: "hidden" });
   await page.getByText("Untuk mengisi, scan barcode staff", { exact: true }).waitFor();
   await page.locator("#scan-message").getByText(/karyawan sudah tidak aktif/).waitFor();
+  assert.equal(await page.locator("[data-mode=IN]").getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator("#scan-quantity-totals").textContent(), "1 roll");
   assert.equal(await page.getByRole("button", { name: "Selesai Scan" }).isDisabled(), true);
   assert.equal(await count(first), 11);
@@ -321,11 +322,14 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
   await read(barcode(legs));
   await read(quantityCode(2));
   await read(barcode(first));
-  await page.locator("#scan-pos-notice").getByText(/sudah dikurangi otomatis/).waitFor();
+  const stockWarning = /sudah dikurangi otomatis oleh POS/;
+  assert.equal(await page.getByText(stockWarning).count(), 0);
   assert.equal(await page.locator("#scan-quantity-totals").textContent(), "25 lembar · 2 pcs · 1 roll");
   await shot(page, "12-mixed-unit.png");
   await read(command("REVIEW"));
   const submit = dialog.getByRole("button", { name: "Konfirmasi", exact: true });
+  await submit.waitFor();
+  assert.equal(await dialog.getByText(stockWarning).count(), 0);
   assert.equal(await submit.isDisabled(), true);
   await dialog.locator("#review-apply-reason").selectOption("DAMAGED");
   assert.equal(await submit.isEnabled(), true);
