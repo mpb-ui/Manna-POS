@@ -93,6 +93,8 @@ test('Chromium menuntaskan Testing Mode, Stock Scan saldo aktual, dan Go-Live', 
   await shot(scanner, '07-review-saldo-awal');
   await namedButton(review, 'Konfirmasi').click();
   await scanner.getByText(/Saldo Awal Operasional tersimpan/).waitFor();
+  assert.equal(await openingMode.getAttribute('aria-pressed'), 'true');
+  assert.equal(await scanner.evaluate(() => document.activeElement.id), 'barcode-input');
   await read(roll.barcode);
   await scanner.getByText(/sudah dihitung. Koreksi saldo awal tersedia/).waitFor();
   await scanner.close();

@@ -25,9 +25,8 @@ test("barcode dan draft memilih mode, mengaktifkan bahan unik, dan mengunci scan
   const draft = scanDraft();
   const first = { materialId: "mat-test-110", name: "FL 280", rollWidthCm: 110, stockMethod: "ROLL", unit: "roll", balance: 10 };
   const second = { materialId: "mat-test-220", name: "FL 280", rollWidthCm: 220, stockMethod: "ROLL", unit: "roll", balance: 4 };
-  assert.throws(() => stageScannedMaterial(draft, first), /pilih|Pilih/);
+  assert.equal(draft.direction, "OUT");
   assert.throws(() => setScanQuantity(draft, null, 1), /sebelum memilih jumlah/);
-  selectScanMode(draft, "OUT");
   assert.throws(() => reviewScan(draft), /minimal satu/);
   stageScannedMaterial(draft, first);
   assert.throws(() => selectScanMode(draft, "IN"), /Batalkan/);
@@ -55,6 +54,7 @@ test("barcode dan draft memilih mode, mengaktifkan bahan unik, dan mengunci scan
   assert.equal(draft.items.size, 0);
   assert.equal(draft.staff, null);
   assert.equal(draft.phase, "IDLE");
+  assert.equal(draft.direction, "OUT");
   assert.equal(deliberateClick({ isTrusted: false, detail: 1 }), false);
   assert.equal(deliberateClick({ isTrusted: true, detail: 0 }), false);
   assert.equal(deliberateClick({ isTrusted: true, detail: 1 }), true);

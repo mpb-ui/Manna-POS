@@ -2,7 +2,7 @@ import { MAX_SCAN_ITEMS, SCAN_REASONS, scanBalanceIssue, scanItemId, scanModeLab
 import { normalizedStockUnit } from "./stock-methods.js";
 
 export function scanDraft() {
-  return { phase: "IDLE", direction: null, activeId: null, staff: null, items: new Map() };
+  return { phase: "IDLE", direction: "OUT", activeId: null, staff: null, items: new Map() };
 }
 
 export function resetScan(draft, phase = "IDLE") {
@@ -31,7 +31,6 @@ function differentStockIdentity(before, after) {
 
 export function stageScannedMaterial(draft, material) {
   if (!acceptsScan(draft)) return;
-  if (!draft.direction) throw new Error("Pilih atau scan Stok Masuk / Keluar terlebih dahulu.");
   const id = scanItemId(material);
   if (draft.direction === "OPENING" && material.counted) throw new Error(`${material.name} sudah dihitung. Koreksi saldo awal tersedia di Stok Bahan.`);
   const current = draft.items.get(id);
