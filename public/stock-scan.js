@@ -1,4 +1,4 @@
-import { parseStockBarcode, POS_STOCK_NOTICE, SCAN_REASONS, scanMaterialInfo, scanModeLabel, scanQuantityStep, scanTotals,
+import { parseStockBarcode, SCAN_REASONS, scanMaterialInfo, scanModeLabel, scanQuantityStep, scanTotals,
   scanItemId, signalStockUpdate, stockAmount, stockNumber, stockScanAccess, stockUpdatedKey } from "./stock-scan-rules.js";
 import { acceptsScan, deliberateClick, needsScanReason, resetScan, reviewScan, scanDraft, scanProblem, selectScanMode,
   setScanQuantity, setScanReason, stageScannedMaterial, stockAfterScan, updateScanReview } from "./stock-scan-machine.js";
@@ -31,7 +31,6 @@ const frames = [];
 const reasonOptions = selected => '<option value="">Pilih alasan</option>' + Object.entries(SCAN_REASONS)
   .map(([code, label]) => `<option value="${code}" ${selected === code ? "selected" : ""}>${label}</option>`).join("");
 get("review-apply-reason").innerHTML = reasonOptions();
-get("scan-pos-notice").textContent = get("review-pos-notice").textContent = POS_STOCK_NOTICE;
 let ready = false;
 let reading = false;
 let identityVersion = 0;
@@ -195,7 +194,6 @@ function render() {
   note.disabled = !editable;
   renderRows(available, editable);
   get("scan-kind-count").textContent = `${draft.items.size} jenis bahan`;
-  get("scan-pos-notice").hidden = ![...draft.items.values()].some(row => needsScanReason(draft, row));
   renderTotals();
   syncLayout();
   connectionStatus();
@@ -225,7 +223,6 @@ function updateReviewControls() {
   const needsReason = rows.some(row => needsScanReason(draft, row));
   const editReasons = needsReason && !pending && !submitting;
   const editNote = editReasons && rows.some(row => needsScanReason(draft, row) && row.reason === "OTHER");
-  get("review-pos-notice").hidden = !needsReason;
   get("review-reason-tools").hidden = !editReasons || rows.filter(row => needsScanReason(draft, row)).length < 2;
   get("review-note-field").hidden = !editNote;
   const reviewNote = get("review-note");

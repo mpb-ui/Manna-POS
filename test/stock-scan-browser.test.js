@@ -322,11 +322,14 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
   await read(barcode(legs));
   await read(quantityCode(2));
   await read(barcode(first));
-  await page.locator("#scan-pos-notice").getByText(/sudah dikurangi otomatis/).waitFor();
+  const stockWarning = /sudah dikurangi otomatis oleh POS/;
+  assert.equal(await page.getByText(stockWarning).count(), 0);
   assert.equal(await page.locator("#scan-quantity-totals").textContent(), "25 lembar · 2 pcs · 1 roll");
   await shot(page, "12-mixed-unit.png");
   await read(command("REVIEW"));
   const submit = dialog.getByRole("button", { name: "Konfirmasi", exact: true });
+  await submit.waitFor();
+  assert.equal(await dialog.getByText(stockWarning).count(), 0);
   assert.equal(await submit.isDisabled(), true);
   await dialog.locator("#review-apply-reason").selectOption("DAMAGED");
   assert.equal(await submit.isEnabled(), true);

@@ -180,7 +180,6 @@ dialog::backdrop{background:#13274190}
 .review-numbers .positive{color:var(--stock-in)}
 .review-numbers .negative{color:var(--stock-out)}
 .review-content>.scan-notice{margin-top:12px}
-.scan-unit-notice{background:#fff5df;color:#71430b}
 .review-reason-field:not([hidden]){display:grid;gap:6px;margin-top:10px;font-size:13px;font-weight:600}
 .review-row select{max-width:100%;margin-top:6px}
 #review-note{margin-top:10px;overflow-wrap:anywhere}

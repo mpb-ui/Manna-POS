@@ -24,7 +24,6 @@ export const MATERIAL_SCAN_ID = /^[a-zA-Z0-9_-]{1,160}$/;
 export const MATERIAL_SCAN_CODE = /^81\d{6}$/;
 export const STAFF_SCAN_CODE = /^8[23]\d{4}$/;
 export const NUMERIC_SCAN_CONTROL = /^(?:\d{2}|\d{4})$/;
-export const POS_STOCK_NOTICE = "Jangan mencatat kembali pemakaian bahan pesanan yang sudah dikurangi otomatis oleh POS.";
 export const stockUpdatedKey = "manna-pos-stock-updated";
 export const scanModeLabel = direction => ({ IN: "Stok Masuk", OUT: "Stok Keluar", OPENING: "Saldo Awal Operasional" })[direction] || "Stok Keluar";
 export const scanItemId = item => item.key || item.materialId;

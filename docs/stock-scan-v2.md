@@ -22,7 +22,7 @@ Stok Keluar Per Roll memakai **Buka Roll Baru**. Untuk bahan Per Satuan, scan ba
 
 Pindai **Selesai Scan** untuk melihat saldo sebelum, perubahan, dan saldo sesudah setiap bahan. Klik atau tap **Konfirmasi** untuk menyimpan. Bila respons terputus, opsi **Cek & ulangi** memakai ID dan payload yang sama. Perubahan saldo atau konfigurasi bahan memerlukan pemeriksaan ulang.
 
-Per Satuan tetap dikurangi otomatis pada tahap pesanan atau pembayaran yang berlaku. Gunakan Stock Scan untuk penerimaan, kerusakan, waste tambahan, sampel, pemakaian internal, dan pengeluaran lain yang belum dicatat POS. Peringatan di scanner mengingatkan staf agar tidak mencatat pemakaian yang sudah dikurangi POS. Perlindungan saldo tersedia untuk reservasi kaos DTF. Alasan dan audit membantu penelusuran manual karena scanner tidak memiliki referensi SPK atau invoice.
+Per Satuan tetap dikurangi otomatis pada tahap pesanan atau pembayaran yang berlaku. Gunakan Stock Scan untuk penerimaan, kerusakan, waste tambahan, sampel, pemakaian internal, dan pengeluaran lain yang belum dicatat POS. Perlindungan saldo tersedia untuk reservasi kaos DTF. Alasan dan audit membantu penelusuran manual karena scanner tidak memiliki referensi SPK atau invoice.
 
 Mutasi Stok mencatat setiap bahan dengan metode, satuan, perubahan, saldo sebelum/sesudah, alasan, catatan, waktu server, sumber, dan aktor. Owner atau Manager dapat mencatat satu koreksi kompensasi per mutasi scan, untuk Per Roll dan Per Satuan. Mutasi awal tetap tercatat.
 
