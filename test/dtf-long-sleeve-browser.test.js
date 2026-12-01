@@ -36,11 +36,12 @@ test("Chromium mengelola bahan DTF di Master Data dan memisahkan dua produk di P
   const capture = async name => {
     if (!screenshotDir) return;
     await mkdir(screenshotDir, { recursive: true });
-    const notices = page.getByRole("button", { name: "Tutup notifikasi", exact: true });
-    while (await notices.count()) await notices.first().click();
-    await page.locator(".toast-card").first().waitFor({ state: "hidden" });
     await page.evaluate(() => document.fonts.ready.then(() => true));
-    await page.screenshot({ path: join(screenshotDir, name + ".png"), animations: "disabled" });
+    await page.screenshot({
+      path: join(screenshotDir, name + ".png"),
+      animations: "disabled",
+      style: ".toast-card { visibility: hidden; }"
+    });
   };
   const save = async () => {
     const active = await dialog.locator('input[name="active"]').isChecked();
