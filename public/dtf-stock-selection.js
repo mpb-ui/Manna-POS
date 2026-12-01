@@ -5,16 +5,24 @@ const identity = row => row?.materialId || key(row?.color, row?.size);
 // Availability from the server already excludes confirmed production orders.
 // The local cart is pending, so subtract it here without reserving/deducting it.
 export function remainingShirtStock(stock, cart, productId) {
-  const byVariant = new Map(stock.map(row => [key(row.color, row.size), row]));
+  const byProduct = new Map();
+  for (const row of stock) {
+    if (!byProduct.has(row.productId)) byProduct.set(row.productId, new Map());
+    byProduct.get(row.productId).set(key(row.color, row.size), row);
+  }
   const used = new Map();
   for (const line of cart) {
-    if (line.productId !== productId) continue;
+    const byVariant = byProduct.get(line.productId);
+    if (!byVariant) continue;
     for (const variant of line.shirtVariants || []) {
-      const id = identity(byVariant.get(key(variant.color, variant.size)) || variant);
+      const id = byVariant.get(key(variant.color, variant.size))?.materialId;
+      if (!id) continue;
       used.set(id, (used.get(id) || 0) + amount(variant.quantity));
     }
   }
-  return stock.map(row => ({ ...row, available: Math.max(0, amount(row.available) - (used.get(identity(row)) || 0)) }));
+  return Array.from(byProduct.get(productId)?.values() || [], row => ({
+    ...row, available: Math.max(0, amount(row.available) - (used.get(row.materialId) || 0))
+  }));
 }
 
 export function validateShirtSelection(variants, stock) {

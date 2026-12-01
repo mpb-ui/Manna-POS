@@ -82,6 +82,13 @@ test('legacy shirt sales reconcile using the recorded package price or quantity 
     'Sablon Kaos Hitam M':[1,1,100000],
     'Sablon Kaos Putih XXL':[1,1,99999]
   });
+  const long = {...item, productId:'dtf-sablon-kaos-lp', productName:'Sablon Kaos Lengan Panjang'};
+  assert.deepEqual(byName(rankings([invoice('INV-3',[item,long])])), {
+    'Sablon Kaos Hitam M':[1,1,95000],
+    'Sablon Kaos Putih XXL':[1,1,110000],
+    'Sablon Kaos Lengan Panjang Hitam M':[1,1,102500],
+    'Sablon Kaos Lengan Panjang Putih XXL':[1,1,102500]
+  });
 });
 
 test('later discounts and cancellations reverse the same rupiah shares in each product variant', () => {

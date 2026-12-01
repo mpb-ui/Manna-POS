@@ -1,5 +1,5 @@
 import { enhanceMaterialSelects } from './material-picker.js';
-import { DTF_SIZES, DTF_LABEL_LENGTH, MAX_DTF_TIERS, MAX_DTF_VARIANTS, dtfLabel, dtfSizeSurcharge, dtfVariantKey, usableDtfMaterial } from './dtf-variants.js';
+import { DTF_SIZES, DTF_LABEL_LENGTH, LEGACY_DTF_SHIRT_ID, MAX_DTF_TIERS, MAX_DTF_VARIANTS, dtfLabel, dtfSizeSurcharge, dtfVariantKey, usableDtfMaterial } from './dtf-variants.js';
 
 const tabs = [['prices', 'Harga & Pengaturan'], ['stock', 'Warna & Sumber Bahan']];
 const heading = (n, label, action = '') => `<div class="dtf-section-head"><h3><span aria-hidden="true">${n}</span>${label}</h3>${action}</div>`;
@@ -23,11 +23,11 @@ export function dtfProductEditor(product, materials, { e, moneyField, bindMoneyI
   for (const size of new Set(groups.flatMap(group => [...group.selected]))) {
     const fee = dtfSizeSurcharge(product, size);
     fees.set(size, fee);
-    if (fee || size === 'XXL') shownFees.add(size);
+    if (fee || size === 'XXL' && product.id === LEGACY_DTF_SHIRT_ID) shownFees.add(size);
   }
   const amount = (name, value, attrs = '') => moneyField(name, value ?? '', attrs);
   const html = `<form id="dtf-master-form" class="pe-form" novalidate>
-    <div class="pe-tabs" role="tablist" aria-label="Edit Sablon Kaos">${tabs.map(([key,label], i) => `<button type="button" role="tab" id="dtf-tab-${key}" aria-controls="dtf-panel-${key}" aria-selected="${i === 0}" tabindex="${i ? -1 : 0}" data-dtf-tab="${key}">${label}</button>`).join('')}</div>
+    <div class="pe-tabs" role="tablist" aria-label="Edit ${e(product.name)}">${tabs.map(([key,label], i) => `<button type="button" role="tab" id="dtf-tab-${key}" aria-controls="dtf-panel-${key}" aria-selected="${i === 0}" tabindex="${i ? -1 : 0}" data-dtf-tab="${key}">${label}</button>`).join('')}</div>
     <div class="pe-scroll" data-dtf-scroll>
       <div id="dtf-panel-prices" role="tabpanel" aria-labelledby="dtf-tab-prices">
         <section class="dtf-editor-section">${heading(1, 'Harga Paket Sablon Kaos', '<button type="button" class="text-button" data-dtf-add-tier>+ Harga Grosir</button>')}<div data-dtf-pricing></div></section>
@@ -150,12 +150,13 @@ export function dtfProductEditor(product, materials, { e, moneyField, bindMoneyI
       captureFees();shownFees.add(size);renderFees();
       feeBox.querySelector(`[data-dtf-fee="${CSS.escape(size)}"]`)?.focus();
     });
+    const canRemoveColor = () => groups.length > 1 || !form.elements.active.checked;
     function renderColors() {
       colors.innerHTML = groups.map((group,i)=>`<div class="dtf-color-row" data-dtf-color-row="${i}">
         <label class="dtf-color-label" for="dtf-color-${i}">Warna ${i+1}</label><div class="dtf-color-controls">
-          <div class="dtf-color-input"><input id="dtf-color-${i}" data-dtf-color maxlength="${DTF_LABEL_LENGTH}" value="${e(group.color)}" placeholder="Contoh: Navy"><button class="dtf-remove" type="button" data-dtf-remove-color="${i}" aria-label="Hapus warna ${i+1}" ${groups.length<=1?'disabled':''}>×</button></div>
+          <div class="dtf-color-input"><input id="dtf-color-${i}" data-dtf-color maxlength="${DTF_LABEL_LENGTH}" value="${e(group.color)}" placeholder="Contoh: Navy"><button class="dtf-remove" type="button" data-dtf-remove-color="${i}" aria-label="Hapus warna ${i+1}" ${canRemoveColor()?'':'disabled'}>×</button></div>
           <div class="dtf-size-chips" role="group" aria-label="Ukuran warna ${i+1}">${[...DTF_SIZES,...group.legacy].map(size=>`<label><input type="checkbox" data-dtf-size="${e(size)}" ${group.selected.has(size)?'checked':''}><span>${e(size)}</span></label>`).join('')}</div>
-        </div></div>`).join('');
+        </div></div>`).join('') || '<p class="product-note">Belum ada warna.</p>';
       $('[data-dtf-add-color]').disabled = groups.length >= MAX_DTF_VARIANTS;
     }
     function renderSources() {
@@ -186,17 +187,17 @@ export function dtfProductEditor(product, materials, { e, moneyField, bindMoneyI
       captureFees();
       if(event.target.checked) {
         groups[i].selected.add(size);
-        if (size==='XXL' && !fees.has(size)) shownFees.add(size);
+        if (dtfSizeSurcharge(product,size) && !fees.has(size)) shownFees.add(size);
       } else groups[i].selected.delete(size);
       renderSources();renderFees();
     });
     colors.addEventListener('click', event=>{
       const button=event.target.closest('[data-dtf-remove-color]');
-      if(!button || groups.length<=1) return;
+      if(!button || !canRemoveColor()) return;
       captureFees();
       const i=Number(button.dataset.dtfRemoveColor);
       groups.splice(i,1);renderColors();renderSources();renderFees();
-      colors.querySelectorAll('[data-dtf-color]')[Math.min(i,groups.length-1)]?.focus();
+      (colors.querySelectorAll('[data-dtf-color]')[Math.min(i,groups.length-1)] || $('[data-dtf-add-color]')).focus();
     });
     $('[data-dtf-add-color]').onclick=()=>{
       if(groups.length>=MAX_DTF_VARIANTS) return;
@@ -208,7 +209,7 @@ export function dtfProductEditor(product, materials, { e, moneyField, bindMoneyI
       const input=event.target;
       if(input.matches('[data-shirt-stock-material]')) groups[Number(input.dataset.group)].sources.set(input.dataset.size,input.value);
     });
-    if(!groups.length) groups.push({color:'',selected:new Set(),sources:new Map(),legacy:[]});
+    form.elements.active.addEventListener('change', renderColors);
     bindMoneyInputs($('[data-dtf-scroll]'));
     renderPrices();renderColors();renderSources();renderFees();
     return () => {
@@ -230,27 +231,32 @@ export function dtfProductEditor(product, materials, { e, moneyField, bindMoneyI
         if (wholesaleTiers[i-1].max===null || wholesaleTiers[i].min<=wholesaleTiers[i-1].max) fail('prices','Rentang harga grosir tidak boleh tumpang tindih',ranges[wholesaleTiers[i].index].querySelector('[data-dtf-min]'));
       }
       if(form.elements.minimumEnabled.checked && !form.elements.minimumQuantity.validity.valid) fail('prices','Isi minimum pembelian dengan bilangan bulat minimal 1',form.elements.minimumQuantity);
+      const productActive = form.elements.active.checked;
       const stockVariants=[], usedColors=new Set(), usedSources=new Set();
       for (const [i, group] of groups.entries()) {
         const color=dtfLabel(group.color),key=keyForColor(color),input=colors.querySelector(`#dtf-color-${i}`);
+        if(!productActive && !color && !group.selected.size) continue;
         if(!color) fail('stock','Isi nama setiap warna kaos',input);
         if(usedColors.has(key)) fail('stock',`Warna ${color} sudah ada`,input);
         if(!group.selected.size) fail('stock',`Pilih ukuran untuk ${color}`,colors.querySelector(`[data-dtf-color-row="${i}"] [data-dtf-size]`));
         usedColors.add(key);
         for (const size of [...DTF_SIZES,...group.legacy].filter(size=>group.selected.has(size))) {
-          const materialId=group.sources.get(size);
+          const materialId=group.sources.get(size) || '';
           const target=sources.querySelector(`select[data-group="${i}"][data-size="${CSS.escape(size)}"]`)?.nextElementSibling;
-          if(!allowed.has(materialId)) fail('stock',`Pilih bahan stok aktif untuk ${color} ${size}`,target);
-          if(usedSources.has(materialId)) fail('stock','Pilih bahan stok berbeda untuk setiap varian kaos',target);
-          usedSources.add(materialId);
+          if(productActive || materialId) {
+            if(!allowed.has(materialId)) fail('stock',`Pilih bahan stok aktif untuk ${color} ${size}`,target);
+            if(usedSources.has(materialId)) fail('stock','Pilih bahan stok berbeda untuk setiap varian kaos',target);
+            usedSources.add(materialId);
+          }
           stockVariants.push({color,size,materialId});
         }
       }
+      if(productActive && !stockVariants.length) fail('stock','Isi minimal satu varian kaos sebelum mengaktifkan produk',$('[data-dtf-add-color]'));
       if(stockVariants.length>MAX_DTF_VARIANTS) fail('stock',`Maksimal ${MAX_DTF_VARIANTS} kombinasi warna dan ukuran`,$('[data-dtf-add-color]'));
       for (const input of feeBox.querySelectorAll('[data-dtf-fee]')) fees.set(input.dataset.dtfFee,readMoney(input));
       const shirtCosts=DTF_SIZES.map(size=>({size,amount:readMoney(form.elements['shirt-cost-'+size], {optional:true})})).filter(row=>row.amount!==null);
       return { packages, shirtCosts, wholesaleTiers:wholesaleTiers.map(({min,max,prices})=>({min,max,prices})), stockVariants,
-        sizeSurcharges:allSizes().map(size=>({size,amount:fees.get(size) ?? dtfSizeSurcharge(product,size)})) };
+        sizeSurcharges:allSizes().filter(size=>shownFees.has(size)).map(size=>({size,amount:fees.get(size) ?? dtfSizeSurcharge(product,size)})) };
     };
   }};
 }
