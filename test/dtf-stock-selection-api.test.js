@@ -13,7 +13,7 @@ test('endpoint stok kaos ringan, tanpa nominal, permission POS, dan memakai rese
   const request=async(path,method='GET',body,auth=cookie)=>{const r=await fetch(base+path,{method,headers:{cookie:auth,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,headers:r.headers,body:await r.json()};};
   const ok=async(...args)=>{const r=await request(...args);assert(r.status>=200&&r.status<300,JSON.stringify(r));return r.body;};
   assert.equal((await fetch(base+'/api/pos/shirt-stock')).status,401);
-  let response=await request('/api/pos/shirt-stock');assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');assert.deepEqual(Object.keys(response.body),['shirtStock']);assert.equal(response.body.shirtStock.length,10);assert(response.body.shirtStock.every(row=>Object.keys(row).every(key=>['materialId','color','size','available'].includes(key))));
+  let response=await request('/api/pos/shirt-stock');assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');assert.deepEqual(Object.keys(response.body),['shirtStock']);assert.equal(response.body.shirtStock.length,10);assert(response.body.shirtStock.every(row=>row.productId==='dtf-sablon-kaos'&&Object.keys(row).every(key=>['productId','materialId','color','size','available'].includes(key))));
   await ok('/api/inventory/KAOS-HIT-M','PATCH',{change:5,reason:'QA stok kaos'});
   const input={customerName:'QA stok',phone:'8988',items:[{productId:'dtf-sablon-kaos',dtfPackageId:'logo',shirtVariants:[{color:'Hitam',size:'M',quantity:3}]}]};
   const a=await ok('/api/orders','POST',input),b=await ok('/api/orders','POST',input);
@@ -24,7 +24,7 @@ test('endpoint stok kaos ringan, tanpa nominal, permission POS, dan memakai rese
   await ok('/api/users','POST',{name:'Gudang QA',username:'shirt-gudang',pin:'7890',role:'WAREHOUSE'});
   const warehouseLogin=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'shirt-gudang',pin:'7890'})});const warehouseCookie=warehouseLogin.headers.get('set-cookie').split(';')[0];assert.equal((await request('/api/pos/shirt-stock','GET',undefined,warehouseCookie)).status,403);
   const productPath='/api/products/dtf-sablon-kaos/dtf-packages';
-  const getProduct=async()=>(await ok('/api/bootstrap?view=master')).allProducts.find(product=>product.dtfShirt);
+  const getProduct=async()=>(await ok('/api/bootstrap?view=master')).allProducts.find(product=>product.id==='dtf-sablon-kaos');
   const product=await getProduct();
   const makeShirt=(size,stock)=>ok('/api/materials','POST',{name:`Kaos Polos Navy ${size}`,sku:`QA-NAVY-${size}`,category:'Kaos Polos DTF',unit:'pcs',stockMethod:'UNIT',stockUnit:'pcs',stock});
   const navyM=await makeShirt('M',4),navyL=await makeShirt('L',6),navy3XL=await makeShirt('3XL',3),navyS=await makeShirt('S',3);

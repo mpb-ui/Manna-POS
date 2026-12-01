@@ -518,7 +518,7 @@ app.put("/api/machines/:id", requirePermission("master.machines"), async (req, r
 });
 
 function saveProduct(state, body, current = null) {
-  if (current?.dtfShirt) throw new Error("Ubah harga Sablon Kaos melalui form paket sablon");
+  if (current?.dtfShirt) throw new Error(`Ubah harga ${current.name} melalui form paket sablon`);
   const editorVersion = body.productEditorVersion ?? current?.productEditorVersion;
   if (editorVersion !== undefined && editorVersion !== 1) throw new Error("Versi pengaturan produk tidak valid");
   const modern = editorVersion === 1;
@@ -699,13 +699,18 @@ app.put("/api/products/:id/dtf-packages", requirePermission("master.products"), 
   try {
     const result = await store.mutate((state) => {
       const product = state.products.find((item) => item.id === req.params.id && item.dtfShirt && !item.deletedAt);
-      if (!product) throw new Error("Produk Sablon Kaos tidak ditemukan");
+      if (!product) throw new Error("Produk sablon tidak ditemukan");
+      const active = req.body.active === undefined ? product.active !== false : req.body.active === true;
       const submitted = req.body.packages;
       if (!Array.isArray(submitted) || submitted.length !== product.dtfPackages.length) throw new Error("Semua paket sablon wajib diisi");
       const byId = new Map(submitted.map(item => [item?.id, item]));
       if (byId.size !== product.dtfPackages.length || product.dtfPackages.some(({id}) => !Number.isSafeInteger(byId.get(id)?.price) || byId.get(id).price <= 0)) throw new Error("Harga paket sablon tidak valid");
-      if (req.body.stockVariants !== undefined) product.dtfStockVariants = normalizeDtfStockVariants(state,product,req.body.stockVariants);
-      if (req.body.sizeSurcharges !== undefined) product.dtfSizeSurcharges = normalizeDtfSizeSurcharges(req.body.sizeSurcharges,product.dtfStockVariants);
+      if (req.body.stockVariants !== undefined) {
+        product.dtfStockVariants = normalizeDtfStockVariants(state, product, req.body.stockVariants, active);
+      } else if (active && product.active === false) {
+        normalizeDtfStockVariants(state, product, product.dtfStockVariants || [], active);
+      }
+      if (req.body.sizeSurcharges !== undefined) product.dtfSizeSurcharges = normalizeDtfSizeSurcharges(req.body.sizeSurcharges, product.dtfStockVariants || []);
       Object.assign(product, normalizeMinimum(req.body,product));
       if (req.body.shirtCosts !== undefined) product.dtfShirtCosts = normalizeDtfShirtCosts(req.body.shirtCosts);
       product.dtfPackages = product.dtfPackages.map(pack => {
@@ -725,9 +730,9 @@ app.put("/api/products/:id/dtf-packages", requirePermission("master.products"), 
       if (req.body.wholesaleTiers !== undefined) product.dtfWholesaleTiers = normalizeDtfWholesaleTiers(req.body.wholesaleTiers, product.dtfPackages);
       product.wholesaleEnabled = Boolean(product.dtfWholesaleTiers?.length);
       product.price = Math.min(...product.dtfPackages.map((item) => item.price));
-      product.active = req.body.active !== false;
-      product.featured = Boolean(req.body.featured);
-      audit(state, req.user, "PRODUCT_UPDATE", "Memperbarui paket dan varian Sablon Kaos", { productId: product.id });
+      product.active = active;
+      if (req.body.featured !== undefined) product.featured = Boolean(req.body.featured);
+      audit(state, req.user, "PRODUCT_UPDATE", `Memperbarui paket dan varian ${product.name}`, { productId: product.id });
       return product;
     });
     res.json(result);

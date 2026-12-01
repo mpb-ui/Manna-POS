@@ -4,9 +4,9 @@ import { remainingShirtStock, validateShirtSelection } from '../public/dtf-stock
 
 const productId = 'dtf-sablon-kaos';
 const stock = [
-  {color:'Hitam',size:'M',materialId:'black-m',available:5},
-  {color:'Hitam',size:'L',materialId:'black-l',available:0},
-  {color:'Putih',size:'M',materialId:'white-m',available:3}
+  {productId,color:'Hitam',size:'M',materialId:'black-m',available:5},
+  {productId,color:'Hitam',size:'L',materialId:'black-l',available:0},
+  {productId,color:'Putih',size:'M',materialId:'white-m',available:3}
 ];
 const variants = (quantity=1,size='M',color='Hitam') => [{color,size,quantity}];
 
@@ -32,9 +32,21 @@ test('stok dropdown dikurangi isi keranjang lintas paket tanpa mengubah stok ser
 });
 
 test('dua ukuran yang dipetakan ke bahan fisik sama tidak dapat memakai saldo dua kali',()=>{
- const shared=[{color:'Hitam',size:'M',materialId:'same',available:5},{color:'Putih',size:'S',materialId:'same',available:5}];
+ const shared=[{productId,color:'Hitam',size:'M',materialId:'same',available:5},{productId,color:'Putih',size:'S',materialId:'same',available:5}];
  const remaining=remainingShirtStock(shared,[{productId,shirtVariants:variants(3)}],productId);assert.deepEqual(remaining.map(row=>row.available),[2,2]);
  assert.equal(validateShirtSelection([...variants(),...variants(1,'S','Putih')],remaining).valid,false);
+});
+
+test('varian lintas produk dipisahkan dan hanya bahan fisik yang sama berbagi saldo keranjang',()=>{
+ const long='dtf-sablon-kaos-lp';
+ const cart=[{productId,shirtVariants:variants(3)}];
+ const separate=[...stock,{productId:long,color:'Hitam',size:'M',materialId:'black-long-m',available:2}];
+ assert.deepEqual(remainingShirtStock(separate,cart,long),[separate.at(-1)]);
+ const shared=[...separate,{productId:long,color:'Putih',size:'S',materialId:'black-m',available:5}];
+ const remaining=remainingShirtStock(shared,cart,long);
+ assert.deepEqual(remaining.map(row=>row.available),[2,2]);
+ assert.equal(validateShirtSelection(variants(3,'S','Putih'),remaining).valid,false);
+ assert.equal(remainingShirtStock(shared,[{productId:long,shirtVariants:variants(4,'S','Putih')}],productId)[0].available,1);
 });
 
 test('perubahan warna menggunakan saldo warna baru, dan data stok hilang tidak membolehkan tambah',()=>{

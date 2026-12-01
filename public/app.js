@@ -2424,7 +2424,7 @@ function openDtfProductForm(product) {
   const settings = `<div class="pe-info-settings">${minimumSettingsHtml(product)}${setting("featured","Tampilkan di Home",Boolean(product.featured))}${setting("active","Produk Aktif",product.active!==false)}</div>`;
   const footer = `<div class="pe-footer">${deleteButtonHtml(product,"Produk")}<div class="pe-footer-actions"><button type="button" class="secondary" id="cancel-master">Batal</button><button class="primary" type="submit">Simpan Produk</button></div></div>`;
   const editor = dtfProductEditor(product, shirtMaterials, { e:escapeHtml, moneyField, bindMoneyInputs, parseMoney, settings, footer });
-  const detail = showMasterDialog("Edit Sablon Kaos", editor.html);
+  const detail = showMasterDialog(`Edit ${escapeHtml(product.name)}`, editor.html);
   const form=detail.querySelector("#dtf-master-form");
   const readEditor = editor.bind(form);
   bindDeleteRecord(detail,product,"products","Produk","products");
@@ -2438,7 +2438,7 @@ function openDtfProductForm(product) {
       const updates=readEditor();
       button.disabled=true;
       await api(`/api/products/${product.id}/dtf-packages`,{method:"PUT",body:JSON.stringify({...updates,minimumEnabled:form.elements.minimumEnabled.checked,minimumQuantity:Number(form.elements.minimumQuantity.value),active:form.elements.active.checked,featured:form.elements.featured.checked})});
-      dialog.close();await load();state.view="master";state.masterTab="products";render();toast("Sablon Kaos berhasil disimpan");
+      dialog.close();await load();state.view="master";state.masterTab="products";render();toast(`${product.name} berhasil disimpan`);
     } catch(error){toast(error.message,"error");}
     finally{button.disabled=false;}
   };

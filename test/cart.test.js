@@ -63,7 +63,7 @@ test('DTF merges matching package/color/size sets and editing excludes the old q
   const cart=addCartLine(addCartLine([],line,p),{...line,quantity:3,shirtVariants:[{color:'Hitam',size:'M',quantity:3}]},p);
   assert.equal(cart.length,1);assert.equal(cart[0].quantity,5);assert.equal(cart[0].shirtVariants[0].quantity,5);
   assert.equal(addCartLine(cart,{...line,shirtVariants:[{color:'Putih',size:'M',quantity:2}]},p).length,2);
-  const stock=[{color:'Hitam',size:'M',available:5}];assert.equal(remainingShirtStock(stock,cart.filter(l=>l.cartId!==cart[0].cartId),p.id)[0].available,5);assert.equal(remainingShirtStock(stock,cart,p.id)[0].available,0);
+  const stock=[{productId:p.id,color:'Hitam',size:'M',materialId:'mat-dtf-shirt-black-m',available:5}];assert.equal(remainingShirtStock(stock,cart.filter(l=>l.cartId!==cart[0].cartId),p.id)[0].available,5);assert.equal(remainingShirtStock(stock,cart,p.id)[0].available,0);
 });
 
 test('template design fees follow product quantity when cart lines merge',()=>{
