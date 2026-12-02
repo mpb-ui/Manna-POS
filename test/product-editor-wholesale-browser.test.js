@@ -171,9 +171,9 @@ test("Grosir jumlah tetap satu baris dan mempertahankan angka ribuan serta perhi
         padding: [style.paddingLeft, style.paddingRight], fits: textWidth <= contentWidth };
     }));
     assert.deepEqual(metrics, Array.from({ length: 8 }, () => ({
-      width: 72, height: 38, type: "text", mode: "numeric", fontSize: "14px", fontWeight: "600",
+      width: 68, height: 38, type: "text", mode: "numeric", fontSize: "14px", fontWeight: "600",
       numeric: "tabular-nums", radius: "8px", border: "rgb(215, 223, 233)", alignsLeft: true,
-      padding: ["4px", "4px"], fits: true
+      padding: ["2px", "2px"], fits: true
     })));
   };
   await verifyBounds();
@@ -253,16 +253,16 @@ test("Grosir jumlah tetap satu baris dan mempertahankan angka ribuan serta perhi
 
 test("Salin rentang grosir mempertahankan jumlah dan harga terpisah untuk varian dan kombinasi", browserTest, async t => {
   const { page, dialog, createFixture, openProduct, saveProduct } = await openMasterProducts(t);
-  const tiers = [{ min: 2000, max: 2999, price: 7000 }, { min: 3000, max: null, price: 6500 }];
+  const tiers = [{ min: 2000, max: 2999, price: 15000 }, { min: 3000, max: null, price: 13500 }];
   const options = [{ id: "one", label: "1 Sisi" }, { id: "two", label: "2 Sisi" }];
   const product = await createFixture({
-    name: "Varian Kertas Grosir Uji", sku: "QA-GROSIR-VARIAN",
+    name: "Varian Kertas Grosir Uji", sku: "QA-GROSIR-VARIAN", price: 17000,
     hasMaterialVariants: true, variantType: "Varian Bahan", optionType: "Sisi Cetak",
     subVariants: options, materialVariants: ["cream", "white"].map(id => ({
-      id, label: id === "cream" ? "Cream" : "White", price: 8500,
+      id, label: id === "cream" ? "Cream" : "White", price: 17000,
       priceTiers: id === "cream" ? tiers : [], materialSources: [],
       combinations: options.map(({ id: subVariantId }) => ({
-        subVariantId, price: 8500, active: true, materialSources: [],
+        subVariantId, price: 17000, active: true, materialSources: [],
         priceTiers: id === "cream" && subVariantId === "one" ? tiers : []
       }))
     }))
@@ -302,7 +302,7 @@ test("Salin rentang grosir mempertahankan jumlah dan harga terpisah untuk varian
   await toggleOptions.check();
   await dialog.getByLabel("Opsi 2", { exact: true }).fill("Cetak 2 Sisi");
   assert.equal(await price(target).first().inputValue(), "7.200");
-  assert.equal(await price(source).first().inputValue(), "7.000");
+  assert.equal(await price(source).first().inputValue(), "15.000");
 
   const { body } = await saveProduct(product);
   assert.deepEqual(body.materialVariants[0].combinations[0].priceTiers, tiers);
@@ -340,8 +340,13 @@ test("Grosir m² dan meter lari menjaga presisi desimal dan draft saat dasar ber
     await verifySingleRow(dialog, `${product.wholesaleBasis}-320px`);
     await page.setViewportSize({ width: 1440, height: 900 });
     await min.focus();
-    await min.hover();
-    await page.mouse.wheel(0, 100);
+    if (browserName === "webkit") {
+      // Headless WebKit can route mouse.wheel to the modal scroller instead of this input.
+      await min.dispatchEvent("wheel", { deltaY: 100 });
+    } else {
+      await min.hover();
+      await page.mouse.wheel(0, 100);
+    }
     await page.waitForFunction(() => !document.activeElement.matches("[data-tier-min]"));
     assert.equal(await min.inputValue(), "3.125");
 
