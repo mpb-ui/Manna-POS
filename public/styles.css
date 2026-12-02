@@ -802,10 +802,6 @@ input[name="deadline"]{cursor:pointer}
 .checkout-tax .field{max-width:155px;margin:0}
 .checkout-tax .summary-row{color:#53647c}
 
-.size-variant-chip input[name="material-variant"]:not(:checked) + label [data-variant-price] {
-  visibility: hidden;
-}
-
 .inventory-cycle{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:0 0 16px;padding:16px 20px}
 .inventory-cycle h2{margin:0 0 5px;font-size:16px}
 .inventory-cycle p{margin:4px 0;color:var(--muted);font-size:13px}

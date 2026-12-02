@@ -3,6 +3,25 @@ import test from "node:test";
 import { startStockTestServer, stockTestLogin } from "./helpers/stock-scan-server.js";
 
 const executablePath = process.env.TEST_STOCK_SCAN_CHROME;
+const withoutSpaces = value => value.replace(/\s/g, "");
+
+async function assertPricedChoices(scope, inputName, choices) {
+  const labels = scope.locator(`input[name="${inputName}"] + label:visible`);
+  assert.deepEqual(await labels.locator("strong").allTextContents(), choices.map(([name]) => name));
+  assert.deepEqual((await labels.locator("small:visible").allTextContents()).map(withoutSpaces),
+    choices.map(([, price]) => price));
+  const fits = await labels.evaluateAll(cards => cards.every(card => {
+    const bounds = card.getBoundingClientRect();
+    const name = card.querySelector("strong").getBoundingClientRect();
+    const price = document.createRange();
+    price.selectNodeContents(card.querySelector("small"));
+    const priceBounds = price.getBoundingClientRect();
+    const grid = card.closest(".chips");
+    return name.bottom <= priceBounds.top && priceBounds.bottom <= bounds.bottom &&
+      priceBounds.left >= bounds.left && priceBounds.right <= bounds.right && grid.scrollWidth <= grid.clientWidth;
+  }));
+  assert.ok(fits, "Harga harus terbaca utuh di bawah nama pada setiap kartu");
+}
 
 test("Chromium menyimpan perubahan nama Varian Bahan dan membacanya kembali di Edit Produk serta POS", {
   skip: !executablePath, timeout: 60_000
@@ -90,18 +109,33 @@ test("Chromium menyimpan perubahan nama Varian Bahan dan membacanya kembali di E
   assert.deepEqual(await dialog.locator('input[name="material-variant"] + label strong').allTextContents(), names);
   assert.equal(await dialog.locator('input[name="material-variant"] + label small').count(), 0);
   const creamOptions = dialog.locator('[data-sub-options-for="cream"]');
-  assert.deepEqual(await creamOptions.locator('input[name="sub-variant"] + label strong').allTextContents(), options.map(option => option.label));
-  assert.deepEqual((await creamOptions.locator('input[name="sub-variant"] + label small').allTextContents())
-    .map(price => price.replace(/\s/g, "")), ["Rp12.000", "Rp24.000"]);
+  const sidePrices = [["1 Sisi", "Rp12.000"], ["2 Sisi", "Rp24.000"]];
+  await assertPricedChoices(creamOptions, "sub-variant", sidePrices);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertPricedChoices(creamOptions, "sub-variant", sidePrices);
+  assert.equal(await dialog.locator('input[name="material-variant"] + label small').count(), 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const itemPrice = async () => withoutSpaces(await dialog.locator("#item-price").textContent());
+  assert.equal(await itemPrice(), "Rp12.000");
+  await creamOptions.locator('input[name="sub-variant"][value="two"] + label').click();
+  assert.equal(await itemPrice(), "Rp24.000");
+  await creamOptions.locator('input[name="sub-variant"][value="one"] + label').click();
+  await dialog.locator("#quantity").fill("5");
+  assert.equal(await itemPrice(), "Rp50.000");
+  assert.match(withoutSpaces(await dialog.locator("[data-print-wholesale]").textContent()), /HargaSatuanRp10\.000/);
+  await assertPricedChoices(creamOptions, "sub-variant", sidePrices);
+  await dialog.locator("#quantity").fill("2");
 
   const selectMaterial = id => dialog.locator(`input[name="material-variant"][value="${id}"] + label`).click();
   const selectedSide = () => dialog.locator('[data-sub-options-for]:visible input[name="sub-variant"]:checked').inputValue();
   await selectMaterial("white");
   assert.equal(await selectedSide(), "two");
-  assert.deepEqual(await dialog.locator('[data-sub-options-for="white"]:visible input[name="sub-variant"] + label strong').allTextContents(), ["2 Sisi"]);
+  await assertPricedChoices(dialog.locator('[data-sub-options-for="white"]'), "sub-variant", [sidePrices[1]]);
+  assert.equal(await itemPrice(), "Rp48.000");
   await selectMaterial("cream");
   assert.equal(await selectedSide(), "two");
-  assert.match((await dialog.locator("[data-print-wholesale]").textContent()).replace(/\s/g, ""), /HargaSatuanRp24\.000/);
+  assert.match(withoutSpaces(await dialog.locator("[data-print-wholesale]").textContent()), /HargaSatuanRp24\.000/);
 
   const quote = await owner.ok("/api/orders/check", "POST", {
     items: [{ productId: product.id, materialVariantId: "white", subVariantId: "two", quantity: 2 }],
@@ -207,7 +241,7 @@ test("Chromium memisahkan katalog A3 dan menyediakan finishing Bontak berdasarka
   assert.deepEqual(available.sort(), [...bontak.finishingIds, sticker.id, both.id].sort());
 });
 
-test("Chromium menampilkan harga varian terpilih dan harga Produk Satuan", {
+test("Chromium menampilkan harga setiap pilihan produk satu tingkat dan mempertahankan harga Produk Satuan", {
   skip: !executablePath, timeout: 60_000
 }, async t => {
   const { chromium } = await import(process.env.TEST_STOCK_SCAN_PLAYWRIGHT || "playwright");
@@ -217,17 +251,36 @@ test("Chromium menampilkan harga varian terpilih dan harga Produk Satuan", {
     productEditorVersion: 1, category: "Print A3+", saleUnit: "lbr",
     price: 12000, machineIds: ["mach-digital"], materialSources: []
   };
-  const withVariants = await owner.ok("/api/products", "POST", {
-    ...fields, name: "Kertas Varian Harga Uji", sku: "A3-VARIANT-PRICES-QA",
+  const banner = await owner.ok("/api/products", "POST", {
+    ...fields, name: "X-Banner 60x160", sku: "QA-XBANNER-60X160", category: "Display & Banner", saleUnit: "set", price: 175000,
+    hasMaterialVariants: true, variantType: "Varian Bahan",
+    materialVariants: [
+      { id: "fl410", label: "FL 410", price: 175000, materialSources: [] },
+      { id: "albatros", label: "Albatros", price: 185000, materialSources: [] },
+      { id: "luster", label: "Luster", price: 190000, materialSources: [] },
+      { id: "unavailable", label: "Bahan Nonaktif", price: 199000, active: false, materialSources: [] }
+    ]
+  });
+  const createPaper = (sku, name, settings = {}) => owner.ok("/api/products", "POST", { ...fields, sku, name, ...settings });
+  const optionsOnly = await createPaper("QA-ONLY-SIDES", "Kertas Opsi Sisi Cetak Uji", {
+    hasMaterialVariants: true, variantType: "Sisi Cetak",
+    materialVariants: [
+      { id: "one", label: "1 Sisi", price: 12000, materialSources: [] },
+      { id: "two", label: "2 Sisi", price: 24000, materialSources: [] }
+    ]
+  });
+  const equalVariants = await createPaper("QA-EQUAL-PRICES", "Kertas Varian Harga Sama Uji", {
     hasMaterialVariants: true, variantType: "Varian Bahan",
     materialVariants: [
       { id: "cream", label: "Cream", price: 12000, materialSources: [] },
-      { id: "white", label: "White", price: 14000, materialSources: [] }
+      { id: "white", label: "White", price: 12000, materialSources: [] }
     ]
   });
-  const single = await owner.ok("/api/products", "POST", {
-    ...fields, name: "Kertas Satuan Harga Uji", sku: "A3-SINGLE-PRICE-QA"
+  const oneVariant = await createPaper("QA-ONE-VARIANT", "Kertas Satu Varian Uji", {
+    hasMaterialVariants: true, variantType: "Varian Bahan",
+    materialVariants: [{ id: "cream", label: "Cream", price: 12000, materialSources: [] }]
   });
+  const single = await createPaper("A3-SINGLE-PRICE-QA", "Kertas Satuan Harga Uji");
   const browser = await chromium.launch({ executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -239,8 +292,9 @@ test("Chromium menampilkan harga varian terpilih dan harga Produk Satuan", {
     await page.locator(`[data-search-product="${product.id}"]`).click();
     await dialog.waitFor();
   };
-  const visiblePrices = async () => (await dialog.locator("[data-variant-price]:visible").allTextContents())
-    .map(price => price.replace(/\s/g, ""));
+  const close = () => dialog.getByRole("button", { name: "Tutup konfigurasi", exact: true }).click();
+  const select = id => dialog.locator(`input[name="material-variant"][value="${id}"] + label`).click();
+  const itemPrice = async () => withoutSpaces(await dialog.locator("#item-price").textContent());
 
   await page.goto(base);
   await page.locator("#login-username").fill("admin");
@@ -248,13 +302,47 @@ test("Chromium menampilkan harga varian terpilih dan harga Produk Satuan", {
   await page.getByRole("button", { name: "Masuk", exact: true }).click();
   await search.waitFor();
 
-  await configure(withVariants);
-  assert.deepEqual(await visiblePrices(), ["Rp12.000"]);
-  await dialog.locator('input[name="material-variant"][value="white"] + label').click();
-  assert.deepEqual(await visiblePrices(), ["Rp14.000"]);
-  await dialog.getByRole("button", { name: "Tutup konfigurasi", exact: true }).click();
+  await configure(banner);
+  const bannerPrices = [["FL 410", "Rp175.000"], ["Albatros", "Rp185.000"], ["Luster", "Rp190.000"]];
+  await assertPricedChoices(dialog, "material-variant", bannerPrices);
+  assert.equal(await itemPrice(), "Rp175.000");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertPricedChoices(dialog, "material-variant", bannerPrices);
+  await select("luster");
+  assert.equal(await itemPrice(), "Rp190.000");
+  await assertPricedChoices(dialog, "material-variant", bannerPrices);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await select("albatros");
+  await dialog.locator("#quantity").fill("2");
+  assert.equal(await itemPrice(), "Rp370.000");
+  const [cartQuote] = await Promise.all([
+    page.waitForResponse(response => response.ok() && new URL(response.url()).pathname === "/api/orders/check"),
+    dialog.getByRole("button", { name: "+ Tambah ke Pesanan", exact: true }).click()
+  ]);
+  const { total, items } = await cartQuote.json();
+  assert.equal(total, 370000);
+  assert.equal(items[0].materialVariantId, "albatros");
+  assert.equal(items[0].unitPrice, 185000);
+  await dialog.waitFor({ state: "hidden" });
+
+  await configure(optionsOnly);
+  assert.equal(await dialog.getByText("Sisi Cetak *", { exact: true }).isVisible(), true);
+  await assertPricedChoices(dialog, "material-variant", [["1 Sisi", "Rp12.000"], ["2 Sisi", "Rp24.000"]]);
+  assert.equal(await dialog.locator("[data-sub-options-for]").count(), 0);
+  await select("two");
+  assert.equal(await itemPrice(), "Rp24.000");
+  await close();
+
+  await configure(equalVariants);
+  await assertPricedChoices(dialog, "material-variant", [["Cream", "Rp12.000"], ["White", "Rp12.000"]]);
+  await close();
+
+  await configure(oneVariant);
+  await assertPricedChoices(dialog, "material-variant", [["Cream", "Rp12.000"]]);
+  await close();
 
   await configure(single);
-  assert.match((await dialog.locator(".configurator-title p").textContent()).replace(/\s/g, ""), /Rp12\.000/);
+  assert.match(withoutSpaces(await dialog.locator(".configurator-title p").textContent()), /Rp12\.000/);
+  assert.equal(await itemPrice(), "Rp12.000");
   assert.equal(await dialog.locator('[data-variant-price], [data-sub-options-for]').count(), 0);
 });
