@@ -986,6 +986,9 @@ registerCustomerRoutes(app, { store, requirePermission, audit });
 registerGoodsReturnRoutes(app, { store, requirePermission, normalizeOrder, activity, audit });
 
 app.patch("/api/orders/:id/status", async (req, res, next) => {
+  if (req.body.status === STATUS.PICKED_UP) {
+    return res.status(400).json({ error: "Pilih produk di Detail Pesanan dan isi nama pengambil.", code: "ITEM_PICKUP_REQUIRED" });
+  }
   if (!canRequestStatus(req.user, req.body.status)) return res.status(403).json({ error: "Anda tidak memiliki akses mengubah status ini" });
   try {
     const result = await store.mutate((state) => {
@@ -995,17 +998,10 @@ app.patch("/api/orders/:id/status", async (req, res, next) => {
       const target = req.body.status;
       if (order.hold) { const error = new Error("Pesanan masih tertahan. Lepaskan penanda setelah kendala selesai."); error.code = "ORDER_HELD"; throw error; }
       if (target !== allowedNextStatus(order.status)) throw new Error("Perpindahan status tidak valid");
-      if (target === STATUS.PICKED_UP && (!order.items.length || order.items.some(item => item.status !== STATUS.DONE))) throw new Error("Seluruh produk harus selesai sebelum pesanan diambil");
       if (!allowedStatusForRole(req.user.role, order.status, target)) throw new Error("Role Anda tidak dapat memindahkan status ini");
       if (order.items.some(item => item.status !== order.status)) throw new Error("Tahapan produk berbeda. Lanjutkan status masing-masing produk melalui detail pesanan.");
-      const unpaidPickup = target === STATUS.PICKED_UP && Number(order.paidAmount || 0) < Number(order.total || 0);
-      if (unpaidPickup && req.body.confirmUnpaid !== true) {
-        const error = new Error("Pesanan belum lunas"); error.code = "UNPAID_PICKUP_CONFIRMATION"; throw error;
-      }
       if (order.status === STATUS.DESIGN && order.items.some(item => !item.designPic)) throw new Error("Nama PIC Operator Design wajib diisi");
-      if (unpaidPickup) activity(state, order, "Penerimaan pesanan belum lunas dikonfirmasi; sisa pembayaran tetap tercatat", req.user.name);
       order.status = target;
-      if (target === STATUS.PICKED_UP) order.pickedUpAt = now();
       order.statusEnteredAt = now();
       order.updatedAt = now();
       order.items.forEach(item => { item.status = target; item.statusEnteredAt = now(); item.updatedAt = now(); if (target === "SELESAI") item.completedAt = item.statusEnteredAt; });
@@ -1016,7 +1012,7 @@ app.patch("/api/orders/:id/status", async (req, res, next) => {
       return sanitizeOrder(order, req.user);
     });
     res.json(result);
-  } catch (error) { if (["UNPAID_PICKUP_CONFIRMATION", "ORDER_HELD"].includes(error.code)) return res.status(409).json({ error: error.message, code: error.code }); next(error); }
+  } catch (error) { if (error.code === "ORDER_HELD") return res.status(409).json({ error: error.message, code: error.code }); next(error); }
 });
 
 app.get("/api/stock-balances", requirePermission("stock.view"), async (_req, res, next) => {
@@ -1191,7 +1187,7 @@ app.delete("/api/materials/:id", requirePermission("master.materials"), async (r
       if (Number(stock?.quantity || 0) !== 0) throw new Error("Stok bahan harus nol sebelum dihapus. Sesuaikan stok terlebih dahulu.");
       if (state.orders.some((order) => ![STATUS.DONE, STATUS.PICKED_UP].includes(order.status) &&
         (order.items || []).some((item) => (item.materials || []).some((source) => source.materialId === material.id)))) {
-        throw new Error("Bahan masih dipakai pesanan yang belum Selesai.");
+        throw new Error("Bahan masih dipakai pesanan yang belum siap diambil.");
       }
       return archiveRecord(state, "materials", material.id, req.user, "MATERIAL_DELETE", "Bahan");
     }));

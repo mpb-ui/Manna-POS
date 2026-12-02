@@ -1,6 +1,7 @@
 // Shared by the browser and server. An itemId identifies an order line, not a
 // catalog product: two lines for the same product can have different jobs.
 export const WORKFLOW_STATUSES = ["MENUNGGU_PEMBAYARAN", "DESAIN", "CETAK", "FINISHING", "SELESAI", "DIAMBIL"];
+export const READY_FOR_PICKUP_LABEL = "Siap Diambil";
 export const finishedItem = item => ["SELESAI", "DIAMBIL"].includes(item.status);
 export const nextItemStatus = item => WORKFLOW_STATUSES[WORKFLOW_STATUSES.indexOf(item.status) + 1] || null;
 
@@ -29,7 +30,7 @@ export function initializeOrderItems(order) {
   for (const item of order.items || []) {
     if (order.itemHoldVersion) item.hold ??= null;
     if (finishedItem(item) && !item.completedAt) {
-      const entry = (order.timeline || []).find(row => row.itemId === item.itemId && /→ Selesai|menjadi Selesai/.test(row.message || ""));
+      const entry = (order.timeline || []).find(row => row.itemId === item.itemId && /(?:→ |menjadi )(?:Selesai|Siap Diambil)\b/.test(row.message || ""));
       const completedAt = entry?.createdAt || (item.status === "SELESAI" ? item.statusEnteredAt : null);
       if (completedAt) item.completedAt = completedAt;
     }

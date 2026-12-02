@@ -37,6 +37,8 @@ input[type=date],input[type=datetime-local],input[type=month],input[type=week]{c
 .order-history .history-table .history-total{text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
 .order-history .history-table td.history-deadline.late{color:#f01616}
 .order-history .history-table td>.history-held{display:block;margin-top:4px;color:#956116;font-size:11px;font-weight:700;line-height:14px}
+.order-history .history-pickup-progress{display:block;margin-top:4px;color:#52627a;font-size:11px;line-height:14px}
+.order-history [aria-selected="true"] .history-pickup-progress{color:#17263c}
 .order-history .history-empty td{height:72px;padding:24px;text-align:center;color:var(--history-muted)}
 .order-history .history-pages{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:16px;font-size:12px}
 @media(max-width:1350px){.order-history .history-toolbar{flex-wrap:wrap;gap:14px}.order-history .history-filters{flex:1 1 100%;justify-content:flex-start;flex-wrap:wrap}.order-history .history-filters .history-search{flex:1;min-width:230px}.order-history .history-filter-options{margin-left:auto}}

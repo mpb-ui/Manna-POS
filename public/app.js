@@ -1,6 +1,8 @@
-import { grossUpQuote, taxRateBps } from './order-tax.js';
+import { grossUpQuote, taxRateBps, taxWithheld } from './order-tax.js';
 import { inventoryNotice } from './inventory-cycle.js';
-import { invoiceDetailHtml, invoicePaymentHistoryHtml, invoicePickupAllowed } from './invoice-detail.js';
+import { invoiceDetailHtml, invoicePaymentHistoryHtml } from './invoice-detail.js';
+import { canPickUpOrders, pickupItemReady } from './order-pickup.js';
+import { closePickupDialogs, openPickupDialog } from './order-pickup-ui.js';
 import { closeProjectItems, openProjectItem } from './project-item-ui.js';
 import { PRODUCTION_STATUSES, productionStatusLabel, canMoveProduction, driveLink, productionSpecification } from './project-item.js';
 import {createMasterFilters,bindMasterFilters,compareMasterNames} from './master-filters.js';
@@ -191,7 +193,7 @@ async function api(path, options = {}) {
   if(requestUser&&requestUser!==state.currentUser?.id&&path!=='/api/login'&&path!=='/api/session')throw new Error('Akun telah berubah. Muat ulang data.');
   if(body.csrfToken)csrfToken=body.csrfToken;
   if (response.status === 401 && path !== "/api/login" && body.code!=='AUTH_FAILED') showLogin();
-  if (!response.ok) throw Object.assign(new Error(response.status >= 500 ? "Layanan sementara tidak tersedia." : body.error || "Permintaan gagal"), { code: body.code, matches: body.matches, retryAfter:body.retryAfter, status:response.status });
+  if (!response.ok) throw Object.assign(new Error(response.status >= 500 ? "Layanan sementara tidak tersedia." : body.error || "Permintaan gagal"), { code: body.code, matches: body.matches, retryAfter:body.retryAfter, status:response.status, outstanding:body.outstanding });
   return body;
   } finally {finishMutation();}
 }
@@ -211,7 +213,7 @@ function showLogin() {
   clearEmployeeSession(); reportsUI.reset();
   state.currentUser = null;
   stopPosBarcodeScanner();
-  assistance.resetSession(); closeProjectItems();
+  assistance.resetSession(); closePickupDialogs(); closeProjectItems();
   state.permissions = [];
   root.innerHTML = "";
   dialog.close();
@@ -1538,17 +1540,18 @@ function renderProjects() {
 let projectRefreshPending = false;
 function canRefreshProjects() {
   return Boolean(state.currentUser && state.view === "projects" && document.visibilityState === "visible"
-    && !document.querySelector("dialog[open]") && !root.querySelector("select:disabled")
+    && !document.querySelector("dialog[open]") && !root.querySelector("[data-project-saving]")
     && !(root.contains(document.activeElement) && document.activeElement.matches("input, select, textarea, [contenteditable]")));
 }
 async function refreshProjectData() {
   if (projectRefreshPending || !canRefreshProjects()) return;
   const user = state.currentUser;
+  const orders = state.orders;
   projectRefreshPending = true;
   try {
     const data = await api("/api/bootstrap?view=projects");
     if (state.view !== "projects") return;
-    if (state.currentUser !== user || !canRefreshProjects()) return;
+    if (state.currentUser !== user || state.orders !== orders || !canRefreshProjects()) return;
     const permissionsChanged = JSON.stringify(state.permissions) !== JSON.stringify(data.permissions);
     const focused = document.activeElement;
     const focusedItem = focused?.dataset.projectRowItem;
@@ -1589,7 +1592,7 @@ function projectDeadlineHtml(order) {
 function filteredProjectOrders() {
   const query = state.projectSearch.trim().toLowerCase();
   const categoryStatuses = PROJECT_STAGES.map(([status]) => status);
-  return sortProjectDeadlines(projectJobs(state.orders).filter((order) => {
+  return sortProjectDeadlines(projectJobs(state.orders.filter(order => !cancelled(order))).filter((order) => {
     if (!categoryStatuses.includes(order.status) || order.items[0]?.stockTiming === "SALE") return false;
     const searchText = `${order.code} ${order.customerName} ${order.phone || ""} ${order.designPic || ""} ${holdLabel(order.hold?.reason)} ${(order.items || []).map((item) => `${item.productName} ${item.displaySize || ""} ${projectProductSpecification(item)} ${item.productionNote || ""}`).join(" ")}`.toLowerCase();
     if (query && !searchText.includes(query)) return false;
@@ -1616,10 +1619,21 @@ function renderProjectContent(statuses) {
         event.preventDefault(); openProjectOrder(row.dataset.projectRowOrder, row.dataset.projectRowItem);
       }
     });
+    const pickup = row.querySelector("[data-project-pickup]");
+    if (pickup) pickup.onclick = () => {
+      const order = state.orders.find(order => order.id === row.dataset.projectRowOrder);
+      beginItemPickup(order, row.dataset.projectRowItem, 'PROJECT_MANAGEMENT', () => {
+        const scrollLeft = content.querySelector('.kanban-wrap')?.scrollLeft;
+        renderProjectContent(statuses);
+        if (scrollLeft != null) content.querySelector('.kanban-wrap').scrollLeft = scrollLeft;
+        (content.querySelector('[data-project-group="SELESAI"]') || root.querySelector('[data-project-view][aria-pressed="true"]'))?.focus({ preventScroll: true });
+      });
+    };
   });
   content.querySelectorAll("[data-project-pic-order]").forEach((select) => select.addEventListener("change", async () => {
     const order = state.orders.find((item) => item.id === select.dataset.projectPicOrder);
     const previousPic = order?.items.find(item => item.itemId === select.dataset.projectPicItem)?.designPic || "";
+    select.setAttribute("data-project-saving", "");
     select.disabled = true;
     try {
       const designPic = select.value;
@@ -1630,19 +1644,20 @@ function renderProjectContent(statuses) {
     } catch (error) {
       select.value = previousPic;
       toast(error.message, "error");
-    } finally { select.disabled = false; }
+    } finally { select.disabled = false; select.removeAttribute("data-project-saving"); }
   }));
   content.querySelectorAll('[data-project-status-order]').forEach(select=>select.addEventListener('change',async()=>{
     const order=state.orders.find(order=>order.id===select.dataset.projectStatusOrder);
     const item=order?.items.find(item=>item.itemId===select.dataset.projectStatusItem);
     if(!item)return;
     const previous=item.status,target=select.value;select.disabled=true;
+    select.setAttribute('data-project-saving','');
     try {
       await api(`/api/orders/${order.id}/items/${item.itemId}/project-status`,{method:'PATCH',body:JSON.stringify({status:target,expectedStatus:previous,expectedHoldUpdatedAt:item.hold?.updatedAt || null})});
       state.projectCollapsed.delete(target);await load();
       toast(`Produk dipindahkan ke ${productionStatusLabel(target)}`);
     } catch(error) {select.value=previous;toast(error.message,'error');}
-    finally{select.disabled=false;}
+    finally{select.disabled=false;select.removeAttribute('data-project-saving');}
   }));
   content.querySelectorAll("[data-project-group]").forEach((button) => button.onclick = () => {
     const status = button.dataset.projectGroup;
@@ -1655,7 +1670,8 @@ function renderProjectContent(statuses) {
 function projectListHtml(statuses, orders) {
   if (!orders.length) return '<div class="project-empty">Tidak ada pesanan yang sesuai dengan filter.</div>';
   const groups = statuses.map(status => ({ status, label: PROJECT_STAGES.find(([id]) => id === status)?.[1] || state.statusLabels[status], orders: orders.filter(o => o.status === status) }));
-  return `<div class="project-table-wrap"><table aria-label="Daftar produk pesanan" class="project-table"><colgroup><col><col><col><col><col><col></colgroup><thead class="project-accessible-head"><tr><th scope="col">Order</th><th scope="col">PIC</th><th scope="col">Produk</th><th scope="col">Jumlah</th><th scope="col">Deadline</th><th scope="col">Status</th></tr></thead>${groups.filter(group => group.orders.length).map(group => {
+  const withPickup = !state.projectCollapsed.has("SELESAI") && orders.some(job => projectPickupAllowed(job));
+  return `<div class="project-table-wrap"><table aria-label="Daftar produk pesanan" class="project-table${withPickup ? ' project-table-pickup' : ''}"><colgroup><col><col><col><col><col><col></colgroup><thead class="project-accessible-head"><tr><th scope="col">Order</th><th scope="col">PIC</th><th scope="col">Produk</th><th scope="col">Jumlah</th><th scope="col">Deadline</th><th scope="col">Status</th></tr></thead>${groups.filter(group => group.orders.length).map(group => {
     const { status, label, orders: grouped } = group, collapsed = state.projectCollapsed.has(status);
     return `<tbody class="project-status-group status-${status.toLowerCase()}${collapsed ? " collapsed" : ""}"><tr class="project-group-row status-${status.toLowerCase()}"><td colspan="6"><button type="button" class="project-stage-toggle" data-project-group="${status}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Buka" : "Tutup"} kelompok ${escapeHtml(label)}, ${grouped.length} produk"><span class="project-stage-label"><span class="ui-chevron" aria-hidden="true"></span><strong>${escapeHtml(label)}</strong></span></button></td></tr>${collapsed ? "" : grouped.map((job, index) => projectListRow(job, index + 1)).join("")}</tbody>`;
   }).join("")}</table></div><div class="project-list-footer"><span>Menampilkan ${orders.length} produk dari ${new Set(orders.map(job => job.id)).size} pesanan</span><span>Diperbarui otomatis setiap menit</span></div>`;
@@ -1677,7 +1693,7 @@ function projectListRow(order, position) {
   const item = order.items[0], product = item.productName || "—", specification = projectProductSpecification(item);
   const waitingApproval = Boolean(order.hold && holdLabel(order.hold.reason) === "Menunggu ACC");
   const approvalBadge = waitingApproval ? `<span class="project-deadline-divider" aria-hidden="true"></span><span class="project-approval-badge" title="${escapeHtml(order.hold.note || "Menunggu ACC")}">Menunggu ACC</span>` : "";
-  return `<tr class="project-order-row status-${order.status.toLowerCase()}" data-project-row-order="${order.id}" data-project-row-item="${order.itemId}" tabindex="0" aria-label="Buka ${escapeHtml(product)} untuk ${escapeHtml(order.customerName)}"><td class="project-order-identity"><span class="project-row-number" aria-hidden="true">${position}</span><div class="project-customer"><strong title="${escapeHtml(order.customerName)}">${escapeHtml(order.customerName)}</strong><b class="project-phone">${escapeHtml(order.phone || "Walk-in")}</b></div></td><td class="project-pic-cell" data-label="PIC">${projectPicHtml(order)}</td><td class="project-product-cell" data-label="Produk"><div class="project-product-heading"><strong title="${escapeHtml(product)}">${escapeHtml(product)}</strong>${projectDriveLink(item)}</div><small class="project-product-summary"><span title="${escapeHtml(specification)}">${escapeHtml(specification)}</span></small>${waitingApproval ? "" : projectSignifier(order)}</td><td class="project-quantity" data-label="Jumlah">${escapeHtml(itemQuantityLabel(item))}</td><td class="project-deadline ${projectDeadlineState(order)}" data-label="Deadline"><div class="project-deadline-content">${projectDeadlineHtml(order)}${approvalBadge}</div></td><td class="project-status-cell" data-label="Status">${projectStatusHtml(order)}</td></tr>`;
+  return `<tr class="project-order-row status-${order.status.toLowerCase()}" data-project-row-order="${order.id}" data-project-row-item="${order.itemId}" tabindex="0" aria-label="Buka ${escapeHtml(product)} untuk ${escapeHtml(order.customerName)}"><td class="project-order-identity"><span class="project-row-number" aria-hidden="true">${position}</span><div class="project-customer"><strong title="${escapeHtml(order.customerName)}">${escapeHtml(order.customerName)}</strong><b class="project-phone">${escapeHtml(order.phone || "Walk-in")}</b></div></td><td class="project-pic-cell" data-label="PIC">${projectPicHtml(order)}</td><td class="project-product-cell" data-label="Produk"><div class="project-product-heading"><strong title="${escapeHtml(product)}">${escapeHtml(product)}</strong>${projectDriveLink(item)}</div><small class="project-product-summary"><span title="${escapeHtml(specification)}">${escapeHtml(specification)}</span></small>${waitingApproval ? "" : projectSignifier(order)}</td><td class="project-quantity" data-label="Jumlah">${escapeHtml(itemQuantityLabel(item))}</td><td class="project-deadline ${projectDeadlineState(order)}" data-label="Deadline"><div class="project-deadline-content">${projectDeadlineHtml(order)}${approvalBadge}</div></td><td class="project-status-cell" data-label="Status">${projectActionsHtml(order)}</td></tr>`;
 }
 
 function projectProductSpecification(item) { return productionSpecification(item); }
@@ -1691,6 +1707,14 @@ function projectStatusHtml(job) {
   const editable=PRODUCTION_STATUSES.some(target=>target!==job.status && canMoveProduction(user,job.status,target));
   return `<span class="project-status-control"><span class="project-status-dot" aria-hidden="true"></span><select data-project-status-order="${job.id}" data-project-status-item="${job.itemId}" aria-label="Ubah status ${escapeHtml(job.items[0].productName)}" ${editable?'':'disabled'}>${PRODUCTION_STATUSES.map(target=>`<option value="${target}" ${target===job.status?'selected':''} ${target!==job.status && !canMoveProduction(user,job.status,target)?'disabled':''}>${productionStatusLabel(target)}</option>`).join('')}</select></span>`;
 }
+function projectPickupAllowed(job) {
+  const source = 'PROJECT_MANAGEMENT';
+  return canPickUpOrders({ ...state.currentUser, permissions: state.permissions }, source) && pickupItemReady(job, job.items[0], source);
+}
+function projectActionsHtml(job) {
+  const status = projectStatusHtml(job);
+  return projectPickupAllowed(job) ? `<div class="project-row-actions">${status}<button type="button" class="primary project-pickup" data-project-pickup>Pesanan Diambil</button></div>` : status;
+}
 function openProjectOrder(orderId,itemId) {
   return openProjectItem({orderId,itemId,api,toast,escapeHtml,currentUser:()=>state.currentUser,onChanged:result=>{
     const order=state.orders.find(o=>o.id===orderId),item=order?.items.find(i=>i.itemId===itemId);
@@ -1701,19 +1725,25 @@ function openProjectOrder(orderId,itemId) {
 
 function projectColumn(status, source = projectJobs(state.orders)) {
   const jobs = source.filter(job => job.status === status);
-  return `<section class="kanban-column status-${status.toLowerCase()}"><div class="column-head"><h3>${state.statusLabels[status]}</h3><span>${jobs.length}</span></div>${jobs.map(job => `<article class="order-card status-${status.toLowerCase()}" data-project-row-order="${job.id}" data-project-row-item="${job.itemId}" tabindex="0" aria-label="Buka ${escapeHtml(job.items[0].productName)}"><div class="order-card-head">${projectSignifier(job)}<span class="project-pic-static project-pic-${projectPicTone(job.items[0])}">${escapeHtml(job.designPic || "Belum ada PIC")}</span></div><h4>${escapeHtml(job.customerName)}</h4><b class="project-phone">${escapeHtml(job.phone || "Walk-in")}</b><div class="project-product-heading"><p class="project-card-product">${escapeHtml(job.items[0].productName)}</p>${projectDriveLink(job.items[0])}</div><p class="project-card-specification">${escapeHtml(projectProductSpecification(job.items[0]))}</p><strong class="project-card-quantity">${escapeHtml(itemQuantityLabel(job.items[0]))}</strong><p class="project-deadline ${projectDeadlineState(job)}">${projectDeadlineHtml(job)}</p>${projectStatusHtml(job)}</article>`).join("") || '<div class="cart-empty" style="padding:28px 5px">Kosong</div>'}</section>`;
+  return `<section class="kanban-column status-${status.toLowerCase()}"><div class="column-head"><h3>${state.statusLabels[status]}</h3><span>${jobs.length}</span></div>${jobs.map(job => `<article class="order-card status-${status.toLowerCase()}" data-project-row-order="${job.id}" data-project-row-item="${job.itemId}" tabindex="0" aria-label="Buka ${escapeHtml(job.items[0].productName)}"><div class="order-card-head">${projectSignifier(job)}<span class="project-pic-static project-pic-${projectPicTone(job.items[0])}">${escapeHtml(job.designPic || "Belum ada PIC")}</span></div><h4>${escapeHtml(job.customerName)}</h4><b class="project-phone">${escapeHtml(job.phone || "Walk-in")}</b><div class="project-product-heading"><p class="project-card-product">${escapeHtml(job.items[0].productName)}</p>${projectDriveLink(job.items[0])}</div><p class="project-card-specification">${escapeHtml(projectProductSpecification(job.items[0]))}</p><strong class="project-card-quantity">${escapeHtml(itemQuantityLabel(job.items[0]))}</strong><p class="project-deadline ${projectDeadlineState(job)}">${projectDeadlineHtml(job)}</p>${projectActionsHtml(job)}</article>`).join("") || '<div class="cart-empty" style="padding:28px 5px">Kosong</div>'}</section>`;
 }
 
-function confirmUnpaidPickup(order) {
-  return new Promise((resolve) => {
-    const modal = document.createElement("dialog"); modal.className = "delete-confirm unpaid-confirm";
-    modal.innerHTML = `<div class="delete-confirm-body"><h3>Pesanan belum lunas</h3>${can("projects.money") && order ? `<p class="assist-payment-reminder">Masih ada sisa pembayaran <strong>${rupiah.format(order.outstanding ?? Math.max(0, Number(order.total || 0) - Number(order.paidAmount || 0)))}</strong></p>` : ""}<p>Barang akan ditandai diterima. Sisa tagihan tetap tercatat. Lanjutkan?</p><div class="delete-confirm-actions"><button type="button" class="primary" data-confirm>Ya, Pesanan Diterima</button><button type="button" class="secondary" data-cancel>Cek Kembali</button></div></div>`;
-    document.body.append(modal);
-    const close = (accepted) => { modal.close(); modal.remove(); resolve(accepted); };
-    modal.querySelector("[data-confirm]").onclick = () => close(true);
-    modal.querySelector("[data-cancel]").onclick = () => close(false);
-    modal.oncancel = (event) => { event.preventDefault(); close(false); };
-    modal.showModal(); modal.querySelector("[data-cancel]").focus();
+function beginItemPickup(order, itemId, source, onSaved) {
+  const item = order?.items.find(item => item.itemId === itemId);
+  const user = { ...state.currentUser, permissions: state.permissions };
+  if (!canPickUpOrders(user, source) || !pickupItemReady(order, item, source)) {
+    return toast('Produk tidak lagi tersedia untuk pengambilan.', 'error');
+  }
+  openPickupDialog({ order, item, source, api, escapeHtml, rupiah, toast, currentUser: () => state.currentUser,
+    onSaved: updated => {
+      // Replacing the array also invalidates an in-flight Project Management refresh.
+      state.orders = state.orders.some(order => order.id === updated.id)
+        ? state.orders.map(order => order.id === updated.id ? updated : order) : [...state.orders, updated];
+      customersUI.invalidate();
+      document.querySelector('#active-count').textContent = state.orders.filter(order => ['DESAIN', 'CETAK', 'FINISHING'].includes(order.status)).length;
+      if (state.view === 'order-history') orderHistory.refresh();
+      onSaved(updated);
+    }
   });
 }
 
@@ -1753,24 +1783,15 @@ function showOrderDetail(order) {
   }));
   if(can("orders.view"))mountGoodsReturnHistory({scope:detail,order,api,escapeHtml,valid:validReturn}).catch(error=>{if(validReturn())toast(error.message,"error");});
 
-  detail.querySelector('#advance-order')?.addEventListener('click',async event=>{
-    const button=event.currentTarget;if(button.disabled)return;button.disabled=true;invoice.setAttribute('data-saving','');
-    try {
-      const fresh=await api(`/api/order-history/${encodeURIComponent(order.id)}`);
-      if(!validReturn())return;
-      if(!invoicePickupAllowed(fresh,c.user))throw new Error('Seluruh item harus selesai sebelum pesanan diterima. Muat ulang detail.');
-      const outstanding=Math.max(0,Number(fresh.total || 0)-Number(fresh.paidAmount || 0));
-      let confirmed=false;
-      if(c.showMoney && outstanding>0){confirmed=await confirmUnpaidPickup({...fresh,outstanding});if(!confirmed)return;}
-      try { await api(`/api/orders/${order.id}/status`,{method:'PATCH',body:JSON.stringify({status:'DIAMBIL',confirmUnpaid:confirmed})}); }
-      catch(error){
-        if(error.code!=='UNPAID_PICKUP_CONFIRMATION' || confirmed)throw error;
-        confirmed=await confirmUnpaidPickup(fresh);if(!confirmed)return;
-        await api(`/api/orders/${order.id}/status`,{method:'PATCH',body:JSON.stringify({status:'DIAMBIL',confirmUnpaid:true})});
-      }
-      if(validReturn()){dialog.close();await load();toast('Pesanan ditandai diterima.');}
-    }catch(error){if(validReturn())toast(error.message,'error');}
-    finally{invoice.removeAttribute('data-saving');button.disabled=false;}
+  detail.querySelectorAll('[data-invoice-pickup]').forEach(button => button.onclick = () => {
+    beginItemPickup(order, button.dataset.invoicePickup, 'STATUS_ORDER', updated => {
+      if (!validReturn()) return;
+      const scrollTop = detail.querySelector('.invoice-detail-body').scrollTop;
+      showOrderDetail(updated);
+      detail.querySelector('.invoice-detail-body').scrollTop = scrollTop;
+      (detail.querySelector('[data-invoice-pickup]') || detail.querySelector('.invoice-detail-close')).focus({ preventScroll: true });
+      if (state.view === 'projects') renderProjectContent(PROJECT_STAGES.map(([status]) => status));
+    });
   });
   detail.querySelector('#print-spk')?.addEventListener('click',()=>printOrder(order,'spk'));
   detail.querySelector('#print-invoice')?.addEventListener('click',()=>printOrder(order,'invoice'));
@@ -1794,7 +1815,7 @@ function showOrderDetail(order) {
     if(po && c.showPayments){const payment=(order.payments || []).filter(p=>p.type==='PO')[Number(po.dataset.invoicePo)];if(payment){dialog.close();openPurchaseOrder({row:{poNumber:payment.poNumber,code:order.code,customer:order.customerName,attachment:payment.poAttachment},dialog,escapeHtml,canDownload:false,toast});}}
   });
   detail.querySelector('#print-receipt')?.addEventListener('click',()=>printOrder(order,'receipt'));
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   customersUI.mountOrder(detail,order,{compact:true,onReceipts:records=>{
     if(!validReturn() || !c.showPayments)return;
     invoiceCashReceipts=records;invoice.querySelector('[data-invoice-payments]').innerHTML=invoicePaymentHistoryHtml(order,c,records);

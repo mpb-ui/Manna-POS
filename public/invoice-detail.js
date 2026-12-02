@@ -1,21 +1,17 @@
 import { taxAdjustment } from './order-tax.js';
 import { productionDetail } from './project-item.js';
-import { itemQuantityLabel, roleCanAdvance } from './item-workflow.js';
+import { itemQuantityLabel } from './item-workflow.js';
 import { invoiceDiscount, invoiceGross, settledOrder } from './order-discount.js';
-import { paymentReceipts } from './order-history.js';
+import { historyStatus, paymentReceipts } from './order-history.js';
 import { historyActions } from './order-history-detail.js';
 import { cancelled } from './order-rules.js';
+import { canPickUpOrders, partialPickup, pickupItemReady } from './order-pickup.js';
 
 export function invoiceWorkHistory(order) {
   return (order.timeline || []).map((event,index)=>({event,index}))
     .filter(({event})=>event.category !== 'PAYMENT' && (event.itemId || !/^(Pembayaran\b|Kelebihan pembayaran\b|Tagihan lunas melalui diskon\b|Diskon (?:pesanan|invoice)\b)/i.test(String(event.message || '').trim())))
     .sort((a,b)=>(Date.parse(b.event.createdAt)||0)-(Date.parse(a.event.createdAt)||0)||a.index-b.index)
     .map(({event})=>event);
-}
-
-export function invoicePickupAllowed(order,user) {
-  return Boolean(!cancelled(order) && order.status==='SELESAI' && order.items?.length>0 && order.items.every(item=>item.status==='SELESAI') &&
-    (user.permissions?.includes('projects.status') || user.permissions?.includes('orders.pickup')) && roleCanAdvance(user.role,'SELESAI','DIAMBIL'));
 }
 
 const dot='<img class="invoice-history-dot" src="/invoice-assets/dot.svg" alt="">';
@@ -34,6 +30,12 @@ export function invoicePaymentHistoryHtml(order,c,cash=[]) {
 
 export function invoiceDetailHtml(order,c) {
   const h=c.escapeHtml, money=value=>h(c.rupiah.format(Number(value || 0))), actions=historyActions(order,c.user.permissions), isCancelled=cancelled(order), settled=settledOrder(order);
+  const source = 'STATUS_ORDER';
+  const mayPickUp = canPickUpOrders(c.user, source);
+  const pickup = partialPickup(order);
+  const pickupStatus = pickup
+    ? `<p class="invoice-state-note"><strong>${h(historyStatus(order,c.statusLabels))}</strong> · ${h(pickup.progress)}</p>`
+    : order.status==='DIAMBIL' ? `<p class="invoice-state-note">Pesanan Diambil${order.pickedUpAt?` · ${h(stamp(order.pickedUpAt,c))}`:''}</p>` : '';
   const summary=c.showMoney?`<section class="invoice-summary" aria-label="Ringkasan pembayaran"><div><span>Status Pembayaran</span><strong class="${isCancelled?'invoice-cancelled':settled?'invoice-paid':'invoice-unpaid'}">${isCancelled?'DIBATALKAN':settled?'LUNAS':'BELUM LUNAS'}</strong></div><div><span>Total Pesanan</span><strong>${money(invoiceGross(order))}</strong></div>${invoiceDiscount(order)?`<div><span>Diskon</span><strong>− ${money(invoiceDiscount(order))}</strong></div>`:''}${taxAdjustment(order)?`<div><span>Penyesuaian Harga</span><strong>+ ${money(taxAdjustment(order))}</strong></div>`:''}${invoiceDiscount(order)||taxAdjustment(order)?`<div><span>Total Tagihan</span><strong>${money(order.total)}</strong></div>`:''}${!isCancelled && !settled?`<div><span>Sisa Pembayaran</span><strong>${money(Math.max(0,Number(order.total)-Number(order.paidAmount || 0)))}</strong></div>`:''}</section>`:'';
   const items=(order.items || []).map((item,index)=>{
     const data=productionDetail(order,item).item, status=item.status || order.status;
@@ -42,13 +44,14 @@ export function invoiceDetailHtml(order,c) {
     const file=data.templateDesign || data.fileService?.name || 'File Siap Cetak';
     const fileQuantity=item.fileService?.id && item.fileService.id!=='READY' && Number(data.fileService?.quantity)>1 ? ` × ${Number(data.fileService.quantity)}` : '';
     const finishing=(data.finishing || []).map(f=>`${f.name}${f.units>1?` × ${f.units}`:''}`).join(', ');
-    return `<article class="invoice-item" data-detail-item="${h(item.itemId || '')}"><div class="invoice-item-heading"><h3><span class="invoice-item-number">${index+1}</span>${h(item.productName)}</h3><span class="invoice-item-status status-${h(String(status).toLowerCase())}">${circle}${h(statusName)}</span></div><div class="invoice-item-specs"><div><strong>${h(data.variantSummary || '—')}</strong><strong>${h(itemQuantityLabel(item))}</strong></div>${data.details.map(line=>`<p>${h(line)}</p>`).join('')}${finishing?`<div><span>Finishing</span><span>${h(finishing)}</span></div>`:''}${item.needsFile===false && !item.fileService && !item.templateDesign?'':`<div><span>File</span><span>${h(file+fileQuantity)}</span></div>`}</div></article>`;
+    const pickupDetails = status === 'DIAMBIL' ? `<dl class="invoice-pickup-record"><div><dt>Nama Pengambil</dt><dd>${h(item.pickedUpBy || 'Tidak tercatat')}</dd></div><div><dt>Waktu Pengambilan</dt><dd>${h(item.pickedUpAt ? stamp(item.pickedUpAt,c) : 'Tidak tercatat')}</dd></div><div><dt>Dicatat oleh</dt><dd>${h(item.pickedUpRecordedBy?.name || 'Tidak tercatat')}</dd></div></dl>` : '';
+    const pickupButton = mayPickUp && pickupItemReady(order,item,source) ? `<div class="invoice-item-actions"><button type="button" class="primary" data-invoice-pickup="${h(item.itemId)}">Pesanan Diambil</button></div>` : '';
+    return `<article class="invoice-item" data-detail-item="${h(item.itemId || '')}"><div class="invoice-item-heading"><h3><span class="invoice-item-number">${index+1}</span>${h(item.productName)}</h3><span class="invoice-item-status status-${h(String(status).toLowerCase())}">${circle}${h(statusName)}</span></div><div class="invoice-item-specs"><div><strong>${h(data.variantSummary || '—')}</strong><strong>${h(itemQuantityLabel(item))}</strong></div>${data.details.map(line=>`<p>${h(line)}</p>`).join('')}${finishing?`<div><span>Finishing</span><span>${h(finishing)}</span></div>`:''}${item.needsFile===false && !item.fileService && !item.templateDesign?'':`<div><span>File</span><span>${h(file+fileQuantity)}</span></div>`}</div>${pickupDetails}${pickupButton}</article>`;
   }).join('');
   const events=invoiceWorkHistory(order);
   const work=`<details class="invoice-work-history"><summary><span>Riwayat Pekerjaan</span><img src="/invoice-assets/chevron.svg" alt=""></summary>${events.length?`<ol class="invoice-history-list">${events.map(event=>{
     const index=order.items.findIndex(item=>item.itemId===event.itemId),prefix=index>=0 && !/\(item \d+\)/i.test(event.message || '')?`${order.items[index].productName} (item ${index+1}): `:'';
     return historyRow(`<p>${h(prefix+String(event.message || 'Perubahan pesanan'))}</p>`,event.createdAt,event.actor,'',c);
   }).join('')}</ol>`:'<p class="invoice-empty">Belum ada riwayat pekerjaan.</p>'}</details>`;
-  const pickup=invoicePickupAllowed(order,c.user);
-  return `<section class="invoice-detail"><header class="invoice-detail-head"><div><span>${h(order.code)}</span><h2>${h(order.customerName)}</h2></div><button type="button" class="invoice-detail-close" aria-label="Tutup detail order"><img src="/invoice-assets/close.svg" alt=""></button></header><div class="detail-body invoice-detail-body">${summary}${isCancelled?`<p class="invoice-state-note invoice-cancelled">Transaksi dibatalkan${order.cancelReason?`: ${h(order.cancelReason)}`:''}</p>`:''}${order.status==='DIAMBIL'?`<p class="invoice-state-note">Pesanan Diambil${order.pickedUpAt?` · ${h(stamp(order.pickedUpAt,c))}`:''}</p>`:''}<div class="invoice-items">${items}</div><section class="invoice-histories">${c.showPayments?`<section data-invoice-payments>${invoicePaymentHistoryHtml(order,c)}</section>`:''}${work}</section><div data-invoice-secondary></div></div><footer class="invoice-detail-footer">${actions.edit?'<button id="edit-order" type="button" class="secondary">Edit Pesanan</button>':''}${c.canReturn?'<button id="return-goods" type="button" class="secondary">Retur Barang</button>':''}${actions.spk?'<button id="print-spk" type="button" class="secondary">Print SPK</button>':''}${actions.invoice?'<button id="print-invoice" type="button" class="secondary">Nota Ulang</button>':''}${actions.receipt?'<button id="print-receipt" type="button" class="secondary">Print Tanda Terima</button>':''}${pickup?'<button id="advance-order" type="button" class="primary">Pesanan Diterima</button>':''}</footer></section>`;
+  return `<section class="invoice-detail"><header class="invoice-detail-head"><div><span>${h(order.code)}</span><h2>${h(order.customerName)}</h2></div><button type="button" class="invoice-detail-close" aria-label="Tutup detail order"><img src="/invoice-assets/close.svg" alt=""></button></header><div class="detail-body invoice-detail-body">${summary}${isCancelled?`<p class="invoice-state-note invoice-cancelled">Transaksi dibatalkan${order.cancelReason?`: ${h(order.cancelReason)}`:''}</p>`:''}${pickupStatus}<div class="invoice-items">${items}</div><section class="invoice-histories">${c.showPayments?`<section data-invoice-payments>${invoicePaymentHistoryHtml(order,c)}</section>`:''}${work}</section><div data-invoice-secondary></div></div><footer class="invoice-detail-footer">${actions.edit?'<button id="edit-order" type="button" class="secondary">Edit Pesanan</button>':''}${c.canReturn?'<button id="return-goods" type="button" class="secondary">Retur Barang</button>':''}${actions.spk?'<button id="print-spk" type="button" class="secondary">Print SPK</button>':''}${actions.invoice?'<button id="print-invoice" type="button" class="secondary">Nota Ulang</button>':''}${actions.receipt?'<button id="print-receipt" type="button" class="secondary">Print Tanda Terima</button>':''}</footer></section>`;
 }

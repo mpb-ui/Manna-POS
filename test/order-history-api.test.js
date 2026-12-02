@@ -65,13 +65,22 @@ test("Status Order: invoices, receipts, access and cashier pickup are independen
     const draftRow=(await ok(`/api/order-history?q=${draft.code}`)).orders[0]; assert.equal(draftRow.id,draft.id);assert.equal(draftRow.lastPaymentMethod,"");assert.equal((await ok("/api/order-history?payment=BELUM_LUNAS")).orders.length,2);
     for (const status of ["CETAK", "FINISHING", "SELESAI"]) await ok(`/api/orders/${order.id}/items/${first.itemId}/status`, "PATCH", { status });
     const before = await ok("/api/bootstrap");
-    const blocked = await request(`/api/orders/${order.id}/status`, "PATCH", { status: "DIAMBIL" }, cash);
+    const [readyItem] = before.orders.find(row => row.id === order.id).items;
+    const pickupPath = `/api/orders/${order.id}/items/${readyItem.itemId}/pickup`;
+    const pickup = { source: "STATUS_ORDER", expectedStatusEnteredAt: readyItem.statusEnteredAt };
+    const blocked = await request(pickupPath, "POST", { ...pickup, pickedUpBy: "Nama Uji" }, cash);
     assert.equal(blocked.status, 409); assert.equal(blocked.body.code, "UNPAID_PICKUP_CONFIRMATION");
-    const picked = await Promise.all([1, 2].map(() => request(`/api/orders/${order.id}/status`, "PATCH", { status: "DIAMBIL", confirmUnpaid: true }, cash)));
-    assert.equal(picked.filter(r => r.status === 200).length, 1); assert.equal(picked.filter(r => r.status === 400).length, 1);
+    const picked = await Promise.all(["Nama Uji Pertama", "Nama Uji Kedua"].map(pickedUpBy => request(pickupPath, "POST", { ...pickup, pickedUpBy, confirmUnpaid: true }, cash)));
+    assert.equal(picked.filter(r => r.status === 200).length, 1); assert.equal(picked.filter(r => r.status === 409).length, 1);
+    assert.equal(picked.find(r => r.status === 200).body.timeline.filter(row => row.pickedUpBy).length, 1);
+    const [remaining] = picked.find(r => r.status === 200).body.items.filter(item => item.status === "SELESAI");
+    await ok(`/api/orders/${order.id}/items/${remaining.itemId}/pickup`, "POST", {
+      ...pickup, pickedUpBy: "Pengambil Produk Kedua", expectedStatusEnteredAt: remaining.statusEnteredAt, confirmUnpaid: true
+    }, cash);
     const after = await ok("/api/bootstrap"); assert.deepEqual(after.inventory, before.inventory); assert.deepEqual(after.stockMovements, before.stockMovements);
     order = await ok(`/api/orders/${order.id}/payments`, "POST", { method: "QRIS", amount: order.total - 1000 }, cash);
     assert.equal(order.status, "DIAMBIL"); assert.equal(order.paymentStatus, "LUNAS");
+    assert.equal(order.items[0].pickedUpBy, picked.find(r => r.status === 200).body.items[0].pickedUpBy);
     const methodFiltered = await ok(`/api/order-history?method=QRIS&q=${encodeURIComponent(order.code)}`);
     assert.equal(methodFiltered.orders.length, 1); assert.deepEqual(methodFiltered.orders[0].paymentMethods, ["TUNAI", "QRIS"]);
     assert.equal(methodFiltered.orders[0].payments, undefined); assert.equal(methodFiltered.orders[0].lastPaymentMethod,"QRIS");

@@ -2,6 +2,7 @@ import { historyActions, historyProductRows } from "./order-history-detail.js";
 import { holdLabel } from "./hold-label.js";
 import { historyDraft, historyPaymentStatus, historyStatusSummary } from "./order-history.js";
 import { projectDeadlineInfo } from "./project-deadline.js";
+import { PARTIAL_PICKUP_FILTER, PARTIAL_PICKUP_LABEL } from "./order-pickup.js";
 
 const timestampFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Makassar" });
 const timestamp = value => value && Number.isFinite(Date.parse(value)) ? timestampFormat.format(new Date(value)).replace(/(\d{2})\.(\d{2})$/, "$1:$2") : "—";
@@ -25,7 +26,7 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
           <label class="history-date"><span>Sampai tanggal <span class="visually-hidden">(WITA)</span></span><input type="date" name="to" value="${e(filters.to)}"></label>
         </div>
         <div class="history-filter-options ${money ? "" : "without-money"}">
-          <label><span>Status pesanan / produk</span><select name="status"><option value="">Semua status</option><option value="DRAFT">Draft</option>${Object.entries(state.statusLabels).map(([value, label]) => `<option value="${e(value)}">${e(label)}</option>`).join("")}</select></label>
+          <label><span>Status pesanan / produk</span><select name="status"><option value="">Semua status</option><option value="DRAFT">Draft</option>${Object.entries(state.statusLabels).map(([value, label]) => `<option value="${e(value)}">${e(label)}</option>`).join("")}<option value="${PARTIAL_PICKUP_FILTER}">${PARTIAL_PICKUP_LABEL}</option></select></label>
           ${money ? `<label><span>Pembayaran</span><select name="payment"><option value="">Semua pembayaran</option><option value="BELUM_LUNAS">Belum Lunas</option><option value="LUNAS">Lunas</option></select></label>
           <label><span>Metode Pembayaran</span><select name="method"><option value="">Semua metode</option>${Object.entries(methodLabels).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select></label>` : ""}
         </div>
@@ -116,7 +117,7 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
           <td data-label="Pelanggan"><strong>${e(order.customerName)}</strong></td>
           <td data-label="Nomor WA">${e(order.phone || "—")}</td>
           <td data-label="Deadline" class="history-deadline ${deadline.state}" title="${e(timestamp(order.deadline))} WITA"><strong>${e(label)}${deadline.state === "late" ? ' <span aria-label="Terlambat">⚠️</span>' : ""}</strong></td>
-          <td data-label="Status pesanan"><span class="history-status status-${e(status.tone)}" title="${e(status.title)}" aria-label="${e(status.title)}">${e(status.label)}</span>${order.hold ? `<small class="history-held">Tertahan · ${e(holdLabel(order.hold.reason || "Menunggu ACC"))}</small>` : ""}</td>
+          <td data-label="Status pesanan"><span class="history-status status-${e(status.tone)}" title="${e(status.title)}" aria-label="${e(status.title)}">${e(status.label)}</span>${status.progress ? `<small class="history-pickup-progress">${e(status.progress)}</small>` : ""}${order.hold ? `<small class="history-held">Tertahan · ${e(holdLabel(order.hold.reason || "Menunggu ACC"))}</small>` : ""}</td>
           ${data.money ? `<td data-label="Pembayaran" class="${["BELUM_LUNAS","BELUM_BAYAR"].includes(pay)?"history-unpaid":""}">${pay==="LUNAS"?"Lunas":pay==="DIBATALKAN"?"—":"Belum Lunas"}</td>
           <td data-label="Total" class="history-total">${rupiah.format(order.total)}</td>
           <td data-label="Metode bayar">${e(methodLabels[order.lastPaymentMethod] || order.lastPaymentMethod || "—")}</td>` : ""}`;
@@ -137,5 +138,6 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
       if (valid()) { clearSelection(); root.querySelector("#history-results").textContent = error.message; root.querySelector("#history-results").removeAttribute("aria-busy"); root.querySelector("#history-pages").replaceChildren(); root.querySelector("#history-count").textContent = ""; }
     }
   }
-  return { mount, reset };
+  function refresh() { clearTimeout(timer); return fetchRows(); }
+  return { mount, reset, refresh };
 }

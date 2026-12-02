@@ -203,3 +203,37 @@
 @media(pointer:coarse){.project-item-dialog button{min-height:44px}.project-item-close{width:44px;height:44px}}
 
 @media(min-width:901px){.project-board .project-table .project-order-row td.project-deadline{padding-left:12px;padding-right:12px}.project-board .project-deadline-content{gap:8px}}
+
+.project-board .status-selesai .project-stage-toggle,.project-board .status-selesai .project-stage-label{height:44px;min-height:44px}
+.project-board .status-selesai .project-stage-label::after{height:100%}
+.project-board .project-status-group.status-selesai{--stage-tint:#f3f3f3}
+.project-board .status-selesai .project-stage-label strong{font-size:18px;line-height:22px}
+.project-board .project-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px}
+.project-board .project-row-actions .project-status-control{width:133px}
+.project-board .project-pickup{flex:none;width:116px;height:26px;min-height:26px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:600;line-height:16px;color:#fff;background:#0a68f4;white-space:nowrap}
+.project-board .project-pickup:hover{background:#0959d0}
+.project-board .project-pickup:focus-visible{outline:2px solid #0a68f4;outline-offset:2px}
+.project-board .order-card .project-row-actions{justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:8px}
+@media(min-width:901px){
+  .project-board .project-table-pickup col:nth-child(6),.project-board .project-table-pickup .project-order-row td:nth-child(6){width:277px}
+  .project-board .project-table-pickup .project-row-actions .project-status-control select{height:22px;min-height:22px}
+}
+@media(min-width:901px) and (max-width:1199px){
+  .project-board .project-table-pickup col:nth-child(3),.project-board .project-table-pickup .project-order-row td:nth-child(3){width:21%}
+  .project-board .project-table-pickup col:nth-child(4),.project-board .project-table-pickup .project-order-row td:nth-child(4){width:9%}
+}
+@media(min-width:1200px){
+  .project-board .project-table-pickup col:nth-child(6),.project-board .project-table-pickup .project-order-row td:nth-child(6){width:293px}
+  .project-board .project-table-pickup .project-order-row td.project-status-cell{padding:0 16px}
+}
+@media(max-width:900px){.project-board .project-pickup{height:36px;min-height:36px}}
+@media(pointer:coarse){
+  .project-board .project-pickup,.project-board .project-table-pickup .project-row-actions .project-status-control select{height:44px;min-height:44px}
+}
+
+.pickup-dialog .project-item-head h2{margin-top:0}
+.pickup-dialog .project-item-card{display:grid;gap:4px;overflow-wrap:anywhere}
+.pickup-dialog .project-item-card :is(h3,p){margin:0}
+.pickup-item-card p{font-size:13px;line-height:18px;color:#52627a}
+.pickup-item-card strong{font-size:14px}
+.pickup-dialog .project-item-footer{gap:8px;flex-wrap:wrap}

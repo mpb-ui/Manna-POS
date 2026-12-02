@@ -208,10 +208,15 @@ async function registryChecks(t, base) {
   assert.equal(await stock(), 1);
   const productionPath = `/api/orders/${paid.id}/items/${paid.items[1].itemId}`;
   await ok(productionPath + "/design-pic", "PATCH", { designPic: "Gema" });
+  let ready;
   for (const status of ["CETAK", "FINISHING", "SELESAI"]) {
-    await ok(productionPath + "/status", "PATCH", { status });
+    ready = await ok(productionPath + "/status", "PATCH", { status });
   }
-  await ok(`/api/orders/${paid.id}/status`, "PATCH", { status: "DIAMBIL" });
+  for (const item of ready.items) {
+    await ok(`/api/orders/${paid.id}/items/${item.itemId}/pickup`, "POST", {
+      source: "STATUS_ORDER", pickedUpBy: "Pengambil", expectedStatusEnteredAt: item.statusEnteredAt
+    });
+  }
   const exchange = {
     requestId: "barcode-returns", reason: "DEFECT", note: "Barang rusak", defectReceived: true,
     replacementDelivered: true, lines: [{ itemId: paid.items[0].itemId, quantity: 1 }]

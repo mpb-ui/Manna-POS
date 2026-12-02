@@ -1,8 +1,8 @@
-import { picColor } from './item-workflow.js';
+import { picColor, READY_FOR_PICKUP_LABEL } from './item-workflow.js';
 
 export const PROJECT_STAGES = [
   ['DESAIN', 'Operator Design'], ['CETAK', 'Proses Cetak'],
-  ['FINISHING', 'Finishing'], ['SELESAI', 'Selesai']
+  ['FINISHING', 'Finishing'], ['SELESAI', READY_FOR_PICKUP_LABEL]
 ];
 
 // Stable sort of a copy; missing/invalid deadlines stay last in either direction.

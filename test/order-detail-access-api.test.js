@@ -105,10 +105,15 @@ test("detail order: nomor bebas, riwayat per role, dan Kasir hanya menyelesaikan
     const finished = await ok(path(order.items[1]) + "/status", "PATCH", { status: "SELESAI" }, sessions["cash-custom"]);
     assert.equal(finished.status, "SELESAI");
     assert.equal(finished.stockCommitted, true);
-    const pickup = await request(`/api/orders/${order.id}/status`, "PATCH", { status: "DIAMBIL" }, sessions.cash);
-    assert.equal(pickup.status, 409);
-    assert.equal(pickup.body.code, "UNPAID_PICKUP_CONFIRMATION");
-    assert.equal((await ok(`/api/orders/${order.id}/status`, "PATCH", { status: "DIAMBIL", confirmUnpaid: true }, sessions.cash)).status, "DIAMBIL");
+    let picked;
+    for (const item of finished.items) {
+      const data = { source: "STATUS_ORDER", pickedUpBy: "Pengambil", expectedStatusEnteredAt: item.statusEnteredAt };
+      const pickup = await request(path(item) + "/pickup", "POST", data, sessions.cash);
+      assert.equal(pickup.status, 409);
+      assert.equal(pickup.body.code, "UNPAID_PICKUP_CONFIRMATION");
+      picked = await ok(path(item) + "/pickup", "POST", { ...data, confirmUnpaid: true }, sessions.cash);
+    }
+    assert.equal(picked.status, "DIAMBIL");
     const single = await ok("/api/orders", "POST", { customerName: "Single", phone: "7", items: [item] });
     await ok(`/api/orders/${single.id}/payments`, "POST", { method: "TUNAI", amount: single.total }, sessions.cash);
     await ok(`/api/orders/${single.id}/items/${single.items[0].itemId}/design-pic`, "PATCH", { designPic: "Gema" });
