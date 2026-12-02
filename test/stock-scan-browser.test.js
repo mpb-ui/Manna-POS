@@ -96,7 +96,7 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
   await read(barcode(first));
   await read(quantityCode(5));
   await read(barcode(first));
-  assert.equal(await page.getByLabel("Jumlah roll FL 280 Glossy 110", { exact: true }).inputValue(), "5");
+  assert.equal(await page.getByLabel("Jumlah roll FL 280 Glossy 110", { exact: true }).inputValue(), "6");
   await read(command("IN"));
   await page.locator("#scan-message").getByText(/masih berisi bahan/).waitFor();
   await read(command("REVIEW"));
@@ -110,7 +110,7 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
   await read(command("REVIEW"));
   await dialog.getByText("Konfirmasi Stok Keluar").waitFor();
   await dialog.getByText(/Staff Mariano Fadi/).waitFor();
-  assert.equal(await style(dialog.getByText("−5 roll", { exact: true }), "color"), "rgb(255, 41, 27)");
+  assert.equal(await style(dialog.getByText("−6 roll", { exact: true }), "color"), "rgb(255, 41, 27)");
   assert.equal(await page.evaluate(() => document.activeElement.id), "review-title");
   await page.keyboard.type(command("IN"));
   await page.keyboard.press("Enter");
@@ -227,6 +227,8 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
   await scanStaff(touch);
   await read(barcode(first), touch);
   const quantity = touch.getByLabel("Jumlah roll FL 280 Glossy 110", { exact: true });
+  await read(barcode(first), touch);
+  assert.equal(await quantity.inputValue(), "2");
   await quantity.fill("4");
   await touch.getByRole("button", { name: "Tambah jumlah roll FL 280 Glossy 110" }).tap();
   assert.equal(await quantity.inputValue(), "5");

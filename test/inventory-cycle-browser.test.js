@@ -75,13 +75,22 @@ test('Chromium menuntaskan Testing Mode, Stock Scan saldo aktual, dan Go-Live', 
   const roll = catalog.find(row => row.stockMethod === 'ROLL');
   const badge = (await owner.ok(`${scanPath}/staff`)).staff.find(row => row.role === 'OWNER');
   const reader = scanner.getByLabel('Input scanner');
-  const read = async code => { await reader.fill(code); await reader.press('Enter'); };
+  const read = async code => {
+    await reader.fill(code);
+    await reader.press('Enter');
+    await scanner.getByText('Siap scan', { exact: true }).waitFor();
+  };
   await read(badge.barcode);
   await scanner.locator('#scan-staff.assigned').waitFor();
   await read(sheet.barcode);
   const quantity = scanner.getByRole('spinbutton').first();
-  await quantity.fill('1200');
+  assert.equal(await quantity.inputValue(), '1');
+  await read(sheet.barcode);
+  assert.equal(await quantity.inputValue(), '2');
+  await quantity.fill('1199');
   await quantity.press('Tab');
+  await read(sheet.barcode);
+  assert.equal(await quantity.inputValue(), '1200');
   await read(roll.barcode);
   const second = scanner.getByRole('spinbutton').nth(1);
   await second.fill('0');
@@ -97,13 +106,18 @@ test('Chromium menuntaskan Testing Mode, Stock Scan saldo aktual, dan Go-Live', 
   assert.equal(await scanner.evaluate(() => document.activeElement.id), 'barcode-input');
   await read(roll.barcode);
   await scanner.getByText(/sudah dihitung. Koreksi saldo awal tersedia/).waitFor();
+  await read(sheet.barcode);
+  await scanner.getByText(/sudah dihitung. Koreksi saldo awal tersedia/).waitFor();
+  assert.equal(await scanner.getByRole('spinbutton').count(), 0);
   await scanner.close();
 
   await page.getByText(/2 dari \d+ SKU sudah dihitung/).waitFor();
   await page.getByLabel('Status penghitungan').selectOption('counted');
   await page.getByRole('row').filter({ hasText: 'KRT-AP150' }).getByText('Sudah dihitung', { exact: true }).waitFor();
   await shot(page, '08-progres-stok-aktual');
-  const { inventoryCycle } = await owner.ok('/api/stock-balances');
+  const { inventoryCycle, inventory } = await owner.ok('/api/stock-balances');
+  assert.equal(inventory.find(row => row.materialId === sheet.materialId).quantity, 1200);
+  assert.equal(inventory.find(row => row.materialId === roll.materialId).quantity, 0);
   const counted = new Set(inventoryCycle.countedKeys);
   for (const key of inventoryCycle.openingKeys.filter(key => !counted.has(key))) {
     const path = `${cyclePath}/opening/${encodeURIComponent(key)}`;

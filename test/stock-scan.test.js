@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { startStockTestServer, stockTestLogin } from "./helpers/stock-scan-server.js";
 import { defaultScanControls, parseStockBarcode, scanTotals, stockScanAccess } from "../public/stock-scan-rules.js";
-import { acceptsScan, deliberateClick, resetScan, reviewScan, scanDraft, selectScanMode, setScanQuantity, stageScannedMaterial, updateScanReview } from "../public/stock-scan-machine.js";
+import { acceptsScan, deliberateClick, resetScan, reviewScan, scanDraft, selectScanMode, setScanQuantity, setScanReason, stageScannedMaterial, updateScanReview } from "../public/stock-scan-machine.js";
 import { commitStockScan, parseScanCommit, stockScanCatalog } from "../lib/stock-scan.js";
 import { syncStockScanBarcodes, validateStockScanBarcodes } from "../lib/stock-scan-barcodes.js";
 import { commitPhysicalStock } from "../lib/physical-stock.js";
@@ -36,7 +36,8 @@ test("barcode dan draft memilih mode, mengaktifkan bahan unik, dan mengunci scan
   stageScannedMaterial(draft, first);
   assert.equal(draft.activeId, first.materialId);
   assert.equal(draft.items.size, 2);
-  assert.equal(draft.items.get(first.materialId).quantity, 5);
+  assert.equal(draft.items.get(first.materialId).quantity, 6);
+  assert.deepEqual([...draft.items.keys()], [first.materialId, second.materialId]);
   assert.equal(draft.items.get(second.materialId).quantity, 1);
   assert.throws(() => setScanQuantity(draft, second.materialId, 2.5), /tidak valid/);
   assert.throws(() => reviewScan(draft), /scan barcode staff/);
@@ -47,7 +48,7 @@ test("barcode dan draft memilih mode, mengaktifkan bahan unik, dan mengunci scan
   setScanQuantity(draft, first.materialId, 2);
   stageScannedMaterial(draft, { materialId: "unknown" });
   assert.equal(draft.items.size, 2);
-  assert.equal(draft.items.get(first.materialId).quantity, 5);
+  assert.equal(draft.items.get(first.materialId).quantity, 6);
   updateScanReview(draft, [{ materialId: first.materialId, current: { ...first, balance: 4 } }]);
   assert.equal(draft.items.get(first.materialId).balance, 4);
   resetScan(draft);
@@ -58,6 +59,46 @@ test("barcode dan draft memilih mode, mengaktifkan bahan unik, dan mengunci scan
   assert.equal(deliberateClick({ isTrusted: false, detail: 1 }), false);
   assert.equal(deliberateClick({ isTrusted: true, detail: 0 }), false);
   assert.equal(deliberateClick({ isTrusted: true, detail: 1 }), true);
+});
+
+test("scan berulang menambah satu sesuai satuan, mempertahankan alasan, dan memvalidasi draft", () => {
+  const draft = scanDraft();
+  const paper = { materialId: "paper", name: "AP150", stockMethod: "UNIT", unit: "lbr", balance: 100 };
+  const ink = { materialId: "ink", name: "Tinta", stockMethod: "UNIT", unit: "kg", balance: 10 };
+  assert.equal(stageScannedMaterial(draft, paper).quantity, 1);
+  setScanReason(draft, paper.materialId, "WASTE");
+  for (const quantity of [2, 3]) assert.equal(stageScannedMaterial(draft, paper).quantity, quantity);
+  assert.equal(draft.items.size, 1);
+  assert.equal(draft.items.get(paper.materialId).reason, "WASTE");
+  setScanQuantity(draft, paper.materialId, 100);
+  assert.equal(stageScannedMaterial(draft, paper).quantity, 101);
+  draft.staff = { name: "Maria", barcode: "820001" };
+  assert.throws(() => reviewScan(draft), /Stok AP150 tersedia 100 lbr/);
+  setScanQuantity(draft, paper.materialId, 100);
+  assert.equal(draft.items.get(paper.materialId).quantity, 100);
+  stageScannedMaterial(draft, ink);
+  setScanQuantity(draft, ink.materialId, 0.1234);
+  assert.equal(stageScannedMaterial(draft, ink).quantity, 1.1234);
+
+  setScanQuantity(draft, paper.materialId, Number.MAX_SAFE_INTEGER);
+  assert.throws(() => stageScannedMaterial(draft, paper), /Jumlah lbr tidak valid/);
+  assert.equal(draft.items.get(paper.materialId).quantity, Number.MAX_SAFE_INTEGER);
+});
+
+test("Saldo Awal hanya menambah jumlah draft untuk SKU yang belum dihitung", () => {
+  const draft = scanDraft();
+  selectScanMode(draft, "OPENING");
+  const material = { key: "sku:PAPER", materialId: "paper", name: "AP150", stockMethod: "UNIT", unit: "lbr", balance: 0 };
+  stageScannedMaterial(draft, material);
+  assert.equal(stageScannedMaterial(draft, material).quantity, 2);
+  setScanQuantity(draft, material.key, 0);
+  assert.equal(stageScannedMaterial(draft, material).quantity, 1);
+  assert.throws(() => stageScannedMaterial(draft, { ...material, counted: true }), /sudah dihitung/);
+  assert.equal(draft.items.get(material.key).quantity, 1);
+  resetScan(draft);
+  selectScanMode(draft, "OPENING");
+  assert.throws(() => stageScannedMaterial(draft, { ...material, counted: true }), /sudah dihitung/);
+  assert.equal(draft.items.size, 0);
 });
 
 test("retry lama boleh membaca bukti transaksi tanpa menetapkan Staff atau membuat mutasi baru", () => {
