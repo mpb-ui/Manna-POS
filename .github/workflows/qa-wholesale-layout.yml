@@ -1,0 +1,61 @@
+name: QA Harga Grosir di Windows dan macOS
+on:
+  pull_request:
+    types: [synchronize]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.event.pull_request.number == 93
+    name: ${{ matrix.browser }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            browser: Chrome
+            engine: chromium
+            executable: 'Google\Chrome\Application\chrome.exe'
+          - os: windows-2025
+            browser: Edge
+            engine: chromium
+            executable: 'Microsoft\Edge\Application\msedge.exe'
+          - os: macos-15
+            browser: WebKit
+            engine: webkit
+    env:
+      TEST_PRODUCT_EDITOR_BROWSER: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.65.2
+      - name: Locate the Windows browser
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $browser = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) |
+            ForEach-Object { Join-Path $_ '${{ matrix.executable }}' } |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$browser) { throw '${{ matrix.browser }} is unavailable on the runner' }
+          Add-Content -Path $env:GITHUB_ENV -Value "TEST_STOCK_SCAN_CHROME=$browser"
+      - name: Install WebKit for macOS
+        if: runner.os == 'macOS'
+        run: npx --no-install playwright install webkit
+      - name: Verify tier geometry, readability and existing calculations
+        env:
+          TEST_WHOLESALE_SCREENSHOTS: ${{ runner.temp }}/wholesale-layout
+        run: node --test test/product-editor-wholesale-browser.test.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wholesale-layout-${{ matrix.browser }}
+          path: ${{ runner.temp }}/wholesale-layout
+          retention-days: 3
+
