@@ -41,9 +41,10 @@ import { effectivePriceTiers, updateWholesalePrices } from "./wholesale-prices.j
 import { sheetCalculatorHtml, bindSheetCalculator, sheetProfileOptions } from "./sheet-calculator-ui.js";
 import { sheetSpecification } from "./sheet-calculator.js";
 import { imageGeometry, supportsOutdoorAllowance, supportsAutoRollWidth, suggestedOutdoorWidth, outdoorCapacity, PRINT_ROLL_VERSION, usesPrintRollRules } from "./outdoor-sizing.js";
-import { supportsRollPlacement, supportsOutdoorPlacement, selectRollPlacement, rollPlacementNote } from "./roll-placement.js";
+import { currentRollCalculationVersion, supportsRollPlacement, supportsOutdoorPlacement, selectRollPlacement, rollPlacementNote, usesLfRollPlacement } from "./roll-placement.js";
+import { hasPreviousLfCalculation, retainsLfDraftPrice } from "./lf-draft-pricing.js";
 import { rollConfigurationHtml, syncRollConfigurator, bindRollDetails } from "./roll-configurator.js";
-import { printFinishingSections, readPrintFinishings, restorePrintFinishings, bindPrintFinishings } from "./print-finishing.js";
+import { printFinishingInputs, printFinishingSections, readPrintFinishings, restorePrintFinishings, bindPrintFinishings } from "./print-finishing.js";
 import { configurationSection, configurationDesign, configurationNotes, configurationActions, bindConfigurationNotes } from "./product-configurator.js";
 import { bindShirtStockSelection } from "./dtf-stock-selection.js";
 import { MAX_DTF_VARIANTS, dtfSizeSurcharge, dtfLinePrice, dtfWholesaleTier } from "./dtf-variants.js";
@@ -865,31 +866,44 @@ function readCurrentLine() {
   let length = product.templateProduct ? Number(templateSize?.[1]) : isUnit ? 1 : geometry.billingLength;
   let rollPlacement = null, placementError = '';
   const old = configurationEditingLine;
+  const quantity = Math.max(1, Number(document.querySelector("#quantity")?.value || 1));
+  const fileService = product.templateProduct || !document.querySelector("#design-enabled")?.checked ? fileServices[0] : fileServices.find((service) => service.id === document.querySelector('input[name="file-service"]:checked')?.value) || fileServices[0];
+  const designCount = fileService.price ? Math.max(1, Math.floor(Number(document.querySelector(`[data-design-qty="${fileService.id}"]`)?.value || 1))) : 1;
+  const designPerProduct = fileService.price && designFollowsProductQuantity(product);
+  const fileServiceQuantity = designPerProduct ? designCount * quantity : designCount;
+  const choices = (product.choiceGroups || []).map((group) => ({ groupId: group.id, optionId: document.querySelector(`input[name="choice-${group.id}"]:checked`)?.value || "" }));
+  const printGrid = document.querySelector(".print-finishing-grid");
   const sameProductQuantity = old?.productId === product.id && Number(document.querySelector('#quantity')?.value) === Number(old.quantity);
   const unchangedSize = sameProductQuantity
     && geometry?.imageWidthCm === Number(old.imageWidthCm ?? Number(old.width)*100)
     && geometry?.imageLengthCm === Number(old.imageLengthCm ?? Number(old.length)*100)
     && geometry?.allowanceCm === Number(old.allowanceCm || 0);
-  const legacyPlacement = !isUnit && supportsRollPlacement(product) && unchangedSize && !old.rollPlacement;
-  const rollCalculationVersion = !isUnit && supportsRollPlacement(product) && !legacyPlacement
-    ? usesPrintRollRules(product) && !(old?.itemId && unchangedSize && old.rollCalculationVersion !== PRINT_ROLL_VERSION)
-      ? PRINT_ROLL_VERSION : 1
+  const lf = usesLfRollPlacement(product), rollSupported = supportsRollPlacement(product);
+  const keptLfPrice = !isUnit && old?.itemId && unchangedSize && hasPreviousLfCalculation(product, old)
+    && retainsLfDraftPrice(product, {
+      width:old.width, length:old.length, imageWidthCm:old.imageWidthCm, imageLengthCm:old.imageLengthCm,
+      quantity, materialVariantId, subVariantId, choices, fileServiceId:fileService.id, fileServiceQuantity,
+      finishing:printFinishingInputs(printGrid)
+    }, old);
+  const legacyPlacement = !isUnit && rollSupported && unchangedSize && !old.rollPlacement && (!lf || keptLfPrice);
+  const rollCalculationVersion = !isUnit && rollSupported && !legacyPlacement
+    ? lf ? keptLfPrice ? old.rollCalculationVersion ?? 1 : currentRollCalculationVersion(product)
+      : usesPrintRollRules(product) && !(old?.itemId && unchangedSize && old.rollCalculationVersion !== PRINT_ROLL_VERSION)
+        ? PRINT_ROLL_VERSION : 1
     : undefined;
-  if (legacyPlacement) { width=old.width; length=old.length; }
-  if (!isUnit && supportsRollPlacement(product) && !legacyPlacement) {
+  if (keptLfPrice || legacyPlacement) { width=old.width; length=old.length; rollPlacement=old.rollPlacement || null; }
+  else if (!isUnit && rollSupported) {
     try { rollPlacement = selectRollPlacement(product,{...geometry,rollCalculationVersion}); width = rollPlacement.nominalWidth; length = rollPlacement.actualLength; }
     catch(error) { placementError=error.message; }
   }
-  const quantity = Math.max(1, Number(document.querySelector("#quantity")?.value || 1));
-  const pricingContext={productId:product.id,materialVariantId,subVariantId,sizeVariantId:fixedVariant?.id || '',choices:(product.choiceGroups || []).map(group=>({groupId:group.id,optionId:document.querySelector(`input[name="choice-${group.id}"]:checked`)?.value || ''})).filter(c=>c.optionId)};
-  const base = productBase(product, width, length, quantity, fixedVariant, materialVariant, combination, {
+  const pricingContext={productId:product.id,materialVariantId,subVariantId,sizeVariantId:fixedVariant?.id || '',choices:choices.filter(c=>c.optionId)};
+  const base = keptLfPrice ? {
+    billed:old.billedLength, total:old.baseTotal, wholesaleQuantity:old.wholesaleQuantity,
+    unitPrice:old.unitPrice, originalUnitPrice:old.originalUnitPrice, discountApplied:old.discountApplied
+  } : productBase(product, width, length, quantity, fixedVariant, materialVariant, combination, {
     ...pricingContext, ...geometry, rollPlacement, rollCalculationVersion
   });
-  if (supportsRollPlacement(product)) base.total = Math.round(base.total);
-  const fileService = product.templateProduct || !document.querySelector("#design-enabled")?.checked ? fileServices[0] : fileServices.find((service) => service.id === document.querySelector('input[name="file-service"]:checked')?.value) || fileServices[0];
-  const designCount = fileService.price ? Math.max(1, Math.floor(Number(document.querySelector(`[data-design-qty="${fileService.id}"]`)?.value || 1))) : 1;
-  const designPerProduct = fileService.price && designFollowsProductQuantity(product);
-  const fileServiceQuantity = designPerProduct ? designCount * quantity : designCount;
+  if (rollSupported) base.total = Math.round(base.total);
   const fileServiceNote = fileService.price ? document.querySelector(`[data-design-note="${fileService.id}"]`)?.value.trim() || "" : "";
   const templateDesign = product.templateProduct ? document.querySelector('input[name="template-design"]:checked')?.value || "" : "";
   const savedTemplate = state.editingOrderId ? savedTemplateItems.get(old?.itemId) : null;
@@ -897,17 +911,15 @@ function readCurrentLine() {
   const templateDesignTotal = product.templateProduct ? Number(product.templateDesignPrice || 35000) * templateDesignQuantity : 0;
   const area = isFixedSize ? Number(fixedVariant.area || 1) : isUnit ? Number(product.areaPerUnit || 1)
     : product.priceBasis === "sqm" ? width * base.billed : base.billed;
-  const printGrid = document.querySelector(".print-finishing-grid");
   const preserveFinishing = isUnit ? sameProductQuantity && (fixedVariant?.id || '') === (old.sizeVariantId || '')
     : product.templateProduct ? sameProductQuantity && width === old.width && length === old.length : unchangedSize;
-  const printFinishing = printGrid ? readPrintFinishings(printGrid, product, {...geometry,width,length,area,billedLength:base.billed}, quantity, preserveFinishing)
+  const printFinishing = printGrid ? readPrintFinishings(printGrid, product, {...geometry,width,length,area,billedLength:base.billed}, quantity, preserveFinishing, keptLfPrice ? old.finishing : undefined)
     : {finishing:[], total:0};
   const {finishing, total:finishTotal} = printFinishing;
-  const choices = (product.choiceGroups || []).map((group) => ({ groupId: group.id, optionId: document.querySelector(`input[name="choice-${group.id}"]:checked`)?.value || "" }));
   const choiceLabels = choices.map((choice) => product.choiceGroups.find((group) => group.id === choice.groupId)?.options.find((option) => option.id === choice.optionId)?.label).filter(Boolean);
   return {
     productId: product.id, productName: product.name, sheetCalculation: sheetController?.snapshot() || null, width, length, billedLength: base.billed, templateDesign,
-    ...(supportsRollPlacement(product) ? {rollPlacement, ...(legacyPlacement ? {legacyPlacement:true} : {rollCalculationVersion}), placementError} : {}),
+    ...(rollSupported ? {rollPlacement, ...(legacyPlacement ? {legacyPlacement:true} : {rollCalculationVersion}), placementError} : {}),
     ...(printFinishing?.error ? {finishingError:printFinishing.error} : {}),
     imageWidthCm: legacyPlacement ? old.imageWidthCm ?? null : !isUnit && !product.templateProduct ? Number(document.querySelector("#image-width")?.value) : null,
     imageLengthCm: legacyPlacement ? old.imageLengthCm ?? null : geometry?.imageLengthCm ?? null,
@@ -923,7 +935,7 @@ function readCurrentLine() {
     }).join(", "),
     displaySize: `${isFixedSize ? `${fixedVariant.label} · ${quantity} ${product.groupedProduct ? product.unitName || "unit" : "Lembar"}` : isUnit ? `${quantity} ${product.unitName || "unit"}` : `${width} × ${base.billed} m · ${quantity} Lembar${templateDesign ? ` · ${templateDesign}` : ""}`}${materialVariant ? ` · ${materialVariant.label}` : ""}${subVariant ? ` · ${subVariant.label}` : ""}${choiceLabels.length ? ` · ${choiceLabels.join(" · ")}` : ""}`,
     productionNote: document.querySelector("#production-note")?.value.trim() || "",
-    previewTotal: base.total + finishTotal + fileService.price * fileServiceQuantity + templateDesignTotal
+    previewTotal: keptLfPrice ? old.previewTotal : base.total + finishTotal + fileService.price * fileServiceQuantity + templateDesignTotal
   };
 }
 
@@ -1958,7 +1970,7 @@ function cartLineFromPricedItem(item) {
     materialVariantId: item.materialVariantId || "", materialVariantLabel: item.materialVariantLabel || "",
     subVariantId: item.subVariantId || "", subVariantLabel: item.subVariantLabel || "",
     choices: (item.choices || []).map((choice) => ({ groupId: choice.groupId, optionId: choice.optionId })),
-    finishing: (item.finishing || []).map((finish) => ({ id: finish.id, name: finish.name, units: finish.units,
+    finishing: (item.finishing || []).map((finish) => ({ id: finish.id, name: finish.name, units: finish.units, unitPrice:finish.unitPrice, subtotal:finish.subtotal,
       ...(finish.unitsPerProduct == null ? {} : {unitsPerProduct:finish.unitsPerProduct}), note: finish.note || "" })),
     finishingNames: (item.finishing || []).map((finish) => `${finish.name} × ${finish.units}${finish.note ? ` (${finish.note})` : ""}`).join(", "),
     displaySize: item.displaySize, templateDesign: item.templateDesign || "", fileServiceId: item.fileService?.id || "READY",
@@ -1969,7 +1981,7 @@ function cartLineFromPricedItem(item) {
     productionNote: item.productionNote || "", previewTotal: item.subtotal
   };
   const product = state.products.find(product => product.id === item.productId);
-  if (product && !item.sizeVariantId && supportsAutoRollWidth(product) && !product.widths.includes(item.width)) {
+  if (product && !item.sizeVariantId && !hasPreviousLfCalculation(product, item) && supportsAutoRollWidth(product) && !product.widths.includes(item.width)) {
     line.width = suggestedOutdoorWidth(product, item.imageWidthCm || Number(item.width) * 100, item.allowanceCm || 0);
     const materialVariant = product.materialVariants?.find(variant => variant.id === item.materialVariantId);
     const combination = materialVariant?.combinations?.find(combination => combination.subVariantId === item.subVariantId);

@@ -20,6 +20,7 @@ export const LF_CAPACITIES = {
 };
 
 export const PRINT_ROLL_VERSION = 2;
+export const LF_ROLL_CALCULATION_VERSION = 3;
 const PRINT_ROLL_UPDATES = {
   'fl-280-glossy': {},
   'poster-albatros': {0.9:[90,91], 1.2:[125,127]},
@@ -31,7 +32,11 @@ export const usesPrintRollRules = product => !product.templateProduct && product
 
 export function printRollCapacity(product, width, version) {
   const capacity = outdoorCapacity(product, width);
-  if (version !== PRINT_ROLL_VERSION || !usesPrintRollRules(product)) return capacity;
+  if (!usesPrintRollRules(product)) return capacity;
+  if (version === LF_ROLL_CALCULATION_VERSION && product.id === 'poster-albatros') {
+    return Math.min(152, LF_CAPACITIES[product.id][width] ?? capacity);
+  }
+  if (version !== PRINT_ROLL_VERSION && !(version === LF_ROLL_CALCULATION_VERSION && product.id === 'lf-sticker-matte')) return capacity;
   const update = PRINT_ROLL_UPDATES[product.id][width];
   const configured = update && capacity === update[0] ? update[1] : capacity;
   return product.id === 'fl-280-glossy' ? configured : Math.min(152, configured);

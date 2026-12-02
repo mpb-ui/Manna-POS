@@ -1,4 +1,4 @@
-import { imageGeometry, printRollCapacity, printRollLengthLimit, supportsOutdoorAllowance } from './outdoor-sizing.js';
+import { imageGeometry, LF_ROLL_CALCULATION_VERSION, PRINT_ROLL_VERSION, printRollCapacity, printRollLengthLimit, supportsOutdoorAllowance, usesPrintRollRules } from './outdoor-sizing.js';
 import { supportsAlbatrosPlacement, albatrosPlacements, albatrosPlacementNote } from './albatros-sizing.js';
 
 export function supportsOutdoorPlacement(product) {
@@ -10,14 +10,16 @@ export function supportsLfPlacement(product) {
     && (['poster-luster', 'poster-canvas', 'lf-sticker-matte'].includes(product.id) || product.category === 'LF Sticker');
 }
 
-export const supportsRollPlacement = product => supportsAlbatrosPlacement(product) || supportsOutdoorPlacement(product) || supportsLfPlacement(product);
+export const usesLfRollPlacement = product => supportsAlbatrosPlacement(product) || supportsLfPlacement(product);
+export const supportsRollPlacement = product => usesLfRollPlacement(product) || supportsOutdoorPlacement(product);
+export const currentRollCalculationVersion = product => usesLfRollPlacement(product) ? LF_ROLL_CALCULATION_VERSION : usesPrintRollRules(product) ? PRINT_ROLL_VERSION : 1;
 export const rollPlacementNote = item => albatrosPlacementNote(item);
 
 // Physical footprint includes both allowances, even when <=5 cm is free for billing.
 // The nominal width and the product's own price basis still determine the charge.
 export function rollPlacements(product, input) {
   // LF uses the same no-allowance geometry, nominal billing and rounding as Albatros.
-  if (supportsAlbatrosPlacement(product) || supportsLfPlacement(product)) return albatrosPlacements(product, input);
+  if (usesLfRollPlacement(product)) return albatrosPlacements(product, input);
   if (!supportsOutdoorPlacement(product)) return [];
   const g = imageGeometry(product, input), allowance = g.allowanceCm;
   const step = Number(product.billingIncrement) > 0 ? Number(product.billingIncrement) : .5;
@@ -41,7 +43,8 @@ export function rollPlacements(product, input) {
 export function selectRollPlacement(product, input) {
   const best = rollPlacements(product, input)[0];
   if (!best) {
-    const capacity = Math.max(0, ...(product.widths || []).map(width => printRollCapacity(product, width, input.rollCalculationVersion)));
+    const version = input.rollCalculationVersion ?? (usesLfRollPlacement(product) ? LF_ROLL_CALCULATION_VERSION : undefined);
+    const capacity = Math.max(0, ...(product.widths || []).map(width => printRollCapacity(product, width, version)));
     const limit = capacity ? ` Lebar roll maksimum ${capacity.toLocaleString('id-ID')} cm.` : '';
     throw new Error(`Kedua arah gambar tidak muat pada roll ${product.name || 'produk'}.${limit}`);
   }

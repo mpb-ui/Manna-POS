@@ -119,7 +119,16 @@ function renderTierState(row, finish, tier) {
   });
 }
 
-export function readPrintFinishings(grid, product, dimensions, quantity, preserveLegacyUnits) {
+// Compare the selected controls with a saved draft before choosing its placement.
+export function printFinishingInputs(grid) {
+  return [...(grid?.querySelectorAll('[data-print-finish]') || [])].filter(choiceSelected).map(choice => {
+    const input = grid.querySelector(`[data-print-finish-detail="${CSS.escape(choice.value)}"] [data-finish-qty]`);
+    const key = input?.hasAttribute('data-finish-total') ? 'units' : 'unitsPerProduct';
+    return {id:choice.value, ...(input ? {[key]:input.value} : {})};
+  });
+}
+
+export function readPrintFinishings(grid, product, dimensions, quantity, preserveLegacyUnits, savedFinishings) {
   const finishing = [];
   let total = 0;
   let error = grid.querySelector('[data-print-unavailable]') ? 'Tinjau finishing yang sudah tidak tersedia.' : '';
@@ -136,6 +145,7 @@ export function readPrintFinishings(grid, product, dimensions, quantity, preserv
     choice.toggleAttribute('data-print-legacy-active', chosen && !choice.checked);
     let price = Number(finish.price || 0);
     if (chosen) {
+      const saved = savedFinishings?.find(item => item.id === finish.id);
       if (input && !input.hasAttribute('data-finish-initialized')) {
         input.value = initialUnits(finish, dimensions, quantity, legacyLine, product.templateProduct);
         input.dataset.finishInitialized = '';
@@ -147,18 +157,19 @@ export function readPrintFinishings(grid, product, dimensions, quantity, preserv
         : legacyLine ? {units:input?.value ?? 1} : {unitsPerProduct:input?.value ?? 1};
       let amount;
       try {
-        amount = calculateFinishingQuantity(finish, product, dimensions, quantity, requested, {preserveLegacyTotal:keepLegacyUnits});
+        amount = saved ? {units:saved.units, ...(saved.unitsPerProduct == null ? {} : {unitsPerProduct:saved.unitsPerProduct})}
+          : calculateFinishingQuantity(finish, product, dimensions, quantity, requested, {preserveLegacyTotal:keepLegacyUnits});
         if (input && !input.validity.valid || amount.units <= 0 && !keepLegacyUnits) throw new Error();
       } catch {
         amount = undefined;
         error ||= `Jumlah ${finish.name} tidak valid`;
       }
       const rate = amount ? finishingRateForUnits(finish, amount.units) : {price};
-      price = rate.price;
+      price = saved?.unitPrice ?? rate.price;
       const rateLabel = row.querySelector('[data-print-rate]');
       if (rateLabel) rateLabel.textContent = money(price);
       renderTierState(row, finish, rate.tier);
-      const subtotal = amount ? Math.round(amount.units * price) : 0;
+      const subtotal = amount ? saved?.subtotal ?? Math.round(amount.units * price) : 0;
       const totalLabel = row.querySelector('[data-print-subtotal]');
       if (totalLabel) totalLabel.textContent = subtotal ? money(subtotal) : '';
       const calculated = row.querySelector('[data-print-calculated]');
