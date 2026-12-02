@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { startStockTestServer, stockTestLogin } from "./helpers/stock-scan-server.js";
 
 const browserName = process.env.TEST_PRODUCT_EDITOR_BROWSER || "chromium";
 const executablePath = process.env.TEST_STOCK_SCAN_CHROME;
+const screenshots = process.env.TEST_WHOLESALE_SCREENSHOTS;
 const browserTest = { skip: browserName === "chromium" && !executablePath, timeout: 60_000 };
 
 const standardProduct = {
@@ -18,7 +22,7 @@ const standardProduct = {
 
 async function openMasterProducts(t) {
   const playwright = await import(process.env.TEST_STOCK_SCAN_PLAYWRIGHT || "playwright");
-  const base = await startStockTestServer(t);
+  const base = await startStockTestServer(t, { cwd: fileURLToPath(new URL("..", import.meta.url)) });
   const owner = await stockTestLogin(base);
   const browser = await playwright[browserName].launch(browserName === "chromium" ? {
     executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
@@ -64,7 +68,49 @@ const maximum = (row) => row.getByLabel("Maksimum grosir", { exact: true });
 const price = (row) => row.getByLabel("Harga grosir", { exact: true });
 const addTier = (scope) => scope.getByRole("button", { name: "+ Harga Grosir", exact: true });
 
-test("Grosir jumlah memakai input 80 px, menyimpan angka ribuan dan mempertahankan perhitungan POS", browserTest, async t => {
+async function verifySingleRow(scope, screenshotName) {
+  const rows = scope.locator("[data-tier]");
+  const metrics = await rows.evaluateAll(elements => elements.map(row => {
+    const bounds = row.getBoundingClientRect();
+    const controls = [...row.children].filter(control => control.getClientRects().length > 0)
+      .map(control => control.getBoundingClientRect());
+    const inputs = [...row.querySelectorAll("input")].filter(input => input.getClientRects().length > 0);
+    const clippedInputs = inputs.flatMap(input => {
+      const style = getComputedStyle(input);
+      const measure = document.createElement("span");
+      Object.assign(measure.style, {
+        position: "absolute", visibility: "hidden", whiteSpace: "pre",
+        font: style.font, fontVariantNumeric: style.fontVariantNumeric, letterSpacing: style.letterSpacing
+      });
+      measure.textContent = input.value || input.placeholder;
+      document.body.append(measure);
+      const textWidth = measure.getBoundingClientRect().width;
+      measure.remove();
+      const contentWidth = input.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+      return textWidth <= contentWidth ? [] : [{ field: input.getAttribute("aria-label"), text: measure.textContent, textWidth, contentWidth }];
+    });
+    const scrollArea = row.closest(".pe-scroll");
+    return {
+      singleRow: controls.every(box => Math.abs(box.y + box.height / 2 - (bounds.y + bounds.height / 2)) < 1),
+      fits: controls.every((box, index) => box.left >= bounds.left - 1 && box.right <= bounds.right + 1 &&
+        (index === 0 || box.left >= controls[index - 1].right - 1)) &&
+        row.scrollWidth <= row.clientWidth && scrollArea.scrollWidth <= scrollArea.clientWidth,
+      removeAtEnd: Math.abs(controls.at(-1).right - bounds.right) < 1,
+      clippedInputs
+    };
+  }));
+  assert.ok(metrics.length);
+  for (const metric of metrics) {
+    assert.deepEqual(metric, { singleRow: true, fits: true, removeAtEnd: true, clippedInputs: [] }, screenshotName);
+  }
+  if (screenshots) {
+    await mkdir(screenshots, { recursive: true });
+    await rows.first().locator("xpath=..").screenshot({ path: join(screenshots, `${screenshotName}.png`) });
+  }
+}
+
+test("Grosir jumlah tetap satu baris dan mempertahankan angka ribuan serta perhitungan POS", browserTest, async t => {
   const editor = await openMasterProducts(t);
   const { base, owner, page, dialog, production, createFixture, openProduct, saveProduct } = editor;
   const tiers = [
@@ -82,6 +128,8 @@ test("Grosir jumlah memakai input 80 px, menyimpan angka ribuan dan mempertahank
   await draftMinimum.fill("2000");
   await draftMinimum.press("Tab");
   assert.equal(await draftMinimum.inputValue(), "2.000");
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  await verifySingleRow(dialog, "tambah-produk-desktop");
   await dialog.getByRole("button", { name: "Batal", exact: true }).click();
 
   const product = await createFixture({ name: "Kertas Grosir Jumlah Uji", sku: "QA-GROSIR-JUMLAH",
@@ -123,12 +171,13 @@ test("Grosir jumlah memakai input 80 px, menyimpan angka ribuan dan mempertahank
         padding: [style.paddingLeft, style.paddingRight], fits: textWidth <= contentWidth };
     }));
     assert.deepEqual(metrics, Array.from({ length: 8 }, () => ({
-      width: 80, height: 38, type: "text", mode: "numeric", fontSize: "14px", fontWeight: "600",
+      width: 70, height: 38, type: "text", mode: "numeric", fontSize: "14px", fontWeight: "600",
       numeric: "tabular-nums", radius: "8px", border: "rgb(215, 223, 233)", alignsLeft: true,
-      padding: ["9px", "9px"], fits: true
+      padding: ["4px", "4px"], fits: true
     })));
   };
   await verifyBounds();
+  await verifySingleRow(dialog, "produk-satuan-desktop");
   assert.deepEqual(await bounds.evaluateAll(inputs => inputs.map(input => input.value)),
     ["100", "999", "1.000", "1.999", "2.000", "99.999", "100.000", ""]);
   assert.equal(await maximum(rows.last()).getAttribute("placeholder"), "Maks");
@@ -180,14 +229,7 @@ test("Grosir jumlah memakai input 80 px, menyimpan angka ribuan dan mempertahank
   assert.equal(await maximum(rows.nth(2)).inputValue(), "99.999");
   await page.setViewportSize({ width: 320, height: 800 });
   await verifyBounds();
-  const small = await rows.first().evaluate(row => ({
-    minTop: row.querySelector("[data-tier-min]").getBoundingClientRect().top,
-    priceTop: row.querySelector("[data-tier-price]").getBoundingClientRect().top,
-    fits: row.scrollWidth <= row.clientWidth &&
-      row.closest(".pe-scroll").scrollWidth <= row.closest(".pe-scroll").clientWidth
-  }));
-  assert.ok(small.priceTop > small.minTop);
-  assert.ok(small.fits);
+  await verifySingleRow(dialog, "produk-satuan-320px");
   await page.setViewportSize({ width: 1440, height: 900 });
 
   await maximum(rows.first()).fill("1.000");
@@ -232,6 +274,11 @@ test("Salin rentang grosir mempertahankan jumlah dan harga terpisah untuk varian
   const source = dialog.locator('[data-price-card="cream|one"]');
   const target = dialog.locator('[data-price-card="cream|two"]');
   const copy = scope => scope.getByRole("button", { name: "Pakai jumlah grosir yang sama", exact: true }).click();
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  await verifySingleRow(source, "varian-dengan-opsi-desktop");
+  await page.setViewportSize({ width: 320, height: 800 });
+  await verifySingleRow(source, "varian-dengan-opsi-320px");
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await copy(target);
   assert.equal(await minimum(target).first().inputValue(), "2.000");
@@ -248,6 +295,10 @@ test("Salin rentang grosir mempertahankan jumlah dan harga terpisah untuk varian
   assert.equal(await minimum(white).first().inputValue(), "2.000");
   await price(white).first().fill("7100");
   await price(white).last().fill("6700");
+  await verifySingleRow(white, "varian-tanpa-opsi-desktop");
+  await page.setViewportSize({ width: 320, height: 800 });
+  await verifySingleRow(white, "varian-tanpa-opsi-320px");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await toggleOptions.check();
   await dialog.getByLabel("Opsi 2", { exact: true }).fill("Cetak 2 Sisi");
   assert.equal(await price(target).first().inputValue(), "7.200");
@@ -283,6 +334,11 @@ test("Grosir m² dan meter lari menjaga presisi desimal dan draft saat dasar ber
     assert.equal(await min.evaluate(input => getComputedStyle(input).appearance), "textfield");
     assert.equal(await max.isVisible(), false);
     assert.equal(await min.inputValue(), "3.125");
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    await verifySingleRow(dialog, `${product.wholesaleBasis}-desktop`);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await verifySingleRow(dialog, `${product.wholesaleBasis}-320px`);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await min.focus();
     await min.hover();
     await page.mouse.wheel(0, 100);
