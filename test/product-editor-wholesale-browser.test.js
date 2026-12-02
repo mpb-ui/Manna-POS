@@ -171,7 +171,7 @@ test("Grosir jumlah tetap satu baris dan mempertahankan angka ribuan serta perhi
         padding: [style.paddingLeft, style.paddingRight], fits: textWidth <= contentWidth };
     }));
     assert.deepEqual(metrics, Array.from({ length: 8 }, () => ({
-      width: 70, height: 38, type: "text", mode: "numeric", fontSize: "14px", fontWeight: "600",
+      width: 72, height: 38, type: "text", mode: "numeric", fontSize: "14px", fontWeight: "600",
       numeric: "tabular-nums", radius: "8px", border: "rgb(215, 223, 233)", alignsLeft: true,
       padding: ["4px", "4px"], fits: true
     })));

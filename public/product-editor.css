@@ -92,7 +92,7 @@
 .pe-form .money-input>input{padding-left:36px!important}
 .pe-tier-list{margin-left:158px;container-type:inline-size}
 .pe-single-card .pe-tier-list{margin-left:170px}
-.pe-tier{display:grid;grid-template-columns:70px 7px 70px minmax(0,1fr) 20px;gap:6px;align-items:center;margin-top:8px;min-width:0}
+.pe-tier{display:grid;grid-template-columns:72px 7px 72px minmax(0,1fr) 20px;gap:6px;align-items:center;margin-top:8px;min-width:0}
 .pe-form .pe-tier>input[data-tier-min],.pe-form .pe-tier>input[data-tier-max]{
   padding-inline:4px;
   text-align:left;font-variant-numeric:tabular-nums
