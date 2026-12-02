@@ -3,6 +3,41 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import net from 'node:net';
+import { LF_ROLL_CALCULATION_VERSION } from '../public/outdoor-sizing.js';
+import { albatrosCases, whiteMatteCases } from './helpers/lf-roll-cases.js';
+import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-server.js';
+
+test('Albatros and White Matte API match each requested roll boundary, billable area and price', async t => {
+  const owner = await stockTestLogin(await startStockTestServer(t));
+  const catalogBefore = await owner.ok('/api/stock/scan/catalog');
+  const quote = items => owner.ok('/api/orders/check', 'POST', {items, includeItems:true});
+  for (const [productId, cases] of [['poster-albatros', albatrosCases], ['lf-sticker-matte', whiteMatteCases]]) {
+    for (const [imageWidthCm, imageLengthCm, capacity, billedArea, price] of cases) {
+      const item = {
+        productId, imageWidthCm, imageLengthCm, quantity:1, width:999,
+        rollCalculationVersion:2, rollPlacement:{nominalWidth:999, capacityCm:999, billingUnits:0, baseTotal:1}
+      };
+      if (!capacity) {
+        const response = await owner.request('/api/orders/check', 'POST', {items:[item]});
+        assert.equal(response.status, 400);
+        assert.match(response.body.error, /tidak muat.*152 cm/);
+        continue;
+      }
+      const result = await quote([item]);
+      const [line] = result.items;
+      const label = `${productId} ${imageWidthCm} × ${imageLengthCm}`;
+      assert.equal(result.total, price, label);
+      assert.equal(line.rollCalculationVersion, LF_ROLL_CALCULATION_VERSION, label);
+      assert.equal(line.rollPlacement.capacityCm, capacity, label);
+      assert.equal(line.rollPlacement.billingUnits, billedArea, label);
+      assert.equal(line.rollPlacement.baseTotal, undefined);
+      assert.equal(line.rollPlacement.rotated, imageWidthCm !== line.rollPlacement.acrossCm);
+      if (productId === 'poster-albatros') assert.equal(line.materials[0].materialId, `mat-lf-albatros-${capacity}`);
+    }
+  }
+  assert.equal((await quote([{productId:'lf-sticker-matte', imageWidthCm:80, imageLengthCm:120, quantity:3}])).total, 594000);
+  assert.deepEqual(await owner.ok('/api/stock/scan/catalog'), catalogBefore);
+});
 
 test('LF API recalculates all nine products and preserves snapshots, draft edits, payments, permissions and manual stock',async()=>{
   const listener=net.createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=listener.address().port;await new Promise(r=>listener.close(r));
@@ -13,6 +48,7 @@ test('LF API recalculates all nine products and preserves snapshots, draft edits
     const req=async(path,method='GET',data,session=cookie)=>{const r=await fetch(base+path,{method,headers:{cookie:session,'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});return {status:r.status,body:await r.json()}};
     const ok=async(...args)=>{const r=await req(...args);assert(r.status>=200&&r.status<300,JSON.stringify(r.body));return r.body};
     const before=(await ok('/api/bootstrap?view=stock')).inventory;
+    const scanBefore=await ok('/api/stock/scan/catalog');
     const ids=['poster-luster','poster-canvas','lf-sticker-transparent','lf-sticker-white-glossy','lf-sticker-matte','lf-sticker-sandblast-print','lf-sticker-sandblast-plain','lf-sticker-oneway-outdoor','lf-sticker-oneway-hires'];
     const items=ids.map(id=>({productId:id,imageWidthCm:100,imageLengthCm:200,allowanceCm:0,quantity:1,width:999,rollCalculationVersion:1,rollPlacement:{nominalWidth:999,usedArea:0,baseTotal:1},finishing:[]}));
     items.push({...items[0],imageWidthCm:200,imageLengthCm:100});
@@ -32,5 +68,6 @@ test('LF API recalculates all nine products and preserves snapshots, draft edits
     assert.equal((await req('/api/orders','POST',payload,op)).status,403);const restricted=(await ok('/api/bootstrap?view=projects','GET',undefined,op)).orders.find(o=>o.id===a.id);assert.equal(restricted.total,undefined);assert.equal(restricted.items[0].baseTotal,undefined);assert.equal(restricted.items[0].unitPrice,undefined);assert(restricted.items[0].rollPlacement);
     for(const item of payment.items){await ok(`/api/orders/${a.id}/items/${item.itemId}/design-pic`,'PATCH',{designPic:'Gema'});for(const status of ['CETAK','FINISHING','SELESAI'])await ok(`/api/orders/${a.id}/items/${item.itemId}/status`,'PATCH',{status});}
     const final=await ok(`/api/order-history/${a.id}`);assert.equal(final.status,'SELESAI');assert.equal(final.paidAmount,1);assert.equal(final.total,a.total);assert.deepEqual((await ok('/api/bootstrap?view=stock')).inventory,before);
+    assert.deepEqual(await ok('/api/stock/scan/catalog'),scanBefore);
   } finally {child.kill();await new Promise(r=>child.once('exit',r));}
 });

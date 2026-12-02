@@ -9,13 +9,16 @@ import { commitPhysicalStock } from '../lib/physical-stock.js';
 const state=await new Store().read(),product=state.products.find(p=>p.id==='poster-albatros');
 const input=(w,h,extra={})=>({productId:product.id,imageWidthCm:w,imageLengthCm:h,quantity:1,finishing:[],...extra});
 
-test('Albatros chooses minimum actual material in either orientation and ignores a client roll/placement override',()=>{
+test('Albatros chooses the smallest roll, then the lowest billed area, independently of a client roll or version',()=>{
  const a=calculateLine(product,input(91,101,{width:1.5,rollPlacement:{nominalWidth:.9,acrossCm:1}}));
  assert.equal(a.width,1.2);assert.equal(a.actualLength,.91);assert.equal(a.billedLength,1);assert.equal(a.baseTotal,180000);
  assert.equal(a.imageWidthCm,91);assert.equal(a.imageLengthCm,101);assert.equal(a.rollPlacement.acrossCm,101);
  assert.equal(a.materials[0].materialId,'mat-lf-albatros-125');assert.equal(a.materials[0].unitCost,product.materialSources[0].cost);
- const materialFirst=calculateLine(product,input(70,100));assert.equal(materialFirst.width,1.2);assert.equal(materialFirst.baseTotal,180000);
- const plans=albatrosPlacements(product,input(70,100));assert(plans[0].usedArea<plans.find(p=>p.nominalWidth===.9).usedArea);assert(plans[0].billingUnits>plans.find(p=>p.nominalWidth===.9).billingUnits);
+ const smallestFirst=calculateLine(product,input(70,100,{rollCalculationVersion:2}));
+ assert.equal(smallestFirst.width,.9);assert.equal(smallestFirst.baseTotal,135000);
+ const plans=albatrosPlacements(product,input(70,100));
+ assert(plans.some(plan=>plan.capacityCm>plans[0].capacityCm && plan.usedArea<plans[0].usedArea));
+ assert.equal(selectAlbatrosPlacement(product,input(70,100,{rollCalculationVersion:2})).nominalWidth,1.2);
  assert.match(albatrosPlacementNote(a),/101 × 91 cm/);
 });
 
@@ -24,7 +27,13 @@ test('swapped dimensions, ties, all widths and small/decimal lengths give identi
  for(const w of [.01,70,88,90,90.01,91,100,101,125,125.01,126,152,152.01,200])for(const h of [50,88,90,100,101,125,150,152,210]){
   const candidates=albatrosPlacements(product,input(w,h)),swapped=albatrosPlacements(product,input(h,w));
   assert.equal(candidates.length,swapped.length);
-  if(candidates.length){const a=calculateLine(product,input(w,h)),b=calculateLine(product,input(h,w));for(const k of ['width','actualLength','billedLength','baseTotal'])assert.equal(a[k],b[k]);assert.equal(a.rollPlacement.usedArea,b.rollPlacement.usedArea);assert(a.rollPlacement.acrossCm<=a.rollPlacement.capacityCm);assert.equal(a.rollPlacement.usedArea,Math.min(...candidates.map(p=>p.usedArea)));}
+  if(candidates.length){
+   const a=calculateLine(product,input(w,h)), b=calculateLine(product,input(h,w));
+   for(const k of ['width','actualLength','billedLength','baseTotal']) assert.equal(a[k],b[k]);
+   assert.equal(a.rollPlacement.usedArea,b.rollPlacement.usedArea);
+   assert(a.rollPlacement.acrossCm<=a.rollPlacement.capacityCm);
+   assert.equal(a.rollPlacement.capacityCm,[90,125,152].find(capacity=>capacity>=Math.min(w,h)));
+  }
   count++;
  }
  assert.equal(count,126);
@@ -46,8 +55,11 @@ test('invalid dimensions and no-fit are blocked; legacy length-only input and un
 test('A1 price, discounts, finishing, design, HPP and original roll stock workflow stay independent',()=>{
  const fixed=calculateLine(product,{sizeVariantId:'a1',quantity:3,finishing:[]});assert.equal(fixed.baseTotal,300000);assert.equal(fixed.rollPlacement,undefined);
  const p=structuredClone(product);p.price=200000;p.wholesaleEnabled=true;p.priceTiers=[{min:2,max:null,price:180000}];p.discount={enabled:true,type:'percent',value:10};p.finishing=[{id:'lam',name:'Laminasi',price:25000,rule:'area'}];
- const line=calculateLine(p,input(91,101,{quantity:2,fileServiceId:'DESIGN_A',fileServiceQuantity:2,finishing:[{id:'lam',units:9}]}));
- assert.equal(line.unitPrice,162000);assert.equal(line.baseTotal,388800);assert.equal(line.finishing[0].units,2.4);assert.equal(line.fileServiceTotal,50000);assert.equal(line.subtotal,498800);
+ const line=calculateLine(p,input(100,200,{quantity:2,fileServiceId:'DESIGN_A',fileServiceQuantity:2,finishing:[{id:'lam',units:9}]}));
+ assert.equal(line.wholesaleQuantity,2);assert.equal(line.unitPrice,162000);assert.equal(line.baseTotal,777600);
+ assert.equal(line.finishing[0].units,4.8);assert.equal(line.fileServiceTotal,50000);assert.equal(line.subtotal,947600);
+ const below=calculateLine(p,input(91,101,{quantity:20}));
+ assert.equal(below.unitPrice,180000);assert.equal(below.wholesaleQuantity,0.9191);
  const s=structuredClone(state),before=structuredClone(s.inventory);const order={id:'roll-order',code:'TEST',items:[{...line,itemId:'x',status:'SELESAI'}]};commitPhysicalStock(s,order);commitPhysicalStock(s,order);assert.deepEqual(s.inventory,before);
 });
 

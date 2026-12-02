@@ -6,7 +6,7 @@ import net from 'node:net';
 import { Store } from '../lib/store.js';
 import { calculateLine, calculateOrder } from '../lib/domain.js';
 import { addCartLine } from '../public/cart.js';
-import { PRINT_ROLL_VERSION } from '../public/outdoor-sizing.js';
+import { LF_ROLL_CALCULATION_VERSION, PRINT_ROLL_VERSION, printRollCapacity } from '../public/outdoor-sizing.js';
 import { printFinishingSections } from '../public/print-finishing.js';
 import { calculateFinishingQuantity, finishingQuantitySource } from '../public/finishing-pricing.js';
 import { rollConfigurationHtml } from '../public/roll-configurator.js';
@@ -42,8 +42,12 @@ test('FL 280 selects roll automatically, rotates oversize sides and caps the 320
 
 test('Albatros and LF White Matte use physical capacities up to 152 cm and keep their configured A1 price', () => {
   const quote = (p, width, length) => calculateLine(p, rollLine(p, width, length));
-  assert.equal(quote(albatros, 91, 200).rollPlacement.capacityCm, 91);
-  assert.equal(quote(albatros, 127, 200).rollPlacement.capacityCm, 127);
+  assert.deepEqual(albatros.widths.map(w => printRollCapacity(albatros, w, PRINT_ROLL_VERSION)), [91,127,152]);
+  assert.deepEqual(albatros.widths.map(w => printRollCapacity(albatros, w, LF_ROLL_CALCULATION_VERSION)), [90,125,152]);
+  assert.deepEqual(product('poster-luster').widths.map(w => printRollCapacity(product('poster-luster'), w, LF_ROLL_CALCULATION_VERSION)), [90,125,152]);
+  assert.deepEqual(matte.widths.map(w => printRollCapacity(matte, w, LF_ROLL_CALCULATION_VERSION)), [105,152]);
+  assert.equal(quote(albatros, 91, 200).rollPlacement.capacityCm, 125);
+  assert.equal(quote(albatros, 127, 200).rollPlacement.capacityCm, 152);
   const rotated = quote(matte, 125, 100);
   assert.deepEqual([rotated.rollPlacement.capacityCm, rotated.rollPlacement.rotated], [105,true]);
   for (const p of [albatros, matte]) {

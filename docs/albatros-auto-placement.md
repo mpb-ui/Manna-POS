@@ -1,25 +1,25 @@
 # Albatros — penempatan otomatis dan konfigurasi Figma
 
-Basis repository: `32c6577f763370e175173f0c36c08536dec3c73b`. Referensi visual: CSS ekspor Figma `Pasted text(8).txt`, 16 Oktober 2026. Scope produk `poster-albatros`, dengan dasar harga m². Outdoor, Luster, Sticker, dan produk lain mempertahankan perhitungannya.
+Referensi visual rilis awal adalah ekspor Figma `Pasted text(8).txt` pada 16 Oktober 2026. Albatros Meteran memakai [algoritme penempatan LF bersama](lf-auto-placement.md). Outdoor memakai algoritmenya sendiri.
 
 ## Aturan
 
 Untuk Meteran dengan ukuran gambar asli, frontend dan backend menggunakan modul bersama `public/albatros-sizing.js`:
 
 1. Bandingkan kedua arah gambar terhadap seluruh pilihan lebar Albatros yang terkonfigurasi; kapasitas aktual saat ini 90/125/152 cm untuk lebar nominal 0,9/1,2/1,5 m.
-2. Pilih kapasitas roll × panjang aktual terkecil (estimasi per lembar). Jika sama, pilih luas tagihan terkecil, lalu lebar nominal terkecil, lalu dimensi penempatan sebagai penentu yang konsisten.
+2. Ambil roll fisik terkecil yang memuat salah satu orientasi. Pada roll itu, dahulukan luas tagihan terkecil, lalu luas bahan fisik terpakai terkecil. Lebar nominal dan dimensi penempatan memecahkan seri.
 3. Harga/HPP tetap memakai lebar nominal × panjang ditagihkan × jumlah. Panjang mengikuti kelipatan produk (saat ini 10 cm) dan minimum 1 m yang sudah berlaku. Harga produk, grosir, promo, finishing, biaya design, dan BOM tidak diubah.
 4. Memutar urutan input menghasilkan harga/roll/pemakaian yang sama. Urutan ukuran asli tetap disimpan. Lebihan tidak diperkenalkan pada LF Albatros, mengikuti perilaku LF existing.
 5. Jika kedua arah tidak muat, tampilkan pesan dan blokir penambahan; API juga menolak. Tidak otomatis membuat sambungan atau mengubah produk.
 6. A1 tetap memakai varian dan harga per lembar dari Master Data. A1 tidak diubah menjadi tagihan meteran dan tidak diberi asumsi dimensi baru pada data produksi.
 
-Prioritas pemakaian bahan dapat menghasilkan tagihan lebih tinggi daripada pilihan lain akibat pembulatan. Contoh tarif katalog Rp150.000/m²: ukuran 70×100 cm memakai roll 125 cm sepanjang70 cm (0,875m²), dengan tagihan nominal1,2×minimum1m = Rp180.000. Alternatif roll90cm sepanjang100cm memakai0,9m² dengan tagihan Rp135.000. Ini mengikuti keputusan pemilik: hemat bahan terlebih dahulu. Estimasi bukan nesting beberapa gambar, bukan pemantauan sisa roll, dan bukan pengurangan stok m².
+Ukuran 70 × 100 cm memakai roll 90 cm dengan tagihan 0,9 m². Pada tarif Rp150.000/m², total satu lembar Rp135.000. Ukuran 91 × 200 cm beralih ke roll 125 cm, dan 126 × 200 cm beralih ke roll 152 cm. Jika lebar input melebihi kapasitas, gambar masih dapat diputar ketika sisi lain muat melintang.
 
 ## Penyimpanan dan kompatibilitas
 
-Backend memilih ulang dari ukuran asli; pilihan lebar dan snapshot penempatan dari client tidak dipercaya. Item baru menyimpan `rollPlacement` versi1 beserta `rollCalculationVersion`. Ukuran asli/akhir tetap terpisah dari `acrossCm`/`alongCm`; `actualLength` dan `billedLength` mengikuti arah penempatan yang dipilih.
+Backend menghitung penempatan dari ukuran asli. Item baru menyimpan `rollCalculationVersion: 3` dan bentuk snapshot `rollPlacement` versi 1. Ukuran asli tersimpan terpisah dari `acrossCm` dan `alongCm`. Panjang aktual dan tertagih mengikuti orientasi yang dipilih.
 
-Tidak ada migrasi, perubahan saldo, seed, atau modifikasi histori saat membaca data. Input historis tanpa ukuran asli tetap didukung. Pada edit draft lama yang ukuran, jumlah, dan lebar lamanya tidak berubah, penempatan lama dipertahankan; konfigurasi baru atau repeat dengan ukuran asli memakai perhitungan baru. Catatan dokumen berasal dari snapshot, sehingga tidak dihitung ulang saat mencetak histori.
+Kapasitas 91 dan 127 cm tersedia untuk membaca dan membandingkan snapshot versi 2. Draft lama menggunakan penempatan, harga dan sumber bahan tersimpan selama input yang menentukan harga sama. Perubahan konfigurasi yang memengaruhi harga memakai versi 3. Repeat Order memakai versi 3 saat ukuran asli tersedia. Dokumen historis memakai snapshot invoice.
 
 A1 pernah masuk jalur adaptasi lebar roll saat dikonversi ke keranjang edit/repeat. Kondisi ini diperbaiki: varian ukuran tetap dikecualikan dari adaptasi meteran.
 
@@ -35,7 +35,7 @@ Footer putih sticky, bayangan sesuai referensi, nominal24px, tombol utama50px di
 
 Ukuran asli dan penempatan tampil di keranjang, detail, nota/SPK, serta PDF PO. Harga total tetap satu per invoice.
 
-## Validasi
+## Validasi rilis awal
 
 - Seluruh197 automated tests lulus (191 existing + 5 unit tests baru + 1 API integration test).
 - 126 kombinasi ukuran/dimensi terbalik, batas kapasitas, desimal, pembulatan, seri pilihan, nol/invalid/no-fit, pilihan bahan vs harga, A1, grosir/promo/finishing/design, draft lama, repeat, HPP, serta stok fisik roll.
