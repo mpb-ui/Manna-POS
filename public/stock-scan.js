@@ -64,11 +64,7 @@ function focusReader() {
 
 function revealActiveMaterial() {
   const row = document.activeElement.closest(".scan-row") || rowElements.get(draft.activeId);
-  if (!row) return;
-  const visible = list.getBoundingClientRect();
-  const item = row.getBoundingClientRect();
-  if (item.top < visible.top) list.scrollTop += item.top - visible.top;
-  else if (item.bottom > visible.bottom) list.scrollTop += item.bottom - visible.bottom;
+  row?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function syncLayout() {
@@ -124,13 +120,17 @@ function renderRows(available, editable) {
     element.remove();
     rowElements.delete(id);
   }
+  let position = 0;
   for (const [id, row] of draft.items) {
     let element = rowElements.get(id);
     if (!element) {
       element = document.createElement("li");
       element.className = "scan-row";
       element.innerHTML = `
-        <div><strong></strong><span class="muted"></span><span class="muted" hidden></span></div>
+        <div class="scan-item-label">
+          <span class="scan-row-index" aria-hidden="true"></span>
+          <div><strong></strong><span class="muted"></span><span class="muted" hidden></span></div>
+        </div>
         <div class="balance"><span class="muted">Saldo</span><strong></strong></div>
         <div class="scan-stepper">
           <button type="button" data-quantity-step="-1">−</button>
@@ -141,11 +141,14 @@ function renderRows(available, editable) {
       rowElements.set(id, element);
       rows.append(element);
     }
-    const [details, balance, stepper, remove] = element.children;
+    const [label, balance, stepper, remove] = element.children;
+    const [index, details] = label.children;
     const [name, info, reason] = details.children;
     const [decrement, quantity, increment] = stepper.children;
     const unitAndName = `${row.unit} ${row.name}`;
     const step = scanQuantityStep(row);
+    const ordinal = String(++position);
+    if (index.textContent !== ordinal) index.textContent = ordinal;
     element.classList.toggle("active", id === draft.activeId);
     name.textContent = row.name;
     info.textContent = scanMaterialInfo(row);
@@ -433,10 +436,13 @@ async function handleBarcode(code) {
   }
   if (material.counted) throw new Error(`${material.name} sudah dihitung. Koreksi saldo awal tersedia di Stok Bahan.`);
   await registerDraft();
-  if (version !== identityVersion) return;
-  const alreadyStaged = draft.items.has(scanItemId(material));
-  stageScannedMaterial(draft, material);
-  message(`${material.name} ${alreadyStaged ? "aktif kembali" : "terbaca"}.`);
+  if (version !== identityVersion || !acceptsScan(draft) || pending) return;
+  const { quantity, unit } = stageScannedMaterial(draft, material);
+  message(`${material.name} · ${stockAmount(quantity, unit)}`);
+  if (frames.length) {
+    render();
+    revealActiveMaterial();
+  }
 }
 
 function makePending() {
@@ -562,13 +568,10 @@ reader.addEventListener("keydown", async event => {
   if (event.key !== "Enter" || event.isComposing) return;
   event.preventDefault();
   if (event.repeat || !acceptsScan(draft) || pending || !ready) return;
-  const code = reader.value;
+  const code = reader.value.trim();
+  // Consume the input on Enter. Duplicate terminators see an empty field.
   reader.value = "";
-  if (!code.trim()) return;
-  if (frames.length >= 20) {
-    message("Scanner masih memproses antrean. Pindai ulang kode terakhir setelah siap.", "error");
-    return;
-  }
+  if (!code) return;
   frames.push(code);
   if (reading) return;
   const version = identityVersion;

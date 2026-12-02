@@ -29,6 +29,11 @@ function differentStockIdentity(before, after) {
     || before.stockMethod === "ROLL" && before.rollWidthCm !== after.rollWidthCm;
 }
 
+function assertScanQuantity(draft, item, quantity) {
+  const valid = draft.direction === "OPENING" ? validOpeningQuantity : validScanQuantity;
+  if (!valid(quantity, item)) throw new Error(`Jumlah ${item.unit} tidak valid. Periksa satuan dan ketelitian jumlah.`);
+}
+
 export function stageScannedMaterial(draft, material) {
   if (!acceptsScan(draft)) return;
   const id = scanItemId(material);
@@ -36,16 +41,20 @@ export function stageScannedMaterial(draft, material) {
   const current = draft.items.get(id);
   if (!current && draft.items.size >= MAX_SCAN_ITEMS) throw new Error("Satu transaksi dapat memuat maksimal 50 jenis bahan.");
   if (current && (current.identityChanged || differentStockIdentity(current, material))) throw new Error("Metode atau satuan bahan berubah. Hapus dari draft lalu scan ulang.");
-  draft.items.set(id, { ...material, quantity: current?.quantity ?? 1, invalidQuantity: current?.invalidQuantity, reason: current?.reason });
+  const quantity = Number(((current?.quantity ?? 0) + 1).toFixed(4));
+  assertScanQuantity(draft, material, quantity);
+  const item = { ...material, quantity, invalidQuantity: undefined, reason: current?.reason };
+  draft.items.set(id, item);
   draft.activeId = id;
   draft.phase = "SCANNING";
+  return item;
 }
 
 export function setScanQuantity(draft, id, quantity) {
   if (!acceptsScan(draft)) return;
   const item = draft.items.get(id);
   if (!item) throw new Error("Scan barcode bahan sebelum memilih jumlah.");
-  if (!(draft.direction === "OPENING" ? validOpeningQuantity : validScanQuantity)(quantity, item)) throw new Error(`Jumlah ${item.unit} tidak valid. Periksa satuan dan ketelitian jumlah.`);
+  assertScanQuantity(draft, item, quantity);
   item.quantity = quantity;
   delete item.invalidQuantity;
   draft.activeId = id;

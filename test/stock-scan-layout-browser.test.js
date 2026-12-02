@@ -73,6 +73,7 @@ test("Stock Scan langsung aktif dan memindahkan daftar yang sama setelah enam SK
   };
   const checkLayout = async (size, expanded) => {
     assert.equal(await list.locator(".scan-row").count(), size);
+    assert.deepEqual(await list.locator(".scan-row-index").allTextContents(), Array.from({ length: size }, (_, i) => String(i + 1)));
     assert.equal(await list.evaluate(element => element === window.originalScanList), true);
     assert.equal(await page.getByRole("heading", { name: "Bahan Discan" }).isVisible(), expanded);
     assert.equal(await list.evaluate(element => element.parentElement.id), expanded ? "scan-materials" : "scan-reader");
@@ -115,11 +116,27 @@ test("Stock Scan langsung aktif dan memindahkan daftar yang sama setelah enam SK
   const [first] = rollSkus;
   await read(barcode(first));
   await checkLayout(1, false);
+  assert.deepEqual(await row(first).locator(".scan-row-index").evaluate(index => {
+    const css = getComputedStyle(index);
+    return [css.width, css.fontFamily.split(",")[0], css.fontSize, css.fontWeight, css.color, css.textAlign,
+      css.fontVariantNumeric, getComputedStyle(index.parentElement).columnGap];
+  }), ["24px", "Inter", "14px", "600", "rgb(82, 98, 122)", "center", "tabular-nums", "12px"]);
   await shot("02-satu-bahan");
-  await read(control("quantity", 100));
-  await read(barcode(first));
+  const firstQuantity = row(first).getByRole("spinbutton");
+  assert.equal(await firstQuantity.inputValue(), "1");
+  for (let quantity = 2; quantity <= 6; quantity++) {
+    await read(barcode(first));
+    assert.equal(await firstQuantity.inputValue(), String(quantity));
+  }
   await checkLayout(1, false);
-  assert.equal(await row(first).getByRole("spinbutton").inputValue(), "100");
+  assert.equal(await row(first).evaluate(element => getComputedStyle(element).backgroundColor), "rgb(237, 244, 255)");
+  await read(control("quantity", 100));
+  assert.equal(await firstQuantity.inputValue(), "100");
+  await read(barcode(first));
+  assert.equal(await firstQuantity.inputValue(), "101");
+  await read(control("quantity", 100));
+  await checkLayout(1, false);
+  assert.equal(await firstQuantity.inputValue(), "100");
   // Keep a realistic draft in all layout examples.
   await read(control("quantity", 3));
   await read(staff.barcode);
@@ -163,11 +180,17 @@ test("Stock Scan langsung aktif dan memindahkan daftar yang sama setelah enam SK
   assert.equal(await list.evaluate(element => element.scrollTop), 0);
   assert.equal(await page.evaluate(() => window.scrollY), scrollY);
   assert.equal(await row(first).evaluate(element => element.classList.contains("active")), true);
+  assert.equal(await firstQuantity.inputValue(), "4");
+  assert.equal(await row(first).locator(".scan-row-index").textContent(), "1");
+  await checkOutgoing();
   await checkLayout(10, true);
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  for (const sku of rollSkus.slice(5).reverse()) await remove(sku);
+  for (const sku of rollSkus.slice(6).reverse()) await remove(sku);
+  await remove(rollSkus[1]);
   await checkLayout(5, false);
+  assert.equal(await row(rollSkus[2]).locator(".scan-row-index").textContent(), "2");
+  assert.equal(await row(rollSkus[5]).locator(".scan-row-index").textContent(), "5");
   await checkOutgoing();
   assert.equal(await note.inputValue(), "Siapkan bahan untuk produksi pagi.");
   assert.equal(await page.locator("#scan-staff").textContent(), staff.name);
@@ -180,7 +203,7 @@ test("Stock Scan langsung aktif dan memindahkan daftar yang sama setelah enam SK
   await read(barcode("SCN-KEMASAN"));
   await read(control("reason", "INTERNAL"));
   const quantity = row(paper).getByRole("spinbutton");
-  await quantity.fill("100000");
+  await quantity.fill("99997");
   assert.match(await row(paper).locator(".balance").textContent(), /100\.000 lbr/);
   assert.doesNotMatch(await row(paper).locator(":scope > div").first().textContent(), /\d+ cm/);
   await context.setOffline(true);
@@ -194,24 +217,30 @@ test("Stock Scan langsung aktif dan memindahkan daftar yang sama setelah enam SK
   }, stockUpdatedKey);
   await renewSession("admin", "4321");
   await checkLayout(7, true);
-  assert.equal(await quantity.inputValue(), "100000");
+  assert.equal(await quantity.inputValue(), "99997");
   assert.equal(await quantity.evaluate(input => input === document.activeElement), true);
   const beforeTablet = requests.length;
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.waitForFunction(() => !document.querySelector(".scan-kiosk").classList.contains("is-expanded"));
   await checkLayout(7, false);
   assert.equal(requests.length, beforeTablet);
-  assert.equal(await quantity.inputValue(), "100000");
+  assert.equal(await quantity.inputValue(), "99997");
   assert.equal(await quantity.evaluate(input => input === document.activeElement), true);
   await quantity.press("Tab");
   await reader.focus();
-  assert.match(await page.locator("#scan-quantity-totals").textContent(), /100\.000 lembar · 1 pack/);
+  assert.match(await page.locator("#scan-quantity-totals").textContent(), /99\.997 lembar · 1 pack/);
   await read(barcode(paper));
   await shot("08-tablet");
   await page.setViewportSize({ width: 390, height: 844 });
   await checkLayout(7, false);
   await read(barcode(paper));
   assert.ok(await quantity.evaluate(input => input.clientWidth >= 55));
+  assert.ok(await row(paper).evaluate(element => {
+    const card = element.closest("#scan-draft-list").getBoundingClientRect();
+    const row = element.getBoundingClientRect();
+    return row.top >= Math.max(0, card.top) - 1 && row.bottom <= Math.min(card.bottom, innerHeight) + 1;
+  }));
+  await checkOutgoing();
   await shot("09-mobile");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForFunction(() => document.querySelector(".scan-kiosk").classList.contains("is-expanded"));
