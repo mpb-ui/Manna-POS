@@ -1,5 +1,6 @@
 import { customerPhone, customerNameKey } from './customer-identity.js';
 import { taxAdjustment, taxWithheld } from './order-tax.js';
+import { setFieldRequired } from './form-validation.js';
 
 export function paymentDepositAmounts({ total, paid = 0, balance = 0, use = true, planned, received = 0, withholding = 0, po = false }) {
   const outstanding = Math.max(0, total - paid);
@@ -61,7 +62,11 @@ export async function mountCustomerPayment({ form, order, initial, api, can, uid
     balanceAfter.querySelector('strong').textContent = money(balance() - n.used);
     dueLabel.textContent = po ? 'Sisa Tagihan PO' : 'Perlu Dibayar';
     dueTotal.textContent = formatAmount(n.due);
-    methods.forEach(method => { method.required = !po && parseMoney(amount.value) > 0; });
+    const requiresMethod = !po && parseMoney(amount.value) > 0;
+    for (const method of methods) {
+      setFieldRequired(method, requiresMethod);
+      method.disabled = po;
+    }
     remaining.textContent = money(n.remaining);
     status.textContent = po ? 'PO / Tempo' : depositExcess ? 'Lebih Bayar' : chooseMethod ? 'Pilih Metode' :
       n.remaining ? (partiallyPaid ? 'Bayar Sebagian' : 'Belum Lunas') : 'Lunas';

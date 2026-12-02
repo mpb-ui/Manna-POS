@@ -21,6 +21,7 @@ import { canUseProductFinishing } from './finishing-availability.js';
 import { normalizeSaleUnit, normalizeSaleUnitOptions, saleUnitBasis, productSaleUnit, defaultWholesaleBasis } from './sale-units.js';
 import { invoiceDiscount, settledOrder, discountPrintLines } from './order-discount.js';
 import { bindPaymentDiscount } from './payment-discount-ui.js';
+import { installFormValidation, setFieldRequired } from './form-validation.js';
 import { paymentDialogHtml } from './payment-dialog.js';
 import { createHomeCampaignUI } from './home-campaign-ui.js';
 import { homeProductsHtml } from './pos-home.js';
@@ -1844,7 +1845,7 @@ function bindPaymentForm(detail, order, initial) {
   const paymentRequestId = crypto.randomUUID();
   const form = detail.querySelector("#payment-form");
   const discountSection = detail.querySelector(".payment-discount-summary");
-  const methods = [...form.querySelectorAll('input[name="method"]')];
+  const { amount, poNumber } = form.elements;
   bindMoneyInputs(form);
   const discountController = bindPaymentDiscount(form, discountSection, order, { parseMoney, formatMoneyValue });
   const paymentOrder = discountController.order;
@@ -1858,11 +1859,10 @@ function bindPaymentForm(detail, order, initial) {
     const po = input.value === "PO";
     form.querySelector("#payment-fields").classList.toggle("hidden", po);
     form.querySelector("#po-fields").classList.toggle("hidden", !po);
-    methods.forEach(method => { method.disabled = po; });
-    form.elements.amount.required = !po;
-    form.elements.amount.disabled = po;
+    setFieldRequired(amount, !po);
+    amount.disabled = po;
     if (taxInput) taxInput.disabled = po;
-    form.elements.poNumber.required = po;
+    setFieldRequired(poNumber, po);
     confirmButton.textContent = po ? 'Catat Pembayaran PO' : 'Konfirmasi Pembayaran';
     form.dispatchEvent(new CustomEvent('payment:totalchange'));
   }));
@@ -2491,15 +2491,7 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape' && (d
 document.querySelector('.top-brand').onclick = event => { event.preventDefault(); document.querySelector(`.nav-item[data-view="${firstAllowedView()}"]`)?.click(); };
 document.querySelector("#refresh-btn").onclick = load;
 document.querySelector("#today").textContent = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Makassar" }).format(new Date());
-document.addEventListener("invalid", (event) => {
-  if (event.target.validity?.valueMissing) event.target.setCustomValidity("Kolom tidak boleh kosong");
-}, true);
-document.addEventListener("input", (event) => {
-  if (typeof event.target.setCustomValidity === "function") event.target.setCustomValidity("");
-}, true);
-document.addEventListener("change", (event) => {
-  if (typeof event.target.setCustomValidity === "function") event.target.setCustomValidity("");
-}, true);
+installFormValidation(document);
 document.querySelector('#login-username').addEventListener('input',()=>{const form=document.querySelector('#login-form');clearInterval(form._countdown);form._countdown=null;form.querySelector('[type=submit]').disabled=false;form.querySelector('[data-security-error]').textContent='';});
 document.querySelector('#login-form').addEventListener('submit',async event=>{
   event.preventDefault();const form=event.target,button=form.querySelector('[type=submit]');if(button.disabled)return;button.disabled=true;form.querySelector('[data-security-error]').textContent='';
