@@ -1,4 +1,4 @@
-import { grossUpQuote, taxRateBps } from './order-tax.js';
+import { grossUpQuote, taxRateBps, taxWithheld } from './order-tax.js';
 import { inventoryNotice } from './inventory-cycle.js';
 import { invoiceDetailHtml, invoicePaymentHistoryHtml, invoicePickupAllowed } from './invoice-detail.js';
 import { closeProjectItems, openProjectItem } from './project-item-ui.js';
