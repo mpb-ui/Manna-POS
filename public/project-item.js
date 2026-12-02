@@ -1,9 +1,10 @@
 import { historyProductRows } from './order-history-detail.js';
 import { rollPlacementNote } from './roll-placement.js';
 import { sheetSpecification } from './sheet-calculator.js';
+import { READY_FOR_PICKUP_LABEL } from './item-workflow.js';
 
 export const PRODUCTION_STATUSES = ['DESAIN', 'CETAK', 'FINISHING', 'SELESAI'];
-export const productionStatusLabel = status => ({DESAIN:'Design',CETAK:'Proses Cetak',FINISHING:'Finishing',SELESAI:'Selesai'})[status] || status;
+export const productionStatusLabel = status => ({DESAIN:'Design',CETAK:'Proses Cetak',FINISHING:'Finishing',SELESAI:READY_FOR_PICKUP_LABEL})[status] || status;
 export const canMoveProduction = (user, current, target) => PRODUCTION_STATUSES.includes(current) && PRODUCTION_STATUSES.includes(target) &&
   (user.permissions?.includes('projects.status') || user.role === 'CASHIER' && user.permissions?.includes('orders.pickup') && current === 'FINISHING' && target === 'SELESAI');
 

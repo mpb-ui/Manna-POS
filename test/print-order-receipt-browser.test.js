@@ -56,8 +56,14 @@ test("Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual", {
       method: "TRANSFER", requestId: `receipt-payment-${index}`, ...scenario.payment
     });
     await owner.ok(path + "/design-pic", "PATCH", { designPic: "Gema" });
-    for (const status of ["CETAK", "FINISHING", "SELESAI"]) await owner.ok(path + "/status", "PATCH", { status });
-    if (scenario.pickedUp) await owner.ok(path + "/status", "PATCH", { status: "DIAMBIL" });
+    let ready;
+    for (const status of ["CETAK", "FINISHING", "SELESAI"]) ready = await owner.ok(path + "/status", "PATCH", { status });
+    if (scenario.pickedUp) {
+      const [item] = ready.items;
+      await owner.ok(`${path}/items/${item.itemId}/pickup`, "POST", {
+        source: "STATUS_ORDER", pickedUpBy: "Pengambil Uji", expectedStatusEnteredAt: item.statusEnteredAt
+      });
+    }
     return order;
   }
   const orders = [];

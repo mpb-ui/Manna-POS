@@ -89,9 +89,16 @@ test("workflow per item: akses, produk identik, timeline, stok konkuren, pembaya
       const consumption=stock.stockMethod === "ROLL" ? 0 : used.filter(s=>s.sku===stock.sku || s.materialId && s.materialId===stock.materialId).reduce((sum,s)=>sum+Number(s.units||0),0);
       assert.equal(after.inventory.find(s=>s.sku===stock.sku).quantity,stock.quantity-consumption);
     }
-    for (const item of order.items) assert.ok(order.timeline.some(t=>t.itemId===item.itemId && /Selesai/.test(t.message)));
-    const blocked=await request(`/api/orders/${order.id}/status`,"PATCH",{status:"DIAMBIL"});assert.equal(blocked.status,409);assert.equal(blocked.body.code,"UNPAID_PICKUP_CONFIRMATION");
-    order=await ok(`/api/orders/${order.id}/status`,"PATCH",{status:"DIAMBIL",confirmUnpaid:true});assert.equal(order.paidAmount,1);assert.ok(order.items.every(i=>i.status==="DIAMBIL"));
+    for (const item of order.items) assert.ok(order.timeline.some(t=>t.itemId===item.itemId && /Siap Diambil/.test(t.message)));
+    const bypass = await request(`/api/orders/${order.id}/status`, "PATCH", { status: "DIAMBIL", confirmUnpaid: true });
+    assert.equal(bypass.status, 400); assert.equal(bypass.body.code, "ITEM_PICKUP_REQUIRED");
+    for (const item of order.items) {
+      const fields = { source: "STATUS_ORDER", pickedUpBy: "Pelanggan", expectedStatusEnteredAt: item.statusEnteredAt };
+      const blocked = await request(path(item, "pickup"), "POST", fields);
+      assert.equal(blocked.status, 409); assert.equal(blocked.body.code, "UNPAID_PICKUP_CONFIRMATION");
+      order = await ok(path(item, "pickup"), "POST", { ...fields, confirmUnpaid: true });
+    }
+    assert.equal(order.paidAmount,1);assert.ok(order.items.every(i=>i.status==="DIAMBIL"));
     assert.deepEqual((await ok("/api/bootstrap")).inventory,after.inventory);
     const report=await ok("/api/reports?from=2026-01-01&to=2027-01-01");assert.equal(report.summary.orders,1);assert.equal(report.summary.sales,total);assert.equal(report.summary.paid,1);assert.equal(report.summary.outstanding,total-1);
   } finally { child.kill(); await new Promise(resolve => child.once("exit", resolve)); }

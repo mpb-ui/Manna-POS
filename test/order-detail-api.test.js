@@ -63,9 +63,12 @@ test("deadline semua status dibatasi Owner/Kasir dan pickup belum lunas memerluk
       assert.equal(updated.status, status); assert.match(updated.timeline[0].message, /Deadline diubah/);
     }
     const before = (await ok("/api/bootstrap")).orders.find(o => o.id === order.id);
-    const blocked = await request(`/api/orders/${order.id}/status`, "PATCH", { status: "DIAMBIL" });assert.equal(blocked.status, 409);assert.equal(blocked.body.code, "UNPAID_PICKUP_CONFIRMATION");
+    const [readyItem] = before.items;
+    const pickupPath = `/api/orders/${order.id}/items/${readyItem.itemId}/pickup`;
+    const pickup = { source: "STATUS_ORDER", pickedUpBy: "Pengambil", expectedStatusEnteredAt: readyItem.statusEnteredAt };
+    const blocked = await request(pickupPath, "POST", pickup);assert.equal(blocked.status, 409);assert.equal(blocked.body.code, "UNPAID_PICKUP_CONFIRMATION");
     assert.equal((await ok("/api/bootstrap")).orders.find(o => o.id === order.id).status, "SELESAI");
-    const picked = await ok(`/api/orders/${order.id}/status`, "PATCH", { status: "DIAMBIL", confirmUnpaid: true });
+    const picked = await ok(pickupPath, "POST", { ...pickup, confirmUnpaid: true });
     assert.equal(picked.status, "DIAMBIL");assert.equal(picked.paidAmount, 1);assert.equal(picked.total, before.total);assert.equal(picked.paymentStatus, "BELUM_LUNAS");assert.equal(picked.stockCommitted, true);assert.ok(picked.timeline.some(t => /belum lunas dikonfirmasi/.test(t.message)));
     const after = await ok(`/api/orders/${order.id}/deadline`, "PATCH", { deadline: "2026-10-09T10:00:00+08:00" });assert.equal(after.status, "DIAMBIL");
   } finally { child.kill(); await new Promise(resolve => child.once("exit", resolve)); }

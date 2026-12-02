@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { filterOrderHistory, historyStatus, historyDay, paymentReceipts, historyStatusSummary, historyPaymentMethods } from "../public/order-history.js";
 import { paymentReceiptHtml } from "../public/payment-documents.js";
 import { migrateOrderHistoryAccess, ROLE_PRESETS } from "../lib/access.js";
+import { STATUS_LABEL } from "../lib/domain.js";
 
 test("history retains one invoice for distinct jobs and filters every historical stage", () => {
   const order = { id: "one", code: "INV-01", createdAt: "2026-10-10T17:00:00Z", customerName: "Customer", phone: "08123", total: 100, paidAmount: 30, paymentConfirmed: true, status: "DESAIN", items: [{ productName: "Mug", status: "DESAIN" }, { productName: "Mug", status: "FINISHING" }] };
@@ -55,6 +56,22 @@ test("mixed statuses stay compact while retaining all product stages in the acce
   const summary = historyStatusSummary(order, { DESAIN: "Operator Design", FINISHING: "Finishing" });
   assert.equal(summary.label, "2 status"); assert.equal(summary.tone, "mixed");
   assert.match(summary.title, /1 Operator Design/); assert.match(summary.title, /1 Finishing/);
+});
+
+test("pickup progress keeps the production stage until all remaining items are ready", () => {
+  const invoice = (id, status, ...statuses) => ({ id, status, items: statuses.map(status => ({ status })) });
+  const ready = invoice("ready", "SELESAI", "SELESAI", "SELESAI");
+  const partial = invoice("partial", "SELESAI", "DIAMBIL", "SELESAI", "SELESAI");
+  const printing = invoice("printing", "CETAK", "CETAK", "DIAMBIL", "FINISHING");
+  const picked = invoice("picked", "DIAMBIL", "DIAMBIL", "DIAMBIL");
+  assert.equal(historyStatus(ready, STATUS_LABEL), "Siap Diambil");
+  assert.equal(historyStatusSummary(partial, STATUS_LABEL).label, "Diambil Sebagian");
+  assert.equal(historyStatusSummary(partial, STATUS_LABEL).progress, "1 dari 3 produk telah diambil");
+  assert.equal(historyStatusSummary(printing, STATUS_LABEL).label, "Proses Cetak");
+  assert.equal(historyStatusSummary(printing, STATUS_LABEL).progress, "1 dari 3 produk telah diambil");
+  assert.equal(historyStatus(picked, STATUS_LABEL), "Pesanan Diambil");
+  assert.deepEqual(filterOrderHistory([ready, partial, printing, picked], { status: "DIAMBIL_SEBAGIAN" }), [partial]);
+  assert.deepEqual(filterOrderHistory([ready, partial, printing, picked], { status: "CETAK" }), [printing]);
 });
 
 test("payment receipts preserve transaction-time balances and skip PO", () => {

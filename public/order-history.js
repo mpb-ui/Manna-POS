@@ -1,9 +1,12 @@
 import { settledOrder } from './order-discount.js';
+import { partialPickup, PARTIAL_PICKUP_FILTER, PARTIAL_PICKUP_LABEL } from './order-pickup.js';
 export const historyPaymentStatus = order => ["BATAL","CANCELLED","CANCELED"].includes(order.status)?"DIBATALKAN":settledOrder(order) ? "LUNAS" : order.paymentConfirmed || Number(order.paidAmount || 0) > 0 ? "BELUM_LUNAS" : "BELUM_BAYAR";
 export const historyDraft = order => order.status === "DRAFT" || !order.confirmed && !order.confirmedAt && !order.paymentConfirmed && Number(order.paidAmount || 0) === 0 && order.status === "MENUNGGU_PEMBAYARAN";
 export const historyDay = value => value && Number.isFinite(Date.parse(value)) ? new Date(Date.parse(value) + 8 * 3600000).toISOString().slice(0, 10) : "";
 export function historyStatus(order, labels) {
   if (historyDraft(order)) return "Draft";
+  const pickup = partialPickup(order);
+  if (pickup) return pickup.remainingReady ? PARTIAL_PICKUP_LABEL : labels[order.status] || order.status;
   const counts = new Map();
   for (const item of order.items || []) { const status = item.status || order.status; counts.set(status, (counts.get(status) || 0) + 1); }
   return counts.size > 1 ? `Sedang diproses · ${[...counts].map(([status, count]) => `${count} ${labels[status] || status}`).join(" · ")}` : labels[order.status] || order.status;
@@ -29,6 +32,8 @@ export function historyLastPaymentMethod(order) {
 
 export function historyStatusSummary(order, labels) {
   const title = historyStatus(order, labels);
+  const pickup = partialPickup(order);
+  if (pickup) return { label: title, title, tone: pickup.remainingReady ? "diambil" : String(order.status).toLowerCase(), progress: pickup.progress };
   const statuses = new Set((order.items || []).map(item => item.status || order.status));
   const mixed = !historyDraft(order) && statuses.size > 1;
   return { label: mixed ? `${statuses.size} status` : title, title, tone: historyDraft(order) ? "draft" : mixed ? "mixed" : String(order.status).toLowerCase() };
@@ -60,7 +65,9 @@ export function filterOrderHistory(orders, filters = {}, { money = true } = {}) 
   return orders.filter(order => {
     const day = historyDay(order.createdAt);
     if (filters.from && day < filters.from || filters.to && day > filters.to) return false;
-    if (filters.status === "DRAFT" ? !historyDraft(order) : filters.status && !(order.items || []).some(item => (item.status || order.status) === filters.status) && order.status !== filters.status) return false;
+    if (filters.status === PARTIAL_PICKUP_FILTER) {
+      if (!partialPickup(order)?.remainingReady) return false;
+    } else if (filters.status === "DRAFT" ? !historyDraft(order) : filters.status && !(order.items || []).some(item => (item.status || order.status) === filters.status) && order.status !== filters.status) return false;
     if (filters.payment && (filters.payment === "BELUM_LUNAS" ? !["BELUM_BAYAR","BELUM_LUNAS"].includes(historyPaymentStatus(order)) : historyPaymentStatus(order) !== filters.payment)) return false;
     if (filters.method && !historyPaymentMethods(order).includes(filters.method)) return false;
     return historySearchMatch(order, query, money);
