@@ -3,13 +3,12 @@ import { candidateRollPrice, usesPrintAreaTier } from './product-pricing.js';
 import { LF_ROLL_CALCULATION_VERSION, printRollCapacity, printRollLengthLimit } from './outdoor-sizing.js';
 const n = value => Number(value).toLocaleString('id-ID', {maximumFractionDigits:4});
 const money = value => new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(value);
-import { configurationBadge as badge, configurationDesign, configurationNotes } from './product-configurator.js';
 
-export function rollConfigurationHtml(product, {escapeHtml:h, finishing, files, designStep, options=''}) {
+export function rollConfigurationHtml(product, {escapeHtml:h, section, options = ''}) {
   const outdoor = supportsOutdoorPlacement(product);
   const rollVersion = currentRollCalculationVersion(product);
   const variants = [{id:'custom',label:'Meteran'}, ...(product.fixedSizeVariants || [])];
-  return `<div class="product-config"><section class="roll-size print-size ${outdoor ? 'outdoor-auto-size' : ''}"><h3>${badge(1)}<span>${outdoor ? 'CETAK' : 'UKURAN'}</span></h3><div class="config-section-content">
+  const content = `
     ${product.fixedSizeVariants?.length ? `<div class="chips roll-size-options" role="group" aria-label="Pilihan ukuran">${variants.map((v,i)=>`<div class="chip"><input type="radio" name="size-variant" id="size-variant-${product.id}-${v.id}" value="${h(v.id)}" ${i?'':'checked'}><label for="size-variant-${product.id}-${v.id}"><span class="radio-chip-copy"><strong>${h(v.label)}</strong>${v.price!=null?`<small>${money(v.price)}</small>`:''}</span></label></div>`).join('')}</div>` : ''}
     <div data-size-custom class="print-roll-fields">
       <div class="roll-dimensions ${outdoor ? 'outdoor-auto-dimensions' : ''}">
@@ -26,11 +25,8 @@ export function rollConfigurationHtml(product, {escapeHtml:h, finishing, files, 
     <p class="roll-fixed-info hidden" data-roll-fixed-info>Harga mengikuti ukuran yang dipilih, per lembar.</p>
     ${options}
     <div data-print-wholesale></div>
-    <p class="roll-error hidden" data-roll-error role="status" aria-live="polite"></p>
-    </div></section>
-    ${finishing}
-    ${configurationDesign(designStep, files)}
-    ${configurationNotes()}</div>`;
+    <p class="roll-error hidden" data-roll-error role="status" aria-live="polite"></p>`;
+  return section(outdoor ? 'CETAK' : 'UKURAN', content, { className: outdoor ? 'roll-size outdoor-auto-size' : 'roll-size' });
 }
 
 export function bindRollDetails(scope) {
@@ -49,8 +45,9 @@ export function syncRollConfigurator(scope, product, line) {
   const error = scope.querySelector('[data-roll-error]'), target = scope.querySelector('[data-roll-plan]');
   const outdoor = supportsOutdoorPlacement(product);
   const lf = usesLfRollPlacement(product);
-  const invalidQuantity = !Number.isSafeInteger(Number(scope.querySelector('#quantity').value)) || Number(scope.querySelector('#quantity').value)<1;
-  const message=line.placementError || line.finishingError || (invalidQuantity?'Jumlah produk harus bilangan bulat minimal 1':!Number.isSafeInteger(line.previewTotal)?'Nilai perhitungan terlalu besar':'');
+  const quantity = Number(scope.querySelector('#quantity').value);
+  const validQuantity = Number.isSafeInteger(quantity) && quantity >= 1;
+  const message = line.placementError || line.finishingError || (validQuantity && !Number.isSafeInteger(line.previewTotal) ? 'Nilai perhitungan terlalu besar' : '');
   error.textContent=message; error.classList.toggle('hidden',!message);
   scope.querySelector('#add-item').disabled=Boolean(message);
   const fixed=Boolean(line.sizeVariantId);

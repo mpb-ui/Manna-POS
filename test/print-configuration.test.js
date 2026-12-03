@@ -10,7 +10,7 @@ import { LF_ROLL_CALCULATION_VERSION, PRINT_ROLL_VERSION, printRollCapacity } fr
 import { printFinishingSections } from '../public/print-finishing.js';
 import { calculateFinishingQuantity, finishingQuantitySource } from '../public/finishing-pricing.js';
 import { rollConfigurationHtml } from '../public/roll-configurator.js';
-import { configurationActions } from '../public/product-configurator.js';
+import { configurationActions, configurationSections } from '../public/product-configurator.js';
 import { secureFetch as fetch } from './helpers/http.js';
 
 const catalog = await new Store().read();
@@ -131,21 +131,32 @@ test('Kisscut uses entered area; Master Data supports linear, area and perimeter
 });
 
 test('finishing cards and roll details represent the actual product options', () => {
-  const render = p => printFinishingSections(p, 2, String).html;
+  const render = (p, options) => printFinishingSections(p, configurationSections().section, String, options);
   assert.match(render(paper), /LAMINATING[\s\S]*CUTTING[\s\S]*FINISHING/);
   const finishOnly = render({...paper, finishing:paper.finishing.filter(finish => finish.type === 'FINISHING')});
   assert.match(finishOnly, /Tanpa Finishing/);
   assert.doesNotMatch(finishOnly, /Tanpa (Laminating|Cutting)/);
-  const outdoor = printFinishingSections(banner, 2, String, {outdoor:true}).html;
+  const outdoor = render(banner, {outdoor:true});
   assert.match(outdoor, /Potong Pas Gambar<\/strong><small data-print-price hidden>/);
   assert.match(outdoor, /Lebihan Saja/);
   assert.match(outdoor, /Jumlah Seaming Lem per lembar \(m lari\)/);
-  assert.equal(printFinishingSections({...banner, finishing:[]}, 2, String, {outdoor:true}).html, '');
-  const modal = rollConfigurationHtml(banner, {escapeHtml:String, finishing:outdoor, files:'', designStep:3});
+  assert.equal(render({...banner, finishing:[]}, {outdoor:true}), '');
+  const modal = rollConfigurationHtml(banner, {escapeHtml:String, section:configurationSections().section});
   assert.match(modal, /data-print-roll="1">110 cm/);
   assert.match(modal, /<summary aria-controls="roll-plan">Detail perhitungan/);
   assert.match(modal, /data-print-wholesale[\s\S]*data-roll-error/);
-  assert.match(configurationActions('<input id="quantity">'), /print-action-bar[\s\S]*id="quantity"[\s\S]*id="add-item"/);
+  assert.match(configurationActions('<input id="quantity">'), /sticky-quantity-footer[\s\S]*id="quantity"[\s\S]*id="add-item"/);
+});
+
+test('section numbers follow rendered options, finishing groups, and the design toggle', () => {
+  const { section, design } = configurationSections();
+  assert.equal(section('UKURAN', ''), '');
+  const finishing = printFinishingSections(paper, section, String);
+  assert.match(finishing, /aria-hidden="true">1<\/span><span>LAMINATING/);
+  assert.match(finishing, /aria-hidden="true">2<\/span><span>CUTTING/);
+  assert.equal(design(''), '');
+  assert.match(design('<input type="checkbox">'), /aria-hidden="true">4<\/span><input/);
+  assert.match(configurationSections().design('<input type="checkbox">'), /aria-hidden="true">1<\/span><input/);
 });
 
 test('sumber jumlah eksplisit mengalahkan fallback lama dalam katalog apa pun', () => {

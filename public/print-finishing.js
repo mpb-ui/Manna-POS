@@ -1,4 +1,3 @@
-import { configurationSection } from './product-configurator.js';
 import { exclusiveFinishingType, groupFinishingTypes } from './finishing-types.js';
 import { activeFinishing } from './finishing-availability.js';
 import { calculateFinishingQuantity, finishingQuantitySource, finishingRateForUnits, finishingUnit } from './finishing-pricing.js';
@@ -63,14 +62,14 @@ function finishingDetails(finish, product, h, legacyLine) {
   </div>`;
 }
 
-export function printFinishingSections(product, start, h, {outdoor = false, legacyLine = false, previous = []} = {}) {
+export function printFinishingSections(product, section, h, {outdoor = false, legacyLine = false, previous = []} = {}) {
   const finishes = (product.finishing || []).filter(activeFinishing);
   const missing = previous.filter(saved => !finishes.some(finish => finish.id === saved.id));
-  if (!finishes.length && !missing.length) return {html:'', next:start};
+  if (!finishes.length && !missing.length) return '';
   const allowance = outdoor && finishes.find(isAllowance);
   // Keep the existing position of Laminating above Cutting on the print cards.
   const groups = groupFinishingTypes(finishes).sort((a, b) => Number(b.id === 'LAMINATING') - Number(a.id === 'LAMINATING'));
-  const sections = groups.map((group, index) => {
+  const sections = groups.map(group => {
     const exclusive = exclusiveFinishingType(group.id);
     const name = `name="finish-${group.id}"`;
     const none = exclusive ? `<label class="print-finish-choice">
@@ -95,12 +94,12 @@ export function printFinishingSections(product, start, h, {outdoor = false, lega
       <div class="print-finish-options" role="${exclusive ? 'radiogroup' : 'group'}" aria-label="${group.label}">${none}${keep}${cards.join('')}</div>
       ${group.items.map(finish => finishingDetails(finish, product, h, legacyLine && !finish.quantitySource)).join('')}
       </div>`;
-    return configurationSection(start + index, group.label.toUpperCase(), content, {className:'print-finish-section'});
+    return section(group.label.toUpperCase(), content, {className:'print-finish-section'});
   });
   const notice = missing.length ? `<div class="roll-error" data-print-unavailable>
     <p>Finishing tersimpan yang sudah tidak tersedia: ${missing.map(item => h(item.name || item.id)).join(', ')}.</p>
     <button type="button" class="text-button" data-print-remove-unavailable>Hapus finishing tersebut dari item ini</button></div>` : '';
-  return {html:`<div id="finishing-grid" class="print-finishing-grid" ${legacyLine ? 'data-legacy-finish-line' : ''}>${sections.join('')}${notice}</div>`, next:start + groups.length};
+  return `<div id="finishing-grid" class="print-finishing-grid" ${legacyLine ? 'data-legacy-finish-line' : ''}>${sections.join('')}${notice}</div>`;
 }
 
 function choiceSelected(choice) {

@@ -25,21 +25,16 @@ export function wholesalePriceRows(tiers, retailPrice, basis = 'quantity') {
 
 export function updateWholesalePrices({ scope, product, line, fixedVariant, materialVariant, combination }) {
   const printField = scope?.querySelector('[data-print-wholesale]');
-  const field = printField || scope?.querySelector('.quantity-field');
+  const field = printField || scope?.querySelector('[data-product-wholesale]');
   if (!field) return;
   const tiers = effectivePriceTiers(product, fixedVariant, materialVariant, combination, line);
   let details = field.querySelector('.wholesale-prices');
-  if (!tiers.length && !printField) { details?.remove(); field.classList.remove('has-wholesale-prices'); return; }
-  field.classList.add('has-wholesale-prices');
+  if (!tiers.length && !printField) { details?.remove(); return; }
   if (!details) {
     details = document.createElement('details'); details.className = 'wholesale-prices';
     details.innerHTML = '<summary><span class="wholesale-current">Harga Satuan <strong></strong> <span class="wholesale-price-unit"></span></span><span class="wholesale-expand"><span>Lihat semua</span><span class="wholesale-chevron ui-chevron" aria-hidden="true"></span></span></summary><p class="wholesale-quantity-note" data-wholesale-quantity></p><table aria-label="Tingkat harga produk"><thead><tr><th scope="col">JUMLAH</th><th scope="col">HARGA SATUAN</th></tr></thead><tbody></tbody></table><small class="wholesale-discount-note hidden">Harga tabel sebelum diskon produk.</small>';
     details.addEventListener('toggle', () => { details.querySelector('.wholesale-expand > span').textContent = details.open ? 'Tutup' : 'Lihat semua'; });
-    if (printField) field.append(details);
-    else {
-      const control = field.querySelector('.sheet-quantity-row') || field.querySelector('.quantity-control');
-      control.after(details);
-    }
+    field.append(details);
   }
   const storedUnit = fixedVariant && !product.groupedProduct ? 'lembar' : product.unitName || 'lembar';
   const quantityUnit = /^lbr$/i.test(storedUnit) ? 'lembar' : storedUnit;

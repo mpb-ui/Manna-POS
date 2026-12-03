@@ -142,6 +142,11 @@ test('POS menyamakan Laminating HVS dan AP150 dari Master Data, serta menandai t
   await button('Tutup konfigurasi').click();
 
   await open(legacy);
+  assert.equal(await dialog.locator('.configurator-body #quantity').count(), 0);
+  assert.equal(await dialog.locator('.sticky-quantity-footer #quantity').count(), 1);
+  assert.deepEqual(await dialog.locator('.config-step').allTextContents(), ['1', '2']);
+  assert.deepEqual(await dialog.locator('.config-section h3').allTextContents(), ['1FINISHING']);
+  assert.equal(await dialog.locator('#design-enabled').isChecked(), false);
   await select(legacyFee.id);
   assert.equal(await choice(legacyFee.id).getAttribute('type'),'checkbox');
   await detail(legacyFee.id).locator('[data-finish-qty]').fill('3');

@@ -53,7 +53,7 @@ import { currentRollCalculationVersion, supportsRollPlacement, supportsOutdoorPl
 import { hasPreviousLfCalculation, retainsLfDraftPrice } from "./lf-draft-pricing.js";
 import { rollConfigurationHtml, syncRollConfigurator, bindRollDetails } from "./roll-configurator.js";
 import { printFinishingInputs, printFinishingSections, readPrintFinishings, restorePrintFinishings, bindPrintFinishings } from "./print-finishing.js";
-import { configurationSection, configurationDesign, configurationNotes, configurationActions, bindConfigurationNotes } from "./product-configurator.js";
+import { configurationSections, configurationNotes, configurationActions, bindConfigurationNotes, usesStickyQuantityFooter } from "./product-configurator.js";
 import { bindShirtStockSelection } from "./dtf-stock-selection.js";
 import { MAX_DTF_VARIANTS, dtfSizeSurcharge, dtfLinePrice, dtfWholesaleTier } from "./dtf-variants.js";
 import { dtfProductEditor } from "./dtf-product-editor.js";
@@ -552,14 +552,13 @@ function productBase(product, width, length, quantity, fixedVariant = null, mate
   const unitPrice = promoPrice(product, originalUnitPrice);
   return { billed, units, wholesaleQuantity:pricingQuantity, total: units * unitPrice, unitPrice, originalUnitPrice, tier, discountApplied: unitPrice < originalUnitPrice };
 }
-function quantitySelectorHtml(unit = "Lembar") {
-  if (/^lbr$/i.test(unit)) unit = "lembar";
-  const product = selectedProduct();
+function quantitySelectorHtml(product) {
+  const unit = purchaseUnit(product).replace(/^lbr$/i, "lembar");
   const min = minimumQuantity(product), first = firstPurchaseQuantity(product), multiple = purchaseMultiple(product);
-  return `<div class="quantity-field"><span>Jumlah produk</span><div class="quantity-control"><div class="qty-stepper"><button type="button" data-product-minus aria-label="Kurangi jumlah produk">−</button><input id="quantity" type="number" min="${min}" step="1" value="${first}" aria-label="Jumlah produk"><button type="button" data-product-plus aria-label="Tambah jumlah produk">+</button></div><b>${escapeHtml(unit)}</b></div>${min>1?`<small class="minimum-help">Minimum pembelian ${min} ${escapeHtml(unit)}</small>`:""}${multiple>1?`<small class="minimum-help">Kelipatan pembelian ${multiple} ${escapeHtml(unit)}</small><p class="minimum-help hidden" data-purchase-adjustment role="status"></p>`:""}<p class="minimum-error hidden" data-minimum-error role="status"></p></div>`;
+  return `<div class="quantity-field"><span>Jumlah Produk</span><div class="quantity-control"><div class="qty-stepper"><button type="button" data-product-minus aria-label="Kurangi jumlah produk">−</button><input id="quantity" type="number" inputmode="numeric" min="${min}" step="1" value="${first}" aria-label="Jumlah produk"><button type="button" data-product-plus aria-label="Tambah jumlah produk">+</button></div></div>${min>1?`<small class="minimum-help">Minimum pembelian ${min} ${escapeHtml(unit)}</small>`:""}${multiple>1?`<small class="minimum-help">Kelipatan pembelian ${multiple} ${escapeHtml(unit)}</small><p class="minimum-help hidden" data-purchase-adjustment role="status"></p>`:""}<p class="minimum-error hidden" data-minimum-error role="status"></p></div>`;
 }
 
-function imageMeasurementHtml(product, includeQuantity = true) {
+function imageMeasurementHtml(product) {
   const outdoor = supportsOutdoorAllowance(product);
   const width = `<label class="field"><span>Lebar gambar</span><span class="input-with-unit"><input id="image-width" type="number" min="0.01" step="any" value="${Number(product.widths[0] || 1) * 100}" required><b>cm</b></span></label>`;
   const length = '<label class="field"><span>Panjang gambar</span><span class="input-with-unit"><input id="image-length" type="number" min="0.01" step="any" value="100" required><b>cm</b></span></label>';
@@ -568,22 +567,22 @@ function imageMeasurementHtml(product, includeQuantity = true) {
   const rows = outdoor
     ? `<div class="measurement-row outdoor-width-row">${width}<label class="field allowance-field"><span>Lebihan / sisi</span><span class="input-with-unit"><input id="allowance" type="number" min="0" step="any" value="0" required aria-label="Lebihan per sisi"><b>cm</b></span></label>${material}</div><div class="measurement-row outdoor-length-row">${length}${billed}</div>`
     : `<div class="measurement-row image-dimension-row">${width}${length}${billed}</div><div class="measurement-row material-dimension-row">${material}</div>`;
-  return `<div class="image-measurements${outdoor ? ' outdoor-measurements' : ''}">${rows}${includeQuantity ? quantitySelectorHtml() : ""}</div>`;
+  return `<div class="image-measurements${outdoor ? ' outdoor-measurements' : ''}">${rows}</div>`;
 }
 
-function fixedSizeMeasurementHtml(product, includeQuantity = true) {
+function fixedSizeMeasurementHtml(product) {
   const hasCustomSize = product.priceBasis !== "unit";
   const options = [
     ...(hasCustomSize ? [{ id: "custom", label: "Meteran", price: null }] : []),
     ...(product.fixedSizeVariants || [])
   ];
   const chips = options.map((variant, index) => `<div class="chip size-variant-chip"><input type="radio" name="size-variant" id="size-variant-${product.id}-${variant.id}" value="${variant.id}" ${index === 0 ? "checked" : ""}><label for="size-variant-${product.id}-${variant.id}"><strong>${escapeHtml(variant.label)}</strong>${variant.price ? `<small>${rupiah.format(variant.price)}</small>` : ""}</label></div>`).join("");
-  const customFields = hasCustomSize ? `<div class="fixed-size-custom" data-size-custom>${imageMeasurementHtml(product, false)}</div>` : "";
-  return `<div class="field full"><span>Pilih varian</span><div class="chips size-variant-options">${chips}</div></div>${customFields}${includeQuantity ? quantitySelectorHtml(product.groupedProduct ? product.unitName || "unit" : "Lembar") : ''}`;
+  const customFields = hasCustomSize ? `<div class="fixed-size-custom" data-size-custom>${imageMeasurementHtml(product)}</div>` : "";
+  return `<div class="field full"><span>Pilih varian</span><div class="chips size-variant-options">${chips}</div></div>${customFields}`;
 }
 
 function choiceGroupsHtml(product) {
-  return (product.choiceGroups || []).map((group) => `<div class="variant-choice-group"><span class="variant-label">${escapeHtml(group.label)}</span><div class="chips exclusive-choice-options">${(group.options || []).map((option, index) => `<div class="chip exclusive-choice"><input type="radio" name="choice-${group.id}" id="choice-${product.id}-${group.id}-${option.id}" value="${option.id}" ${index === 0 ? "checked" : ""}><label for="choice-${product.id}-${group.id}-${option.id}"><i aria-hidden="true"></i>${escapeHtml(option.label)}</label></div>`).join("")}</div><small>Hanya satu pilihan yang dapat dipilih.</small></div>`).join("");
+  return (product.choiceGroups || []).filter(group => group.options?.length).map((group) => `<div class="variant-choice-group"><span class="variant-label">${escapeHtml(group.label)}</span><div class="chips exclusive-choice-options">${group.options.map((option, index) => `<div class="chip exclusive-choice"><input type="radio" name="choice-${group.id}" id="choice-${product.id}-${group.id}-${option.id}" value="${option.id}" ${index === 0 ? "checked" : ""}><label for="choice-${product.id}-${group.id}-${option.id}"><i aria-hidden="true"></i>${escapeHtml(option.label)}</label></div>`).join("")}</div><small>Hanya satu pilihan yang dapat dipilih.</small></div>`).join("");
 }
 
 function materialVariantOptionsHtml(product) {
@@ -601,6 +600,7 @@ function subVariantOptionsHtml(product) {
   if (!product.hasMaterialVariants || !product.subVariants?.length) return "";
   return availableVariants(product).map((variant, variantIndex) => {
     const enabled = product.subVariants.filter((sub) => variant.combinations?.find((item) => item.subVariantId === sub.id && item.active !== false));
+    if (!enabled.length) return "";
     return `<div class="field full material-sub-options ${variantIndex ? "hidden" : ""}" data-sub-options-for="${escapeHtml(variant.id)}"><span>${escapeHtml(product.subVariantLabel || "Sub-varian")} *</span><div class="chips">${enabled.map((sub, index) => { const combo = variant.combinations.find((item) => item.subVariantId === sub.id); const price = combo.price ?? variant.price ?? product.price; return `<div class="chip size-variant-chip"><input type="radio" name="sub-variant" id="sub-variant-${escapeHtml(product.id)}-${escapeHtml(variant.id)}-${escapeHtml(sub.id)}" value="${escapeHtml(sub.id)}" ${!variantIndex && !index ? "checked" : ""}><label for="sub-variant-${escapeHtml(product.id)}-${escapeHtml(variant.id)}-${escapeHtml(sub.id)}"><strong>${escapeHtml(sub.label)}</strong><small>${rupiah.format(price)}</small></label></div>`; }).join("")}</div></div>`;
   }).join("");
 }
@@ -669,7 +669,7 @@ function a3ConfigurationOptionsHtml(selected) {
   const sides = selected?.a3Kind === "paper" && selected.a3Family && ["1S","2S"].includes(selected.a3Side) ? `<div class="a3-field"><span>Sisi cetak</span><div class="chips">${["1S", "2S"].map((side) => {
     const option = curated.find((item) => item.a3Family === selected.a3Family && item.a3Variant === selected.a3Variant && item.a3PrintMode === selected.a3PrintMode && item.a3Side === side);
     return `<button type="button" class="a3-option ${selected.id === option?.id ? "active" : ""}" data-a3-side="${side}" aria-pressed="${selected.id === option?.id}" ${option ? "" : "disabled"}><span class="radio-chip-copy"><strong>Cetak ${side === "1S" ? "1 Sisi" : "2 Sisi"}</strong>${option ? `<small>${rupiah.format(option.price)}</small>` : ""}</span></button>`;
-  }).join("")}</div></div>` : selected.a3Kind === "sticker" && selected.a3Family ? `<p class="a3-sticker-price">${escapeHtml(selected.category)} · ${rupiah.format(selected.price)} ${escapeHtml(selected.unitLabel || "/lembar")}</p>` : "";
+  }).join("")}</div></div>` : "";
   return `${variantsHtml}${printModes}${sides}`;
 }
 
@@ -720,7 +720,9 @@ function templateOptionsHtml(product) {
     return `<div class="chip"><input type="radio" name="template-size" id="size-${size.id}" value="${size.width}x${size.length}" ${index === 0 ? "checked" : ""}><label for="size-${size.id}"><strong>${escapeHtml(size.label)}</strong><small>${rupiah.format(Math.round(total))}</small></label></div>`;
   }).join("");
   const designs = (product.designTemplates || []).map((code, index) => `<div class="chip template-chip"><input type="radio" name="template-design" id="template-${code}" value="${code}" ${index === 0 ? "checked" : ""}><label for="template-${code}"><span class="template-thumb template-tone-${index % 5 + 1}" aria-hidden="true"><i>${code.split("-")[0]}</i></span><span><strong>${code}</strong><small>+ ${rupiah.format(product.templateDesignPrice || 35000)}</small></span></label></div>`).join("");
-  return `<div class="template-variant-block"><span class="variant-label">A. Pilih Ukuran</span><div class="chips">${sizes}</div></div><div class="template-variant-block"><span class="variant-label">B. Pilih Design Template</span><div class="template-design-grid">${designs}</div></div>${quantitySelectorHtml()}`;
+  const sizeOptions = sizes ? `<div class="template-variant-block"><span class="variant-label">${designs ? "A. " : ""}Pilih Ukuran</span><div class="chips">${sizes}</div></div>` : "";
+  const designOptions = designs ? `<div class="template-variant-block"><span class="variant-label">${sizes ? "B. " : ""}Pilih Design Template</span><div class="template-design-grid">${designs}</div></div>` : "";
+  return sizeOptions + designOptions;
 }
 
 const homeCampaignUI=createHomeCampaignUI({state,root,api,e:escapeHtml,money:n=>rupiah.format(n),moneyField,bindMoneyInputs,parseMoney,toast,header:masterHeader,bindHeader:bindMasterTabs,load,onProduct:openProductConfigurator,timeToInput:localDateTimeInput,timeToIso:makassarInputToIso});
@@ -752,34 +754,53 @@ const usesPrintConfiguration = product => !product.dtfShirt && !product.template
 const designFollowsProductQuantity = product => usesPrintConfiguration(product)
   && !(configurationEditingLine?.fileServicePrice && configurationEditingLine.fileServiceQuantityPerProduct == null);
 
+function configurationOptionsHtml(product, section, printConfig) {
+  const material = materialVariantOptionsHtml(product) + subVariantOptionsHtml(product);
+  const choices = choiceGroupsHtml(product);
+  if (supportsRollPlacement(product)) return rollConfigurationHtml(product, { escapeHtml, section, options: material + choices });
+
+  const measurement = product.templateProduct ? templateOptionsHtml(product) : product.fixedSizeVariants?.length
+    ? fixedSizeMeasurementHtml(product) : product.priceBasis !== "unit" ? imageMeasurementHtml(product) : "";
+  const printChoices = product.a3Kind ? a3ConfigurationOptionsHtml(product) : "";
+  const options = printChoices + measurement + material + choices;
+  const stickerPrice = product.a3Kind === "sticker" && product.a3Family
+    ? `<p class="a3-sticker-price">${escapeHtml(product.category)} · ${rupiah.format(product.price)} ${escapeHtml(product.unitLabel || "/lembar")}</p>` : "";
+  const note = String(product.note || "");
+  const displayNote = supportsOutdoorAllowance(product) ? note.replace(/Minimum\s+1\s*[×x]\s*1\s*m\.?\s*/gi, "") : note;
+  const productNote = displayNote && !printConfig ? `<p class="product-note" id="product-note">${escapeHtml(displayNote)}</p>` : "";
+  const wholesale = printConfig && (options || product.finishing?.length)
+    ? '<div data-print-wholesale></div>' : '<div data-product-wholesale></div>';
+  const calculator = product.sheetCalculatorEnabled ? sheetCalculatorHtml(product) : "";
+  const extra = stickerPrice + productNote + wholesale + calculator;
+  if (!options) return extra;
+
+  let title = "PILIHAN VARIAN";
+  if (product.a3Kind || a3CategoryKind(categoryId(product.category)) || isPaperProductCategory(product.category)) title = "CETAK";
+  else if (measurement && !material && !choices && !product.designTemplates?.length) title = "UKURAN";
+  else if (material && !measurement && !choices) {
+    const variantType = String(product.variantType || "Varian Bahan");
+    title = variantType === "Varian Ukuran" ? "UKURAN" : escapeHtml(variantType.toUpperCase());
+  }
+  return section(title, options + extra, { className: calculator ? "sheet-config-layout" : "" });
+}
+
 function productConfigurationHtml(product) {
   if (product.dtfShirt) return dtfShirtConfigurationHtml(product);
-  if (configurationEditingLine && plainRetailLine(configurationEditingLine) && allowsQuickQuantity(product) && !product.finishing.length) return `<div class="product-config">${configurationSection(1,"JUMLAH",quantitySelectorHtml(product.unitName || "pcs"))}${configurationNotes()}${configurationActions()}</div>`;
+  if (configurationEditingLine && plainRetailLine(configurationEditingLine) && allowsQuickQuantity(product) && !product.finishing.length) {
+    return `<div class="product-config"><div data-product-wholesale></div>${configurationNotes()}</div>`;
+  }
+  const { section, design } = configurationSections();
   const printConfig = usesPrintConfiguration(product);
-  const printFinishing = printFinishingSections(product, 2, escapeHtml, {
+  const rollConfig = supportsRollPlacement(product);
+  const main = configurationOptionsHtml(product, section, printConfig);
+  const finishing = printFinishingSections(product, section, escapeHtml, {
     outdoor: supportsOutdoorPlacement(product),
     legacyLine: !printConfig,
     previous: configurationEditingLine?.productId === product.id ? configurationEditingLine.finishing : []
   });
-  if (supportsRollPlacement(product)) return rollConfigurationHtml(product, {
-    escapeHtml, finishing:printFinishing.html, designStep:printFinishing.next, files:fileServicesHtml(product),
-    options:materialVariantOptionsHtml(product)+subVariantOptionsHtml(product)+choiceGroupsHtml(product)
-  });
-  const isUnit = product.priceBasis === "unit";
-  const hasMaterialChoice = product.hasMaterialVariants && product.materialVariants?.length && !product.templateProduct && !product.fixedSizeVariants?.length;
-  const unitQuantity = quantitySelectorHtml(product.unitName || "unit");
-  const areaQuantity = quantitySelectorHtml();
-  const measurement = product.templateProduct ? templateOptionsHtml(product) : product.fixedSizeVariants?.length
-    ? fixedSizeMeasurementHtml(product, !printConfig) : isUnit ? hasMaterialChoice || printConfig ? "" : unitQuantity : imageMeasurementHtml(product, !hasMaterialChoice && !printConfig);
-  const measurementTitle = product.templateProduct ? "PILIHAN VARIAN" : printConfig ? "CETAK" : "UKURAN & JUMLAH";
-  const productNote = String(supportsOutdoorAllowance(product) ? String(product.note || "").replace(/Minimum\s+1\s*[×x]\s*1\s*m\.?\s*/gi, "") : product.note || "");
-  const measurementContent = `${product.a3Kind ? a3ConfigurationOptionsHtml(product) : ""}${measurement}${materialVariantOptionsHtml(product)}${subVariantOptionsHtml(product)}${hasMaterialChoice && !printConfig ? isUnit ? unitQuantity : areaQuantity : ""}${choiceGroupsHtml(product)}${productNote && !printConfig ? `<p class="product-note" id="product-note">${escapeHtml(productNote)}</p>` : ""}${printConfig ? '<div data-print-wholesale></div>' : ''}`;
-  const main = configurationSection(1, measurementTitle, measurementContent + (product.sheetCalculatorEnabled ? sheetCalculatorHtml(product) : ''), {className:product.sheetCalculatorEnabled?'sheet-config-layout':''});
-  const finishingError = printFinishing.html ? '<p class="roll-error hidden" data-print-error role="status"></p>' : '';
-  const design = product.productKind === PRODUCT_KIND.MERCHANDISE || product.templateProduct || product.a3Kind === "ready"
-    ? "" : configurationDesign(printFinishing.next, fileServicesHtml(product));
-  const content = `${main}${printFinishing.html}${finishingError}${design}${configurationNotes()}`;
-  return `<div class="product-config">${content}${printConfig ? '' : configurationActions()}</div>`;
+  const finishingError = finishing && !rollConfig ? '<p class="roll-error hidden" data-print-error role="status"></p>' : '';
+  const hasDesign = rollConfig || (product.productKind !== PRODUCT_KIND.MERCHANDISE && !product.templateProduct && product.a3Kind !== "ready");
+  return `<div class="product-config">${main}${finishing}${finishingError}${design(hasDesign ? fileServicesHtml(product) : "")}${configurationNotes()}</div>`;
 }
 
 function dtfShirtSizes(product,color) {
@@ -804,10 +825,11 @@ function dtfShirtRowHtml(product,index,saved) {
 }
 
 function dtfShirtConfigurationHtml(product) {
+  const { section } = configurationSections();
   const packages = `<div class="dtf-packages" role="group" aria-label="Paket sablon">${product.dtfPackages.map((pack, index) => `<div class="chip"><input type="radio" name="dtf-package" id="dtf-package-${escapeHtml(pack.id)}" value="${escapeHtml(pack.id)}" ${index === 0 ? "checked" : ""}><label for="dtf-package-${escapeHtml(pack.id)}"><strong>${escapeHtml(pack.label)}</strong><small><span class="config-price">${rupiah.format(pack.price)}</span> / kaos</small></label></div>`).join("")}</div>`;
   const notice = inventoryNotice(state.inventoryCycle?.status);
   const variants = `<div id="dtf-shirt-rows">${dtfShirtRowHtml(product,0)}</div><button id="add-shirt-row" type="button" class="secondary dtf-add-row">+ Tambah kombinasi warna/ukuran</button><p class="product-note">Stok mengikuti warna dan ukuran. Tambahan harga ukuran, jika ada, dihitung per kaos.</p><div class="dtf-stock-feedback" data-dtf-stock-feedback hidden><span id="dtf-stock-feedback-message" data-dtf-stock-message role="status" aria-live="polite"></span><button type="button" class="text-button" data-dtf-stock-retry hidden>Cek ulang stok</button></div><p class="dtf-stock-help">Stok tersedia memperhitungkan pesanan aktif dan kaos di keranjang.</p>${notice ? `<p class="dtf-stock-help">${escapeHtml(notice)}</p>` : ''}`;
-  return `<div class="product-config">${configurationSection(1, "PILIH PAKET SABLON", packages)}${configurationSection(2, "WARNA, UKURAN & JUMLAH KAOS", variants)}${configurationNotes()}${configurationActions()}</div>`;
+  return `<div class="product-config">${section("PILIH PAKET SABLON", packages)}${section("WARNA, UKURAN & JUMLAH KAOS", variants)}${configurationNotes()}${configurationActions()}</div>`;
 }
 
 function renderPos({ animateTotal = false, preserveCheckout = false } = {}) {
@@ -1263,15 +1285,18 @@ function updatePreview() {
   if (finalSize) finalSize.textContent = Number.isFinite(line.finalImageWidthCm) ? `Ukuran termasuk lebihan: ${line.finalImageWidthCm.toLocaleString("id-ID")} × ${line.finalImageLengthCm.toLocaleString("id-ID")} cm${line.allowanceCm > 0 && line.allowanceCm <= 5 ? " · Lebihan tidak menambah panjang tagihan" : ""}` : "";
   const billedInput = document.querySelector("#billed-length");
   if (billedInput) billedInput.value = `${line.billedLength} m`;
+  const unit = purchaseUnit(product).replace(/^lbr$/i, "lembar");
+  const quantityLabel = `${line.quantity} ${unit}`;
   document.querySelector("#item-price").textContent = line.placementError || line.finishingError ? '—' : rupiah.format(line.previewTotal);
-  document.querySelector("#formula-text").textContent = fixedPrintPrice !== null
-    ? `${line.width} × ${line.length} m · ${line.quantity} × ${rupiah.format(fixedPrintPrice)} · ${line.templateDesign} + ${rupiah.format(line.templateDesignTotal)}`
+  document.querySelector("#formula-text").textContent = usesPrintConfiguration(product)
+    ? [line.sizeVariantLabel, quantityLabel].filter(Boolean).join(" · ")
+    : fixedPrintPrice !== null
+    ? `${line.width} × ${line.length} m · ${quantityLabel} × ${rupiah.format(fixedPrintPrice)} · ${line.templateDesign} + ${rupiah.format(line.templateDesignTotal)}`
     : line.sizeVariantId
-    ? `${line.sizeVariantLabel} × ${line.quantity} ${product.groupedProduct ? product.unitName || "unit" : "Lembar"} · ${rupiah.format(line.unitPrice)}/${product.groupedProduct ? product.unitName || "unit" : "lembar"}`
+    ? `${line.sizeVariantLabel} × ${quantityLabel} · ${rupiah.format(line.unitPrice)}/${unit}`
     : product.priceBasis === "unit"
-    ? `${line.quantity} ${product.unitName || "unit"}${line.originalUnitPrice !== product.price ? ` · Grosir ${rupiah.format(line.originalUnitPrice)}` : ""}${line.discountApplied ? ` · Promo ${rupiah.format(line.unitPrice)}` : ""}`
-    : `${line.width} m × ${line.billedLength} m × ${line.quantity}${line.templateDesign ? ` · ${line.templateDesign} + ${rupiah.format(line.templateDesignTotal)}` : ""}${line.fileServicePrice ? ` · ${line.fileServiceName} × ${line.fileServiceQuantity || 1}` : ""}${line.originalUnitPrice !== product.price ? ` · Grosir ${rupiah.format(line.originalUnitPrice)}` : ""}${line.discountApplied ? ` · Promo ${rupiah.format(line.unitPrice)}` : ""}`;
-  if (usesPrintConfiguration(product)) document.querySelector('#formula-text').textContent = [line.sizeVariantLabel, `${line.quantity} ${purchaseUnit(product)}`].filter(Boolean).join(' · ');
+    ? `${quantityLabel}${line.originalUnitPrice !== product.price ? ` · Grosir ${rupiah.format(line.originalUnitPrice)}` : ""}${line.discountApplied ? ` · Promo ${rupiah.format(line.unitPrice)}` : ""}`
+    : `${line.width} m × ${line.billedLength} m × ${quantityLabel}${line.templateDesign ? ` · ${line.templateDesign} + ${rupiah.format(line.templateDesignTotal)}` : ""}${line.fileServicePrice ? ` · ${line.fileServiceName} × ${line.fileServiceQuantity || 1}` : ""}${line.originalUnitPrice !== product.price ? ` · Grosir ${rupiah.format(line.originalUnitPrice)}` : ""}${line.discountApplied ? ` · Promo ${rupiah.format(line.unitPrice)}` : ""}`;
 }
 
 function syncFixedSizeUi() {
@@ -1513,6 +1538,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   dialog.classList.toggle("automatic-roll-dialog",supportsRollPlacement(product));
   dialog.classList.toggle("outdoor-roll-dialog",supportsOutdoorPlacement(product));
   const printConfig = usesPrintConfiguration(product);
+  const stickyQuantity = usesStickyQuantityFooter(product);
   dialog.classList.toggle("print-config-dialog", printConfig);
   const detail = document.querySelector("#order-detail");
   const capture = () => ({
@@ -1526,8 +1552,8 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   });
   const fixedSizePrices = (product.sizeVariants || []).map(size => spandukTemplatePrintPrice(product, size.width, size.length)).filter(price => price !== null);
   const unitLabel = product.id === 'fl-280-glossy' && printConfig ? '/m lari' : product.unitLabel;
-  detail.innerHTML = `<div class="detail-head configurator-head"><div class="configurator-title"><span class="product-category">${escapeHtml(product.category)}</span><h2>${escapeHtml(product.name)}</h2><p>${fixedSizePrices.length ? `Mulai dari ${rupiah.format(Math.min(...fixedSizePrices))}` : !printConfig && discountActive(product) ? `<span class="discount-badge">DISKON</span> ${escapeHtml(discountLabel(product))}` : `${rupiah.format(product.price)} ${escapeHtml(unitLabel)}`}</p></div>${printConfig && product.sheetCalculatorEnabled ? '<div data-sheet-entry></div>' : ''}<button type="button" class="detail-close" aria-label="Tutup konfigurasi">×</button></div>
-    <div class="detail-body configurator-body">${productConfigurationHtml(product)}</div>${printConfig ? configurationActions(quantitySelectorHtml(purchaseUnit(product))) : ''}`;
+  detail.innerHTML = `<div class="detail-head configurator-head"><div class="configurator-title"><span class="product-category">${escapeHtml(product.category)}</span><h2>${escapeHtml(product.name)}</h2><p>${fixedSizePrices.length ? `Mulai dari ${rupiah.format(Math.min(...fixedSizePrices))}` : !printConfig && discountActive(product) ? `<span class="discount-badge">DISKON</span> ${escapeHtml(discountLabel(product))}` : `${rupiah.format(product.price)} ${escapeHtml(unitLabel)}`}</p></div>${stickyQuantity && product.sheetCalculatorEnabled ? '<div data-sheet-entry></div>' : ''}<button type="button" class="detail-close" aria-label="Tutup konfigurasi">×</button></div>
+    <div class="detail-body configurator-body">${productConfigurationHtml(product)}</div>${stickyQuantity ? configurationActions(quantitySelectorHtml(product)) : ''}`;
   const saved = carryDraft || (editingLine ? {line:editingLine,fields:[],sheetDraft:cartSheetDraft(editingLine)} : configurationDrafts.get(product.id));
   if (saved) {
     if (product.dtfShirt) {
@@ -1559,7 +1585,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   if (!dialog.open) dialog.showModal();
   bindProductConfiguration(async (line, quantityNotice) => {
     const body=detail.querySelector('.configurator-body');body.inert=true;
-    const footer=detail.querySelector('.print-action-bar');
+    const footer=detail.querySelector('.sticky-quantity-footer');
     if (footer) footer.inert=true;
     try {
       const changed = await mutateCart(cart => editCartId ? editCartLine(cart,editCartId,line) : addCartLine(cart,line,product), {
