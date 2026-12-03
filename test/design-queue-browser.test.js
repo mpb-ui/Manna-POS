@@ -33,6 +33,10 @@ test('List dan Kanban menyinkronkan Antrian Design serta Layout tanpa reload', {
     await owner.ok(path + '/design-pic', 'PATCH', { designPic: 'Cc/Ko' });
     await owner.ok(path + '/project-status', 'PATCH', { expectedStatus: 'DESAIN', status });
   }
+  const driveUrl = 'https://drive.google.com/drive/folders/uji-antrian-design';
+  await owner.ok(itemPath(archive, archive.items[0]) + '/production-details', 'PATCH', {
+    expectedRevision: 0, productionNote: '', driveUrl
+  });
   await owner.ok('/api/briefing/open', 'POST', {});
 
   const outdoor = (await owner.ok('/api/bootstrap?view=pos')).products.find(product => product.id === 'fl-280-glossy');
@@ -117,6 +121,14 @@ test('List dan Kanban menyinkronkan Antrian Design serta Layout tanpa reload', {
   const red = job(list, design, 'ANTRIAN_DESAIN');
   assert.equal(await red.locator('.project-status-dot').evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(255, 41, 27)');
   assert.equal(await list.locator('[data-project-group=ANTRIAN_DESAIN] .project-stage-label').evaluate(ribbon => getComputedStyle(ribbon).backgroundColor), 'rgb(255, 41, 27)');
+  await list.evaluate(async () => { await document.fonts.ready; });
+  for (const item of [design, banner]) {
+    const spec = job(list, item, 'ANTRIAN_DESAIN').locator('.project-product-summary > span');
+    assert.equal(await spec.evaluate(span => span.getClientRects().length), 1);
+  }
+  const driveLink = job(list, archive.items[0], 'CETAK').getByRole('link', { name: /Buka file Google Drive/ });
+  assert.equal(await driveLink.getAttribute('href'), driveUrl);
+  assert.ok(await driveLink.isVisible());
 
   const selectionFits = select => select.evaluate(element => {
     const style = getComputedStyle(element);
