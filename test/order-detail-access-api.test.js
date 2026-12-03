@@ -1,3 +1,4 @@
+import { administrativeCancellation } from './helpers/administrative-cancellation.js';
 import {secureFetch as fetch} from './helpers/http.js';
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -141,8 +142,8 @@ test("detail order: nomor bebas, riwayat per role, dan Kasir hanya menyelesaikan
       }
       assert.deepEqual(await ok(`/api/order-history/${paid.id}`), before);
       const body = { requestId: "owner-cancel-" + type, reason: "Owner menyetujui", disposition: "REFUND", method: "TRANSFER" };
-      assert.equal((await ok(`/api/orders/${paid.id}/cancel`, "POST", body)).status, "BATAL");
-      await ok(`/api/orders/${paid.id}/cancel`, "POST", body);
+      assert.equal((await administrativeCancellation(ok, paid.id, body)).status, "BATAL");
+      await administrativeCancellation(ok, paid.id, body);
       const receipts = await ok(`/api/orders/${paid.id}/cash-receipts`);
       assert.equal(receipts.filter(row => row.kind === "REFUND").length, type === "PAYMENT" ? 1 : 0);
     }

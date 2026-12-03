@@ -61,6 +61,15 @@
   --toast-close: #5c7eac;
 }
 
+.toast-card[data-state="approval"] {
+  --toast-bg: #28333f;
+  --toast-border: #3d4b59;
+  --toast-title: #fff;
+  --toast-description: #f1f5fa;
+  --toast-close: #e4edf9;
+}
+.toast-card[data-state="approval"] .toast-action { color: #9ecaff; }
+
 .toast-card {
   box-sizing: border-box;
   display: flex;

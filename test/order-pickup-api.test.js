@@ -1,3 +1,4 @@
+import { administrativeCancellation } from './helpers/administrative-cancellation.js';
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
@@ -82,7 +83,10 @@ test("pickup works per item and keeps PO, deposit, stock and production history 
   const warning = await cashier.request(firstPath, "POST", field);
   assert.equal(warning.status, 409);
   assert.deepEqual(warning.body, { error: "Pesanan belum lunas", code: "UNPAID_PICKUP_CONFIRMATION" });
-  assert.deepEqual(await owner.ok(detail(order)), order);
+  const { cancellation, ...orderAfterWarning } = await owner.ok(detail(order));
+  assert.deepEqual(orderAfterWarning, order);
+  assert.equal(cancellation.canRequest, false);
+  assert.match(cancellation.unavailableReason, /memasuki proses produksi/);
   const response = await cashier.ok(firstPath, "POST", {
     ...field, confirmUnpaid: true, pickedUpAt: "1970-01-01T00:00:00Z", pickedUpRecordedBy: { name: "akun palsu" }
   });
@@ -151,7 +155,7 @@ test("pickup works per item and keeps PO, deposit, stock and production history 
   await owner.ok(`/api/orders/${cancelled.id}/payments`, "POST", { method: "TRANSFER", amount: cancelled.total });
   await owner.ok(`/api/orders/${cancelled.id}/design-pic`, "PATCH", { designPic: "Gema" });
   cancelled = await advance(owner, cancelled, 0, "CETAK", "FINISHING", "SELESAI");
-  await owner.ok(`/api/orders/${cancelled.id}/cancel`, "POST", {
+  await administrativeCancellation(owner.ok, cancelled.id, {
     requestId: "pickup-cancel", reason: "Pesanan uji dibatalkan", disposition: "REFUND", method: "TRANSFER"
   });
   const [cancelledItem] = cancelled.items;
@@ -194,7 +198,10 @@ test("PostgreSQL preserves pickup across server restart and rejects concurrent o
   });
   await t.test("read after restart", async t => {
     const owner = await stockTestLogin(await startStockTestServer(t, { databaseUrl }));
-    assert.deepEqual(await owner.ok(detail(picked)), picked);
+    const { cancellation, ...restarted } = await owner.ok(detail(picked));
+    assert.deepEqual(restarted, picked);
+    assert.equal(cancellation.canRequest, false);
+    assert.match(cancellation.unavailableReason, /memasuki proses produksi/);
     assert.equal((await owner.ok("/api/bootstrap")).auditLogs.filter(event => event.action === "ORDER_ITEM_PICKUP").length, 1);
   });
 });

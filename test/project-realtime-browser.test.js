@@ -1,3 +1,4 @@
+import { administrativeCancellation } from './helpers/administrative-cancellation.js';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -183,7 +184,7 @@ test('Project Management synchronizes three browser sessions with focused edits,
   await row(b, extra.items[0]).waitFor({ state: 'hidden' }); // search still filters this customer
   await b.waitForFunction(() => document.querySelector('#active-count').textContent === '2');
   await row(c, extra.items[0]).waitFor();
-  await owner.ok('/api/orders/' + extra.id + '/cancel', 'POST', {
+  await administrativeCancellation(owner.ok, extra.id, {
     reason: 'Pembatalan fixture SSE', disposition: 'REFUND', method: 'TUNAI', requestId: 'browser-fixture-cancel-sse'
   });
   await row(c, extra.items[0]).waitFor({ state: 'hidden' });

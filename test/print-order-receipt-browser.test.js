@@ -1,3 +1,4 @@
+import { administrativeCancellation } from './helpers/administrative-cancellation.js';
 import assert from "node:assert/strict";
 import test from "node:test";
 import { startStockTestServer, stockTestLogin } from "./helpers/stock-scan-server.js";
@@ -69,7 +70,7 @@ test("Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual", {
   const orders = [];
   for (const [index, scenario] of scenarios.entries()) orders.push(await prepare(scenario, index));
   const cancelled = await prepare({ payment: { amount: 125000 } }, scenarios.length);
-  await owner.ok(`/api/orders/${cancelled.id}/cancel`, "POST", {
+  await administrativeCancellation(owner.ok, cancelled.id, {
     requestId: "cancel-print-receipt", reason: "Pesanan uji dibatalkan", disposition: "REFUND", method: "TRANSFER"
   });
   // Consume the optional daily briefing for this test account before opening the page.

@@ -1,0 +1,58 @@
+.top-account-actions { position: relative; display: flex; align-items: center; gap: 24px; flex-shrink: 0; margin-left: auto; }
+.top-account-actions .account-menu { margin-left: 0; }
+.notification-bell[hidden], .notification-count[hidden], .notification-center[hidden],
+#notification-settings-btn[hidden], .cancellation-dialog [hidden] { display: none; }
+.notification-trigger { display: grid; place-items: center; width: 24px; min-height: 36px; padding: 0; border: 0; background: transparent; color: #fff; }
+.notification-glyph { position: relative; display: block; width: 24px; height: 24px; }
+.notification-glyph img { display: block; }
+.notification-count {
+  position: absolute; top: 0; left: 11px; display: grid; place-items: center;
+  min-width: 13px; height: 13px; padding: 0 2px; border-radius: 999px;
+  background: #ff291b; color: #fff; font: 700 10px/13px Inter, sans-serif; white-space: nowrap;
+}
+.notification-center {
+  position: absolute; z-index: 2; inset-inline-end: 0; top: calc(100% + 9px);
+  display: grid; gap: 14px; width: min(392px, calc(100vw - 32px)); max-height: min(540px, 80dvh);
+  padding: 16px; overflow: auto; border: 1px solid #d7dfe9; border-radius: 12px;
+  background: #fff; color: #192438; box-shadow: 0 8px 24px #10274433;
+}
+.notification-center h2 { margin: 0; font-size: 17px; }
+.notification-center-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cancellation-list { display: grid; gap: 8px; }
+.cancellation-list article { padding: 12px; border: 1px solid #d7dfe9; border-radius: 8px; background: #fff; }
+.cancellation-list article h3 { margin: 0 0 4px; font-size: 14px; }
+.cancellation-list article p { margin: 4px 0; overflow-wrap: anywhere; font-size: 13px; }
+.cancellation-list article p:last-of-type { margin-bottom: 10px; }
+.cancellation-muted { color: #52627a; font-size: 13px; }
+.cancellation-list button, .notification-center-actions button { min-height: 32px; }
+.cancellation-dialog { width: min(640px, calc(100vw - 24px)); max-height: min(90dvh, 780px); color: #192438; }
+.cancellation-dialog::backdrop { background: #0f192970; }
+.cancellation-dialog header, .cancellation-dialog footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 16px 20px; }
+.cancellation-dialog header { justify-content: space-between; border-bottom: 1px solid #d7dfe9; }
+.cancellation-dialog header h2 { margin: 0; font-size: 20px; }
+.cancellation-dialog footer { justify-content: flex-end; border-top: 1px solid #d7dfe9; }
+.cancellation-dialog .cancellation-body { display: grid; gap: 12px; padding: 16px 20px; }
+.cancellation-body h3, .cancellation-body p { margin: 0; }
+.cancellation-body label { display: grid; gap: 6px; font-size: 13px; font-weight: 650; }
+.cancellation-body textarea, .cancellation-body select, .cancellation-body input:not([type=checkbox]) { width: 100%; }
+.cancellation-body .notification-setting { display: flex; align-items: center; gap: 8px; }
+.cancellation-body .notification-setting input { width: auto; }
+.cancellation-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 0; }
+.cancellation-facts div { padding: 8px 10px; border-radius: 7px; background: #f1f5fa; overflow-wrap: anywhere; }
+.cancellation-facts dt { font-size: 11px; color: #52627a; }
+.cancellation-facts dd { margin: 3px 0 0; font-size: 13px; font-weight: 700; }
+.cancellation-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.cancellation-tabs [aria-pressed=true] { background: #e8f1ff; color: #0a68f4; border-color: #0a68f4; }
+.cancellation-feedback { color: #ae241d; }
+.cancellation-feedback:empty { display: none; }
+.cancellation-danger, .project-board .cancellation-signifier, .cancellation-status, .invoice-cancellation-notice {
+  border: 1px solid #ffc7c3; border-radius: 8px; background: #fff4f3; color: #bc241b;
+}
+.cancellation-danger:hover { background: #ffe8e6; }
+.cancellation-danger:disabled { opacity: .65; }
+.cancellation-status { display: inline-block; padding: 3px 7px; font-size: 11px; font-weight: 700; }
+.invoice-cancellation-notice { padding: 9px 12px; margin: 0 0 12px; font-size: 13px; }
+.invoice-cancellation-notice p { margin: 4px 0; }
+@media (max-width: 1100px) { .top-account-actions { margin-left: 0; gap: 16px; } }
+@media (max-width: 480px) { .top-account-actions { gap: 9px; } }
+@media (pointer: coarse) { .notification-trigger { min-height: 44px; width: 44px; } }

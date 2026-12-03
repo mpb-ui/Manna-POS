@@ -1,4 +1,7 @@
 import { registerDataSync, userRevision, serveApp, catalogRecordVersions } from './lib/data-sync-routes.js';
+import { cancellationView, createCancellationIndex, registerCancellationRoutes } from './lib/cancellation-requests.js';
+import { createNotificationPush } from './lib/notification-push.js';
+import { assertCancellationUnlocked, cancellationLocked } from './public/cancellation-rules.js';
 import { checkoutQuote, validateCheckoutStock } from './lib/cart-review.js';
 import { createProjectEvents } from "./lib/project-events.js";
 import { applyDraftTax } from './lib/order-tax.js';
@@ -70,7 +73,9 @@ app.use("/api/stock/scan", express.json({ limit: "24kb" }));
 app.use(express.json({ limit: "5mb" }));
 const security=createSecurity({app,store,secret:sessionSecret,production});
 const backups=new BackupManager(store);
-const projectEvents = createProjectEvents();
+const cancellationIndex = createCancellationIndex();
+const projectEvents = createProjectEvents({ cancellationIndex });
+const notificationPush = createNotificationPush({ store, authorizedDevice: projectEvents.authorizedDevice });
 
 function hashPin(pin, salt) {
   return crypto.scryptSync(String(pin), salt, 32).toString("hex");
@@ -84,8 +89,10 @@ function secureEqual(left, right) {
 app.get("/api/health", (_req, res) => res.json({ ok: true, securityVersion:SECURITY_VERSION,ownerPinPolicyVersion:store.ownerPinPolicyVersion || 0,ownerPinRecovery:store.ownerPinRecovery || null, saleUnitPricingVersion:SALE_UNIT_PRICING_VERSION, saleUnitPricingBackupVerified:Boolean(store.saleUnitPricingBackupVerified), database: process.env.DATABASE_URL ? "postgres" : "memory", stockSchemaVersion: STOCK_SCHEMA_VERSION, stockBackupVerified: Boolean(store.stockBackupVerified), lfRollWidthVersion: LF_ROLL_VERSION, lfRollBackupVerified: Boolean(store.lfRollBackupVerified), customerDirectoryVersion:CUSTOMER_DIRECTORY_VERSION,customerDirectoryBackupVerified:Boolean(store.customerDirectoryBackupVerified),customerSchemaVersion:CUSTOMER_SCHEMA_VERSION, customerBackupVerified:Boolean(store.customerBackupVerified), invoiceNumberVersion:INVOICE_NUMBER_VERSION, invoiceBackupVerified:Boolean(store.invoiceBackupVerified), printStockVersion:PRINT_STOCK_VERSION, printStockBackupVerified:Boolean(store.printStockBackupVerified), dtfMerchandiseVersion:DTF_MERCHANDISE_VERSION, dtfMerchandiseBackupVerified:Boolean(store.dtfMerchandiseBackupVerified) }));
 const registerPrintHelperAuthenticated=registerPrintHelper(app,{store,normalizeOrder,isSessionActive:security.isSessionActive});
 app.use('/api',security.middleware);
-security.registerAuthenticated();
+security.registerAuthenticated({ onLogout: notificationPush.revokeSession });
 projectEvents.register(app);
+notificationPush.register(app);
+registerCancellationRoutes(app, { store, index: cancellationIndex, push: notificationPush, normalizeOrder, sanitizeOrder, activity, audit });
 registerBackupRoutes(app,{store,security,backups});
 registerPrintHelperAuthenticated();
 registerStockScan(app, { store, audit });
@@ -133,6 +140,8 @@ function sanitizeProduct(product, user) {
 
 function sanitizeOrder(order, user) {
   const copy = structuredClone(order);
+  if (cancellationLocked(order)) copy.cancellationPending = true;
+  delete copy.cancellationRequests;
   const canSeeMoney = hasPermission(user, "projects.money");
   if (!hasPermission(user, "reports.cost")) copy.items.forEach(item => delete item.baseCostTotal);
   if (!paymentHistoryVisible(user.role)) { delete copy.payments; delete copy.cashReceipts; }
@@ -824,6 +833,7 @@ app.put("/api/orders/:id", requirePermission("pos.edit"), async (req, res, next)
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
+      assertCancellationUnlocked(order);
       if (order.status !== STATUS.WAITING_PAYMENT || order.paymentConfirmed) throw new Error("Hanya draft yang belum dibayar yang dapat diedit");
       const priced = checkoutQuote(state, req.body, order.items);
       if (!priced.items.length) throw new Error("Pesanan belum memiliki produk");
@@ -868,6 +878,7 @@ app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (re
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
+      assertCancellationUnlocked(order);
       if (cancelled(order)) throw new Error("Pesanan yang dibatalkan tidak dapat menerima pembayaran baru");
       const type = req.body.type === "PO" ? "PO" : "PAYMENT";
       const method = type === "PO" ? "PO / TEMPO" : String(req.body.method || "").trim();
@@ -943,23 +954,29 @@ app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (re
 
 
 app.post(['/api/orders/:id/cancel','/api/reports/orders/:id/cancel'], async (req, res, next) => {
-  if(req.path.startsWith('/api/reports/') && (req.user.role!=='OWNER' || !hasPermission(req.user,'reports.view') || !hasPermission(req.user,'reports.money') || !hasPermission(req.user,'orders.view') || !hasPermission(req.user,'deposit.manage')))return res.status(403).json({error:'Hanya Owner yang dapat menghapus transaksi dari Laporan'});
+  const correction = req.path.startsWith('/api/reports/');
+  if(correction && (req.user.role!=='OWNER' || !hasPermission(req.user,'reports.view') || !hasPermission(req.user,'reports.money') || !hasPermission(req.user,'orders.view') || !hasPermission(req.user,'deposit.manage')))return res.status(403).json({error:'Hanya Owner yang dapat membatalkan transaksi untuk koreksi administratif dari Laporan'});
   try {
     const result = await store.mutate(state => {
       const order = state.orders.find(order => order.id === req.params.id);
       if (!order || !orderVisibleToUser(order, req.user)) throw Object.assign(new Error("Pesanan tidak ditemukan"), { status: 404 });
       normalizeOrder(order);
+      assertCancellationUnlocked(order);
       // Authorize inside the same lock as cancellation so a concurrent payment
       // cannot turn an unpaid cancellation into an unauthorized reversal.
       const previous = order.cancelledAt;
       const retry = previous && state.customerOperations.some(operation => operation.requestId === req.body.requestId && operation.actorId === req.user.id && operation.result?.orderId === order.id && operation.fingerprint.startsWith('["cancel",'));
-      if(req.path.startsWith('/api/reports/') && !retry && (req.body.expectedUpdatedAt!==order.updatedAt || req.body.expectedTotal!==order.total || req.body.expectedPaidAmount!==order.paidAmount))throw Object.assign(new Error('Transaksi berubah sejak pratinjau dibuka. Muat ulang sebelum membatalkan.'),{status:409});
-      if (!retry && !canCancelOrder(order, req.user.role, effectivePermissions(req.user))) throw Object.assign(new Error("Pesanan dengan pembayaran hanya dapat dibatalkan Owner; pesanan belum dibayar hanya saat Menunggu Pembayaran"), { status: 403 });
+      if(correction && !retry && (req.body.expectedUpdatedAt!==order.updatedAt || req.body.expectedTotal!==order.total || req.body.expectedPaidAmount!==order.paidAmount))throw Object.assign(new Error('Transaksi berubah sejak pratinjau dibuka. Muat ulang sebelum membatalkan.'),{status:409});
+      if(!correction && !retry && (order.paymentConfirmed || order.status !== STATUS.WAITING_PAYMENT ||
+        order.paidAmount > 0 || order.payments.some(payment => payment.type === 'PO' || payment.amount > 0 || payment.taxWithheld > 0))) {
+        throw Object.assign(new Error('Gunakan Ajukan Pembatalan untuk invoice terkonfirmasi.'), { status: 403, code: 'CANCELLATION_REQUEST_REQUIRED' });
+      }
+      if (!retry && !canCancelOrder(order, req.user.role, effectivePermissions(req.user), { administrative: correction })) throw Object.assign(new Error("Pembatalan langsung hanya tersedia untuk pesanan belum dibayar atau koreksi administratif Owner."), { status: 403 });
       if (!previous) commitOrderStock(state, order, now, { actor: req.user.name });
       cancelCustomerOrder(state, order, req.body, req.user);
       if (!previous) {
         activity(state, order, `Pesanan dibatalkan: ${order.cancelReason}. Stok fisik tidak otomatis dikembalikan.`, req.user.name);
-        audit(state, req.user, "ORDER_CANCEL", `Membatalkan ${order.code}`, { orderId: order.id, reason: order.cancelReason, disposition: req.body.disposition });
+        audit(state, req.user, "ORDER_CANCEL", `Membatalkan ${order.code}`, { orderId: order.id, reason: order.cancelReason, disposition: req.body.disposition, correction });
       }
       return order;
     });
@@ -981,6 +998,7 @@ app.patch("/api/orders/:id/deadline", async (req, res, next) => {
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order || !orderVisibleToUser(order, req.user)) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
+      assertCancellationUnlocked(order);
       assertProjectExpectation(req.body, 'expectedUpdatedAt', order.updatedAt || null, 'STALE_ITEM_DEADLINE');
       assertProjectExpectation(req.body, 'expectedDeadline', order.deadline || null, 'STALE_ITEM_DEADLINE');
       if (order.items.every(item => item.deadline && Date.parse(item.deadline) === Date.parse(deadline))) return sanitizeOrder(order, req.user);
@@ -1002,6 +1020,7 @@ app.patch("/api/orders/:id/design-pic", requirePermission("projects.assign"), as
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
+      assertCancellationUnlocked(order);
       if (!PRODUCTION_STATUSES.includes(order.status)) throw new Error("PIC hanya dapat ditetapkan pada pesanan aktif");
       assertProjectExpectation(req.body, 'expectedUpdatedAt', order.updatedAt || null, 'STALE_ITEM_PIC');
       assertProjectExpectation(req.body, 'expectedDesignPic', order.designPic || '', 'STALE_ITEM_PIC');
@@ -1021,7 +1040,7 @@ app.patch("/api/orders/:id/design-pic", requirePermission("projects.assign"), as
 });
 
 registerItemWorkflowRoutes(app, { store, requirePermission, normalizeOrder, sanitizeOrder, activity, audit, now });
-registerOrderHistoryRoutes(app, { store, requirePermission, normalizeOrder, sanitizeOrder });
+registerOrderHistoryRoutes(app, { store, requirePermission, normalizeOrder, sanitizeOrder, cancellationView });
 registerCustomerRoutes(app, { store, requirePermission, audit });
 registerGoodsReturnRoutes(app, { store, requirePermission, normalizeOrder, activity, audit });
 
@@ -1035,6 +1054,7 @@ app.patch("/api/orders/:id/status", async (req, res, next) => {
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
+      assertCancellationUnlocked(order);
       const target = req.body.status;
       if (order.hold) { const error = new Error("Pesanan masih tertahan. Lepaskan penanda setelah kendala selesai."); error.code = "ORDER_HELD"; throw error; }
       if (!PRODUCTION_STATUSES.includes(order.status) || target !== allowedNextStatus(order.status)) throw new Error("Perpindahan status tidak valid");
@@ -1047,7 +1067,7 @@ app.patch("/api/orders/:id/status", async (req, res, next) => {
       order.items.forEach(item => { item.status = target; item.statusEnteredAt = now(); item.updatedAt = now(); if (target === "SELESAI") item.completedAt = item.statusEnteredAt; });
       refreshOrderWorkflow(order, now());
       commitOrderStock(state, order, now, { actor: req.user.name });
-      activity(state, order, `Status berubah menjadi ${STATUS_LABEL[target]}`, req.user.name);
+      activity(state, order, `Status berubah menjadi ${STATUS_LABEL[target]}`, req.user.name, { status: target });
       audit(state, req.user, "ORDER_STATUS", `Mengubah ${order.code} menjadi ${STATUS_LABEL[target]}`, { orderId: order.id, status: target });
       return sanitizeOrder(order, req.user);
     });
@@ -1284,6 +1304,7 @@ app.use((error, _req, res, _next) => {
 });
 
 await store.init();
+await notificationPush.init();
 await store.mutate((state) => {
   if (state.users.length) return;
   if(production && !validOwnerPin(appPin))throw new Error('Atur APP_PIN awal 4–12 digit angka');
@@ -1304,5 +1325,6 @@ projectEvents.sessionsCommitted(securityState.sessions);
 store.onProjectCommit = projectEvents.commit;
 security.database.onSessionsCommitted = projectEvents.sessionsCommitted;
 backups.start();
+notificationPush.start();
 const httpServer=app.listen(port, "0.0.0.0", () => console.log(`Manna POS berjalan di port ${port}`));
-for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{backups.stop();projectEvents.close();httpServer.close(async()=>{if(store.pool)await store.pool.end();process.exit(0);});setTimeout(()=>process.exit(1),25000).unref();});
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{backups.stop();projectEvents.close();httpServer.close(async()=>{await notificationPush.stop();if(store.pool)await store.pool.end();process.exit(0);});setTimeout(()=>process.exit(1),25000).unref();});

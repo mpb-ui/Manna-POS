@@ -1,3 +1,4 @@
+import { administrativeCancellation } from './helpers/administrative-cancellation.js';
 import {secureFetch as fetch} from './helpers/http.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,6 +47,6 @@ test('retur API: invoice/item identity, partial quantities, replacement chain, p
   assert.equal((await req(`/api/orders/${production.id}/items/${a.itemId}/status`,'PATCH',{status:'CETAK',expectedStatus:'DESAIN'})).status,409);
   for(const status of ['FINISHING','SELESAI'])await ok(`/api/orders/${production.id}/items/${a.itemId}/status`,'PATCH',{status});assert.equal(await quantity(),initial-a.materials[0].units);
   await ok(`/api/orders/${production.id}/items/${b.itemId}/status`,'PATCH',{status:'CETAK'});const consumed=await quantity();assert.equal(consumed,initial-a.materials[0].units-b.materials[0].units);
-  const beforeCancel=consumed;await ok(`/api/orders/${production.id}/cancel`,'POST',{requestId:'cancel-printed',reason:'Owner batal',disposition:'REFUND',method:'TUNAI'});assert.equal(await quantity(),beforeCancel);
+  const beforeCancel=consumed;await administrativeCancellation(ok, production.id, {requestId:'cancel-printed',reason:'Owner batal',disposition:'REFUND',method:'TUNAI'});assert.equal(await quantity(),beforeCancel);
  }finally{child.kill();await new Promise(r=>child.once('exit',r));}
 });

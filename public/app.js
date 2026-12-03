@@ -1,4 +1,7 @@
 import { CATALOG_REVISIONS, changedRevisions } from './data-revision-policy.js';
+import { createCancellationUI } from './cancellation-ui.js';
+import { createNotificationSettings } from './notification-settings.js';
+import { CANCELLATION_LOCK_MESSAGE, cancellationLocked } from './cancellation-rules.js';
 import { createDataRevisionSync } from './data-revision-sync.js';
 import { cartReviewImpact, confirmAppUpdate, confirmPriceRefresh, refreshPreservingView } from './cart-refresh-review.js';
 import { grossUpQuote, taxRateBps, taxWithheld } from './order-tax.js';
@@ -228,6 +231,7 @@ function masterEditVersion(path, method) {
 
 const dataSync = createDataRevisionSync({
   api, toast, currentVersion: document.querySelector('meta[name=manna-app-version]')?.content,
+  notificationsEnabled: () => can('orders.cancellation.request') || can('notifications.view'),
   indicator: ({ pending, offline }) => {
     const button = document.querySelector('#refresh-btn');
     button.querySelector('[data-refresh-indicator]').hidden = !pending;
@@ -236,6 +240,32 @@ const dataSync = createDataRevisionSync({
   },
   applyAutomatic: applyAutomaticRefresh, applyManual: applyManualRefresh, onUpdate: requestAppUpdate
 });
+
+const notificationSettings = createNotificationSettings({ api, escapeHtml, currentUser: () => state.currentUser });
+const cancellationUI = createCancellationUI({
+  api, toast, escapeHtml, rupiah, currentUser: () => state.currentUser, playSound: notificationSettings.play,
+  onChanged: request => { void refreshCancellationOrder(request); }
+});
+
+async function refreshCancellationOrder(request) {
+  const identity = state.currentUser?.id;
+  if (!identity) return;
+  customersUI.invalidate();
+  if (request?.status === 'APPROVED' && state.view === 'pos') void customersUI.refreshSelectedBalance().catch(() => {});
+  if (state.view === 'order-history') void orderHistory.refresh().catch(() => {});
+  const invoice = dialog.querySelector('.invoice-detail');
+  const orderId = invoice?.dataset.orderId;
+  if (!dialog.open || !orderId || request?.orderId && request.orderId !== orderId) return;
+  try {
+    const updated = await api('/api/order-history/' + encodeURIComponent(orderId));
+    if (!dialog.open || !invoice.isConnected || identity !== state.currentUser?.id) return;
+    const index = state.orders.findIndex(order => order.id === orderId);
+    if (index >= 0) state.orders[index] = updated;
+    const scroll = invoice.querySelector('.invoice-detail-body').scrollTop;
+    showOrderDetail(updated);
+    dialog.querySelector('.invoice-detail-body').scrollTop = scroll;
+  } catch (error) { if (invoice.isConnected && identity === state.currentUser?.id) toast(error.message, 'error'); }
+}
 
 function resetCartReview() {
   cartRefreshIssues.clear();
@@ -277,6 +307,9 @@ function paintRefresh(view, stockUi) {
 }
 
 async function applyAutomaticRefresh(view, groups, observed) {
+  if (groups.includes('cancellations') && await cancellationUI.recoverRevision(observed)) {
+    dataSync.accept(observed, { groupNames: ['cancellations'], view });
+  }
   if (!safeDataRefresh()) return;
   const identity = state.currentUser?.id;
   const valid = () => identity === state.currentUser?.id && view === state.view && safeDataRefresh();
@@ -393,6 +426,8 @@ function showLogin() {
   state.recordVersions = {};
   displayedCatalogRevision = undefined;
   stopProjectLive();
+  cancellationUI.reset();
+  notificationSettings.close();
   toast.clear();
   unmountCartTotal();
   masterFilters.clear();
@@ -424,6 +459,7 @@ function unconfirmedRequest(error) {
 function showApp() {
   document.querySelector("#login-view").classList.add("hidden");
   document.querySelector("#app-shell").classList.remove("hidden");
+  cancellationUI.consumeDeepLink();
 }
 
 function can(permission) { return state.permissions.includes(permission); }
@@ -456,6 +492,7 @@ let productSearchCleanup;
 function render() {
   dataSync.activate(state.currentUser?.id, state.view);
   if (state.view !== "projects") stopProjectLive();
+  cancellationUI.connect(state.view);
   if (state.view !== "pos") {
     unmountCartTotal();
     stopPosBarcodeScanner();
@@ -1804,6 +1841,7 @@ const projectLive = createProjectLive({
     projectBoard = { orders: new Map(orders.map(order => [order.id, order])), pics };
     state.currentUser = user;
     state.permissions = user.permissions;
+    cancellationUI.connect('projects');
     document.querySelectorAll('.nav-item').forEach(button => button.classList.toggle('hidden', !canView(button.dataset.view)));
     document.querySelector('#current-user-name').textContent = user.name;
     document.querySelector('#current-user-role').textContent = user.roleLabel;
@@ -1814,6 +1852,8 @@ const projectLive = createProjectLive({
     updateProjectBoard();
   },
   onStatus: updateProjectConnection,
+  onNotification: cancellationUI.receive,
+  onNotificationsReady: () => { void cancellationUI.recover(); },
   onMinute: () => renderProjectContent(),
   onAccessLost: async error => {
     if (error.status === 401 || state.view !== 'projects') return;
@@ -1936,7 +1976,7 @@ function renderProjectContent(force) {
     rowVersion: job => {
       const deadline = projectDeadlineInfo(job, now);
       return [job.items[0], job.customerName, job.phone, job.fileReadiness, job.designPic, job.picTone,
-        job.status, state.currentUser.role, permissionKey, list && picsKey, deadline.state, deadline.label];
+        job.status, cancellationLocked(job), state.currentUser.role, permissionKey, list && picsKey, deadline.state, deadline.label];
     }
   });
 
@@ -2048,6 +2088,7 @@ function projectListHtml() {
 }
 
 function projectSignifier(order) {
+  if (cancellationLocked(order)) return '<span class="assist-order-signifier cancellation-signifier">Pengajuan Pembatalan</span>';
   const label = holdLabel(order.hold?.reason);
   return order.hold ? `<span class="assist-order-signifier" title="${escapeHtml(label)}">Ⅱ ${escapeHtml(label)}</span>` : order.status === "DESAIN" && order.fileReadiness === "READY" ? '<span class="assist-order-signifier ready">✓ File siap cetak</span>' : "";
 }
@@ -2055,7 +2096,7 @@ function projectSignifier(order) {
 function projectPicHtml(job) {
   const color = job.designPic ? `project-pic-${job.picTone}` : "unassigned";
   return can("projects.assign") && PRODUCTION_STATUSES.includes(job.status)
-    ? `<select class="project-pic-select ${color}" data-project-pic-order="${job.id}" data-project-pic-item="${job.itemId}" data-project-previous="${escapeHtml(job.items[0].designPic ?? job.designPic)}" aria-label="Pilih PIC untuk ${escapeHtml(job.items[0].productName)}"><option value="" disabled ${job.designPic ? "" : "selected"}>-</option>${picSelectOptions(job, projectBoard?.pics || activePics())}</select>`
+    ? `<select class="project-pic-select ${color}" data-project-pic-order="${job.id}" data-project-pic-item="${job.itemId}" data-project-previous="${escapeHtml(job.items[0].designPic ?? job.designPic)}" aria-label="Pilih PIC untuk ${escapeHtml(job.items[0].productName)}" ${cancellationLocked(job) ? "disabled" : ""}><option value="" disabled ${job.designPic ? "" : "selected"}>-</option>${picSelectOptions(job, projectBoard?.pics || activePics())}</select>`
     : `<span class="project-pic-static ${color}">${escapeHtml(job.designPic || "-")}</span>`;
 }
 
@@ -2063,7 +2104,7 @@ function projectListRow(order, position) {
   const item = order.items[0], product = item.productName || "—", specification = projectProductSpecification(item);
   const waitingApproval = Boolean(order.hold && holdLabel(order.hold.reason) === "Menunggu ACC");
   const approvalBadge = waitingApproval ? `<span class="project-deadline-divider" aria-hidden="true"></span><span class="project-approval-badge" title="${escapeHtml(order.hold.note || "Menunggu ACC")}">Menunggu ACC</span>` : "";
-  return `<tr class="project-order-row status-${order.status.toLowerCase()}" data-project-row-order="${order.id}" data-project-row-item="${order.itemId}" tabindex="0" aria-label="Buka ${escapeHtml(product)} untuk ${escapeHtml(order.customerName)}"><td class="project-order-identity"><span class="project-row-number" aria-hidden="true">${position}</span><div class="project-customer"><strong title="${escapeHtml(order.customerName)}">${escapeHtml(order.customerName)}</strong><b class="project-phone">${escapeHtml(order.phone || "Walk-in")}</b></div></td><td class="project-pic-cell" data-label="PIC">${projectPicHtml(order)}</td><td class="project-product-cell" data-label="Produk"><div class="project-product-heading"><strong title="${escapeHtml(product)}">${escapeHtml(product)}</strong>${projectDriveLink(item)}</div><small class="project-product-summary"><span title="${escapeHtml(specification)}">${escapeHtml(specification)}</span></small>${waitingApproval ? "" : projectSignifier(order)}</td><td class="project-quantity" data-label="Jumlah">${escapeHtml(itemQuantityLabel(item))}</td><td class="project-deadline ${projectDeadlineState(order)}" data-label="Deadline"><div class="project-deadline-content">${projectDeadlineHtml(order)}${approvalBadge}</div></td><td class="project-status-cell" data-label="Status">${projectActionsHtml(order)}</td></tr>`;
+  return `<tr class="project-order-row status-${order.status.toLowerCase()}" data-project-row-order="${order.id}" data-project-row-item="${order.itemId}" tabindex="0" aria-label="Buka ${escapeHtml(product)} untuk ${escapeHtml(order.customerName)}"><td class="project-order-identity"><span class="project-row-number" aria-hidden="true">${position}</span><div class="project-customer"><strong title="${escapeHtml(order.customerName)}">${escapeHtml(order.customerName)}</strong><b class="project-phone">${escapeHtml(order.phone || "Walk-in")}</b></div></td><td class="project-pic-cell" data-label="PIC">${projectPicHtml(order)}</td><td class="project-product-cell" data-label="Produk"><div class="project-product-heading"><strong title="${escapeHtml(product)}">${escapeHtml(product)}</strong>${projectDriveLink(item)}</div><small class="project-product-summary"><span title="${escapeHtml(specification)}">${escapeHtml(specification)}</span></small>${waitingApproval && !cancellationLocked(order) ? "" : projectSignifier(order)}</td><td class="project-quantity" data-label="Jumlah">${escapeHtml(itemQuantityLabel(item))}</td><td class="project-deadline ${projectDeadlineState(order)}" data-label="Deadline"><div class="project-deadline-content">${projectDeadlineHtml(order)}${approvalBadge}</div></td><td class="project-status-cell" data-label="Status">${projectActionsHtml(order)}</td></tr>`;
 }
 
 function projectProductSpecification(item) { return item.specification ?? productionSpecification(item); }
@@ -2074,12 +2115,12 @@ function projectDriveLink(item) {
 }
 function projectStatusHtml(job) {
   const user={...state.currentUser,permissions:state.permissions};
-  const editable=PRODUCTION_STATUSES.some(target=>target!==job.status && canMoveProduction(user,job.status,target));
+  const editable=!cancellationLocked(job) && PRODUCTION_STATUSES.some(target=>target!==job.status && canMoveProduction(user,job.status,target));
   return `<span class="project-status-control"><span class="project-status-dot" aria-hidden="true"></span><select data-project-status-order="${job.id}" data-project-status-item="${job.itemId}" data-project-previous="${job.status}" data-project-hold-updated-at="${escapeHtml(job.hold?.updatedAt || "")}" aria-label="Ubah status ${escapeHtml(job.items[0].productName)}" ${editable?'':'disabled'}>${PRODUCTION_STATUSES.map(target=>`<option value="${target}" ${target===job.status?'selected':''} ${target!==job.status && !canMoveProduction(user,job.status,target)?'disabled':''}>${productionStatusLabel(target)}</option>`).join('')}</select></span>`;
 }
 function projectPickupAllowed(job) {
   const source = 'PROJECT_MANAGEMENT';
-  return canPickUpOrders({ ...state.currentUser, permissions: state.permissions }, source) && pickupItemReady(job, job.items[0], source);
+  return !cancellationLocked(job) && canPickUpOrders({ ...state.currentUser, permissions: state.permissions }, source) && pickupItemReady(job, job.items[0], source);
 }
 function projectActionsHtml(job) {
   const status = projectStatusHtml(job);
@@ -2123,9 +2164,12 @@ function showOrderDetail(order) {
   const detail=document.querySelector('#order-detail');
   const c={escapeHtml,rupiah,dateFormat,statusLabels:state.statusLabels,user:{...state.currentUser,permissions:state.permissions},
     showMoney:can('projects.money'),showPayments:can('projects.money') && can('orders.view') && paymentHistoryVisible(state.currentUser.role),
-    canReturn:can('orders.return') && can('orders.view') && order.items.some(item=>returnableRetailItem(order,item))};
+    canReturn:!cancellationLocked(order) && can('orders.return') && can('orders.view') && order.items.some(item=>returnableRetailItem(order,item))};
   detail.innerHTML=invoiceDetailHtml(order,c);
   const invoice=detail.querySelector('.invoice-detail'),returnUserId=state.currentUser.id;
+  invoice.dataset.orderId = order.id;
+  detail.querySelector('[data-request-cancellation]')?.addEventListener('click', () => cancellationUI.openRequest(order));
+  detail.querySelector('[data-open-cancellation]')?.addEventListener('click', event => cancellationUI.openReview(event.currentTarget.dataset.openCancellation));
   const validReturn=()=>state.currentUser?.id===returnUserId && dialog.open && invoice.isConnected;
   let invoiceCashReceipts=[];
   detail.querySelector('.invoice-detail-close').onclick=()=>{if(!invoice.hasAttribute('data-saving'))dialog.close();};
@@ -2198,6 +2242,7 @@ function showOrderDetail(order) {
 }
 
 function openPaymentDialog(order, initial={}) {
+  if(cancellationLocked(order))return toast(CANCELLATION_LOCK_MESSAGE,'warning');
   if(cancelled(order))return toast("Pesanan dibatalkan tidak dapat menerima pembayaran","error");
   const detail = document.querySelector("#order-detail");
   dialog.classList.add("payment-dialog");
@@ -2848,6 +2893,7 @@ function closeNavigation() {
   document.querySelector('#primary-navigation').classList.remove('navigation-open');
   document.querySelector('#nav-toggle').setAttribute('aria-expanded', 'false');
   document.querySelector('#account-menu').open = false;
+  cancellationUI.closeBell();
 }
 document.querySelector('#nav-toggle').onclick = () => {
   const button = document.querySelector('#nav-toggle'), open = button.getAttribute('aria-expanded') !== 'true';
@@ -2876,6 +2922,10 @@ document.querySelector('#login-form').addEventListener('submit',async event=>{
 });
 document.querySelector('#logout-btn').onclick=()=>securityUI.signOut();
 document.querySelector('#security-btn').onclick=()=>securityUI.open();
+document.querySelector('#notification-settings-btn').onclick=()=>{
+  closeNavigation();
+  void notificationSettings.open();
+};
 
 const session=await api('/api/session');
 if(session.authenticated){state.currentUser=session.user;securityUI.accept(session);await load();showApp();}

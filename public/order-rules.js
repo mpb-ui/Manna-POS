@@ -1,4 +1,5 @@
 import { isQuickSale, PRODUCT_KIND } from "./product-kind.js";
+import { cancellationLocked } from './cancellation-rules.js';
 
 // Shared, read-only rules. File readiness is confirmed by a person, not inferred
 // from a design fee or from the historic "SIAP_CETAK" order field.
@@ -56,9 +57,9 @@ export function itemChecklist(item, product = {}) {
   return steps;
 }
 
-export function canCancelOrder(order, role, permissions = []) {
-  if (cancelled(order)) return false;
-  if (role === "OWNER" && permissions.includes("deposit.manage")) return true;
+export function canCancelOrder(order, role, permissions = [], { administrative = false } = {}) {
+  if (cancelled(order) || cancellationLocked(order)) return false;
+  if (administrative && role === "OWNER" && permissions.includes("deposit.manage")) return true;
   const unpaid = order.status === "MENUNGGU_PEMBAYARAN" && !order.paymentConfirmed && !Number(order.paidAmount || 0) && !(order.payments || []).some(payment => payment.type === "PO" || Number(payment.amount) > 0);
   return unpaid && permissions.includes("pos.edit");
 }

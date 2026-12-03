@@ -6,6 +6,9 @@
   <meta name="theme-color" content="#1769ea" />
   <title>Manna Print POS</title>
   <link rel="icon" type="image/png" href="/favicon.png" sizes="266x266" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/manna-app-192.png" />
+  <link rel="stylesheet" href="/cancellation.css" />
   <link rel="preload" href="/fonts/inter/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/sheet-calculator.css" />
@@ -59,10 +62,22 @@
         <button type="button" class="nav-item hidden" data-view="employees"><b>Karyawan</b></button>
         <button type="button" class="nav-item" data-view="master"><b>Master Data</b></button>
       </nav>
+      <div class="top-account-actions">
+        <div id="notification-bell" class="notification-bell" hidden>
+          <button type="button" class="notification-trigger" aria-label="Notification Center" aria-expanded="false" aria-controls="notification-center">
+            <span class="notification-glyph"><img src="/notification-bell.svg" alt="" width="24" height="24" /><span class="notification-count" hidden aria-hidden="true"></span></span>
+          </button>
+        </div>
+        <section id="notification-center" class="notification-center" aria-labelledby="notification-title" hidden>
+          <h2 id="notification-title">Notification Center</h2>
+          <div data-notification-requests></div>
+          <div class="notification-center-actions"><button type="button" class="secondary" data-approval-center="pending">Approval Center</button><button type="button" class="secondary" data-approval-center="history">Riwayat</button></div>
+        </section>
       <details class="account-menu" id="account-menu">
         <summary aria-label="Menu akun"><span class="account-avatar" aria-hidden="true">●</span><strong id="current-user-name">—</strong><span class="account-chevron ui-chevron" aria-hidden="true"></span></summary>
-        <div class="account-popover"><small id="current-user-role">—</small><span id="today"></span><span><i class="online-dot"></i><span data-sync-connection>Sistem aktif</span></span><button id="refresh-btn" type="button">↻ Muat ulang data<span data-refresh-indicator hidden aria-hidden="true"></span></button><button id="security-btn" type="button">Keamanan Akun</button><button id="logout-btn" type="button">Keluar</button></div>
+        <div class="account-popover"><small id="current-user-role">—</small><span id="today"></span><span><i class="online-dot"></i><span data-sync-connection>Sistem aktif</span></span><button id="refresh-btn" type="button">↻ Muat ulang data<span data-refresh-indicator hidden aria-hidden="true"></span></button><button id="notification-settings-btn" type="button" hidden>Pengaturan Notifikasi</button><button id="security-btn" type="button">Keamanan Akun</button><button id="logout-btn" type="button">Keluar</button></div>
       </details>
+      </div>
     </header>
     <main class="main-content">
       <h1 id="page-title" class="page-heading visually-hidden">Point of Sale</h1>

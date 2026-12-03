@@ -63,6 +63,8 @@ input[type=date],input[type=datetime-local],input[type=month],input[type=week]{c
 .order-history .history-status.status-selesai:before{background:#4d4d4d}
 .order-history .history-status.status-diambil:before{background:#257d76}
 .order-history .history-status.status-batal:before,.order-history .history-status.status-cancelled:before,.order-history .history-status.status-canceled:before{background:#d64b4b}
+.order-history .history-status.status-cancellation{background:#fff4f3;color:#bc241b}
+.order-history .history-status.status-cancellation:before{background:#ff291b}
 .order-history .history-selection{flex:none;height:300px;max-height:48dvh;min-height:210px;display:flex;flex-direction:column;justify-content:space-between;gap:12px;padding:16px 24px 24px;background:#fff;box-shadow:0 -2px 20px #00000026;position:relative;z-index:2}
 .order-history .history-selection-products{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
 .order-history .history-product-wrap{border:1px solid #dce1e7;border-radius:12px;overflow:auto}

@@ -13,7 +13,7 @@ const copy = {
 };
 const reloadTarget = 'manna-app-update';
 
-export function createDataRevisionSync({ api, toast, indicator, currentVersion, applyAutomatic, applyManual, onUpdate }) {
+export function createDataRevisionSync({ api, toast, indicator, currentVersion, applyAutomatic, applyManual, onUpdate, notificationsEnabled = () => false }) {
   let active, timer, request, failures = 0, refreshing = false, deferred = false;
   let lastUpdate, updateDismissed, offline = navigator.onLine === false;
   const views = new Map();
@@ -123,7 +123,7 @@ export function createDataRevisionSync({ api, toast, indicator, currentVersion, 
     const controller = new AbortController();
     request = controller;
     try {
-      const result = await api(`/api/data-revisions?view=${encodeURIComponent(scope.view)}`, {
+      const result = await api(`/api/data-revisions?view=${encodeURIComponent(scope.view)}${notificationsEnabled() ? '&notifications=yes' : ''}`, {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)])
       });
       if (active !== scope || request !== controller || !online()) return;
