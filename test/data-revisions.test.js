@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import test from 'node:test';
+import pg from 'pg';
+import { databaseConfig } from '../lib/database-config.js';
+import { Store } from '../lib/store.js';
+import { changedDataGroups, newDataRevisions, revisionMetadata } from '../lib/data-revisions.js';
+import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-server.js';
+
+test('classify product prices, variants, promotions and material sources independently', () => {
+  const product = { id: 'sample', price: 1000, discount: { enabled: false }, materialVariants: [{ id: 'cream', price: 1100 }] };
+  const before = new Map([['products', JSON.stringify([product])]]);
+  assert.deepEqual(changedDataGroups(before, { products: [{ ...product, price: 1200 }] }).groups, ['pricing']);
+  assert.deepEqual(changedDataGroups(before, { products: [{ ...product, materialVariants: [{ id: 'cream', price: 1300 }] }] }).groups, ['pricing']);
+  assert.deepEqual(changedDataGroups(before, { products: [{ ...product, materialSources: [{ materialId: 'paper' }] }] }).groups, ['production']);
+  assert.deepEqual(changedDataGroups(before, { products: [{ ...product, discount: { enabled: true } }] }).groups, ['promotions']);
+  assert.deepEqual(changedDataGroups(before, { products: [{ ...product, updatedAt: new Date().toISOString() }] }).groups, []);
+  const promo = { ...product, discount: { enabled: true, startsAt: '2026-12-03T00:00:00Z', endsAt: '2026-12-04T00:00:00Z' } };
+  const meta = newDataRevisions({ products: [promo] });
+  const beforeStart = revisionMetadata(meta, ['promotions'], 'test-build', Date.parse('2026-12-02T23:59:59Z'));
+  const afterEnd = revisionMetadata(meta, ['promotions'], 'test-build', Date.parse('2026-12-04T00:00:01Z'));
+  assert.equal(beforeStart.promoPhase, 0);
+  assert.equal(afterEnd.promoPhase, 2);
+  assert.equal(beforeStart.counters.promotions, afterEnd.counters.promotions);
+});
+
+async function scopedDatabase(t) {
+  const pool = new pg.Pool(databaseConfig(process.env.TEST_SECURITY_DATABASE_URL));
+  const schema = 'data_revision_' + randomBytes(8).toString('hex');
+  await pool.query(`CREATE SCHEMA ${schema}`);
+  t.after(async () => { try { await pool.query(`DROP SCHEMA ${schema} CASCADE`); } finally { await pool.end(); } });
+  const url = new URL(process.env.TEST_SECURITY_DATABASE_URL);
+  url.searchParams.set('options', '-csearch_path=' + schema);
+  return url.toString();
+}
+
+for (const engine of ['memory', 'postgres']) {
+  test(`checkout protects quoted prices, revision metadata is scoped, and Master Data conflicts keep the original write (${engine})`, {
+    skip: engine === 'postgres' && !process.env.TEST_SECURITY_DATABASE_URL, timeout: 50_000
+  }, async t => {
+    const url = engine === 'postgres' ? await scopedDatabase(t) : '';
+    const base = await startStockTestServer(t, { databaseUrl: url });
+    const owner = await stockTestLogin(base);
+    const operator = await owner.ok('/api/users', 'POST', {
+      name: 'Kasir Revisi', username: 'cashier-revision', pin: '5678', role: 'CASHIER', briefingProfile: 'none'
+    });
+    const cashier = await stockTestLogin(base, operator.username, '5678');
+    assert.equal((await fetch(base + '/api/data-revisions')).status, 401);
+    const baseline = await cashier.ok('/api/data-revisions?view=pos');
+    assert.ok(baseline.generation);
+    assert.ok(!Object.hasOwn(baseline.counters, 'permissions') && !Object.hasOwn(baseline.counters, 'orders'));
+    assert.deepEqual((await cashier.ok('/api/data-revisions?view=projects')).counters, {});
+    assert.deepEqual(Object.keys((await cashier.ok('/api/data-revisions?view=master')).counters), ['customers']);
+    assert.equal((await cashier.request('/api/data-refresh?view=master&section=catalog')).status, 403);
+
+    const master = await owner.ok('/api/bootstrap?view=master');
+    const product = await owner.ok('/api/products', 'POST', {
+      productEditorVersion: 1, sku: 'QA-REVISION', name: 'Cetak QA Revisi', category: 'Print A3+', saleUnit: 'lbr',
+      price: 10_000, active: true, machineIds: [master.machines[0].id], finishingIds: [], materialSources: []
+    });
+    const line = { productId: product.id, quantity: 10 };
+    const quote = async () => (await cashier.ok('/api/orders/check', 'POST', { items: [line], includeItems: true, includeRevision: true })).items[0];
+    const order = async (item, requestId) => cashier.request('/api/orders', 'POST', {
+      customerName: 'Pelanggan Uji Revisi', phone: '081234570091', requestId, cartGuard: true,
+      items: [{ ...line, previewTotal: item.subtotal, unitPrice: item.unitPrice, reviewKey: item.reviewKey }]
+    });
+    const old = await quote();
+    assert.equal(old.subtotal, 100_000);
+    const saved = await order(old, 'revision-old-invoice');
+    assert.equal(saved.status, 201);
+    const history = '/api/order-history/' + saved.body.id;
+    assert.deepEqual((await cashier.ok(history)).items, saved.body.items);
+    const draft = await cashier.ok(history + '?includeRevision=true');
+    assert.ok(draft.items[0].reviewKey);
+    const edited = await cashier.ok('/api/orders/' + draft.id, 'PUT', {
+      customerName: draft.customerName, phone: draft.phone, cartGuard: true,
+      items: [{ ...line, itemId: draft.items[0].itemId, reviewKey: draft.items[0].reviewKey, unitPrice: 10_000, previewTotal: 100_000 }]
+    });
+    assert.equal(edited.total, 100_000);
+    const shown = await cashier.ok('/api/data-revisions?view=pos');
+    const update = async (price, extra = {}) => owner.ok('/api/products/' + product.id, 'PUT', {
+      ...product, price, finishingIds: [], materialSources: [], ...extra
+    });
+    await update(12_000);
+    const newMeta = await cashier.ok('/api/data-revisions?view=pos');
+    assert.ok(newMeta.counters.pricing > shown.counters.pricing);
+    assert.equal(newMeta.counters.orders, undefined);
+    const again = await update(12_000);
+    assert.equal(again.price, 12_000);
+    assert.deepEqual((await cashier.ok('/api/data-revisions?view=pos')).counters, newMeta.counters);
+
+    const previousMaster = await owner.ok('/api/data-refresh?view=master&section=catalog');
+    const version = previousMaster.data.recordVersions['products/' + product.id];
+    assert.ok(version);
+    await update(13_000);
+    const conflict = await fetch(base + '/api/products/' + product.id, {
+      method: 'PUT',
+      headers: { cookie: owner.cookie, 'content-type': 'application/json', 'x-manna-record-version': version,
+        'x-manna-csrf': (await owner.ok('/api/session')).csrfToken },
+      body: JSON.stringify({ ...product, price: 14_000 })
+    });
+    assert.equal(conflict.status, 409);
+    assert.equal((await conflict.json()).code, 'STALE_MASTER_DATA');
+    const latest = await quote();
+    assert.equal(latest.subtotal, 130_000);
+    const stale = await order(old, 'revision-stale-checkout');
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.code, 'PRICE_CHANGED');
+    assert.equal((await cashier.ok('/api/order-history')).orders.length, 1);
+    const current = await order(latest, 'revision-fresh-checkout');
+    assert.equal(current.status, 201);
+    assert.equal(current.body.total, 130_000);
+    const payment = await cashier.ok('/api/orders/' + saved.body.id + '/payments', 'POST', { amount: 100_000, method: 'TUNAI', requestId: 'revision-old-pay' });
+    assert.equal(payment.total, 100_000);
+    assert.equal(payment.paidAmount, 100_000);
+    await owner.ok('/api/customers/' + payment.customerId + '/deposit', 'POST', { kind: 'OPENING', amount: 20_000, note: 'Saldo uji', requestId: 'revision-deposit' });
+    const balance = await cashier.ok('/api/customers/' + payment.customerId + '/balance?includeRevision=true');
+    assert.equal(balance.customer.depositBalance, 20_000);
+    const directory = await cashier.ok('/api/customers?includeRevision=true');
+    const currentRevision = await cashier.ok('/api/data-revisions?view=pos');
+    assert.deepEqual(balance.revision.counters, { customers: currentRevision.counters.customers });
+    assert.deepEqual(directory.revision, balance.revision);
+
+    await update(13_000, { active: false });
+    const invalid = await cashier.ok('/api/orders/check', 'POST', { items: [line], review: true, includeCatalog: true });
+    assert.equal(invalid.invalid[0].index, 0);
+    assert.match(invalid.invalid[0].reason, /tidak ditemukan|tidak tersedia/);
+    assert.equal(invalid.items.length, 0);
+
+    if (engine === 'postgres') {
+      const store = new Store(url);
+      t.after(() => store.pool.end());
+      await store.init();
+      const before = await store.readRevisionSnapshot(['products']);
+      await assert.rejects(store.mutate(state => {
+        state.products.find(item => item.id === product.id).price = 1;
+        throw Error('Uji rollback');
+      }), /Uji rollback/);
+      const after = await store.readRevisionSnapshot(['products']);
+      assert.deepEqual(after, before);
+
+      const secondBase = await startStockTestServer(t, { databaseUrl: url });
+      const other = await stockTestLogin(secondBase, operator.username, '5678');
+      assert.deepEqual(await other.ok('/api/data-revisions?view=pos'), await cashier.ok('/api/data-revisions?view=pos'));
+    }
+    await owner.ok('/api/users/' + operator.id, 'PUT', { ...operator, permissions: ['orders.view'] });
+    assert.equal((await cashier.request('/api/data-revisions?view=pos')).status, 401);
+    const restricted = await stockTestLogin(base, operator.username, '5678');
+    assert.equal((await restricted.request('/api/orders/check', 'POST', { items: [line] })).status, 403);
+  });
+}

@@ -1,3 +1,5 @@
+import { registerDataSync, userRevision, serveApp, catalogRecordVersions } from './lib/data-sync-routes.js';
+import { checkoutQuote, validateCheckoutStock } from './lib/cart-review.js';
 import { createProjectEvents } from "./lib/project-events.js";
 import { applyDraftTax } from './lib/order-tax.js';
 import { productWidthSettings } from './public/product-widths.js';
@@ -43,7 +45,7 @@ import { registerPayrollRoutes } from "./lib/payroll-routes.js";
 import crypto from "node:crypto";
 import express from "express";
 import { addCategory, renameCategory, deleteCategory, reorderCategories, categoryKey, savePic, deletePic } from "./lib/catalog-settings.js";
-import { calculateOrder, allowedNextStatus, STATUS, STATUS_LABEL } from "./lib/domain.js";
+import { allowedNextStatus, STATUS, STATUS_LABEL } from "./lib/domain.js";
 import { Store, stockScanStaffRows } from "./lib/store.js";
 import { registerInventoryCycle } from "./lib/inventory-cycle-routes.js";
 import { assertStockWritable, inventoryCycleView } from "./lib/inventory-cycle.js";
@@ -192,47 +194,69 @@ function normalizeOrder(order) {
   return order;
 }
 
-app.get("/api/bootstrap", async (req, res, next) => {
+function stockData(state, user) {
+  const permissions = effectivePermissions(user);
+  const visibleMaterials = state.materials.filter(material => !material.deletedAt);
+  const materials = structuredClone(visibleMaterials);
+  if (!permissions.includes('stock.value') && !permissions.includes('master.materials')) {
+    materials.forEach(material => { delete material.cost; delete material.supplier; });
+  }
+  const archived = new Set(state.materials.filter(material => material.deletedAt).flatMap(material => [material.id, material.sku]));
+  return { materials, inventory: state.inventory.filter(row => !archived.has(row.materialId) && !archived.has(row.sku)), inventoryCycle: inventoryCycleView(state) };
+}
+
+async function catalogData(state, user, view) {
+  const permissions = effectivePermissions(user);
+  const canMaster = ['full', 'master'].includes(view) && permissions.includes('master.view');
+  const canCatalog = permissions.includes('pos.view') || permissions.includes('master.view');
+  return {
+    posBarcodeEnabled: state.posBarcodeEnabled === true,
+    posBarcodeCodes: view === 'pos' && state.posBarcodeEnabled === true && canScanPosBarcode(user) ? await barcodeCodes(store) : [],
+    homeCampaign: permissions.includes('pos.view') ? campaignForPos(state) : null,
+    products: canCatalog ? state.products.filter(item => item.active !== false && !item.deletedAt).map(item => sanitizeProduct(item, user)) : [],
+    allProducts: canMaster ? state.products.filter(item => !item.deletedAt).map(item => sanitizeProduct(item, user)) : [],
+    catalogOptions: canCatalog ? state.catalogOptions : { categories: [], saleUnits: [], priceBases: [] },
+    pics: state.pics.filter(item => item.active !== false && !item.deletedAt),
+    finishings: canCatalog ? state.finishings.filter(item => !item.deletedAt) : [],
+    machines: canCatalog || permissions.includes('reports.view') ? state.machines.filter(item => !item.deletedAt) : [],
+    ...(canMaster ? { recordVersions: catalogRecordVersions(state), materials: stockData({ ...state, inventory: state.inventory || [] }, user).materials } : {})
+  };
+}
+
+registerDataSync(app, { store, catalogData, stockData, shirtAvailability });
+app.get('/api/bootstrap', async (req, res, next) => {
   try {
-    const state = await store.read();
+    const { data: state, meta } = await store.readRevisionSnapshot();
     state.orders.forEach(normalizeOrder);
     const permissions = effectivePermissions(req.user);
-    const view = ["pos", "projects", "stock", "master", "reports", "order-history", "employees"].includes(req.query.view) ? req.query.view : "full";
-    const includeMaster = ["full", "master"].includes(view);
-    const includeStock = ["full", "stock", "master"].includes(view);
-    const canCatalog = permissions.includes("pos.view") || permissions.includes("master.view");
-    const canStock = includeStock && (permissions.includes("stock.view") || permissions.includes("master.view"));
-    const canMaster = includeMaster && permissions.includes("master.view");
-    const visibleMaterials = state.materials.filter((item) => !item.deletedAt);
-    const materials = canStock ? structuredClone(visibleMaterials) : [];
-    if (!permissions.includes("stock.value") && !permissions.includes("master.materials")) materials.forEach((item) => { delete item.cost; delete item.supplier; });
+    const view = ['pos', 'projects', 'stock', 'master', 'reports', 'order-history', 'employees'].includes(req.query.view) ? req.query.view : 'full';
+    const includeMaster = ['full', 'master'].includes(view);
+    const includeStock = ['full', 'stock', 'master'].includes(view);
+    const canCatalog = permissions.includes('pos.view') || permissions.includes('master.view');
+    const canStock = includeStock && (permissions.includes('stock.view') || permissions.includes('master.view'));
     res.json({
-      currentUser: publicUser(req.user), permissions,
-      posBarcodeEnabled: state.posBarcodeEnabled === true,
-      posBarcodeCodes: view === "pos" && state.posBarcodeEnabled === true && canScanPosBarcode(req.user) ? await barcodeCodes(store) : [],
-      homeCampaign: permissions.includes("pos.view") ? campaignForPos(state) : null,
-      assetLinks: includeMaster && ["OWNER", "ADMIN"].includes(req.user.role) ? assetReport(state).rows.filter(row => row.machineId && !row.cancelled).map(row => ({ id: row.id, machineId: row.machineId, name: row.name, archivedAt: row.archivedAt, disposedAt: row.disposal?.date || null, acquisitionCost: row.acquisitionCost, ...row.calculation })) : [],
-      permissionCatalog: includeMaster && permissions.includes("users.manage") ? PERMISSIONS : [], rolePresets: includeMaster && permissions.includes("users.manage") ? ROLE_PRESETS : {},
-      products: canCatalog ? state.products.filter((item) => item.active !== false && !item.deletedAt).map((item) => sanitizeProduct(item, req.user)) : [],
-      allProducts: canMaster ? state.products.filter((item) => !item.deletedAt).map((item) => sanitizeProduct(item, req.user)) : [],
-      catalogOptions: canCatalog || canMaster ? state.catalogOptions : { categories: [], saleUnits: [], priceBases: [] },
-      pics: state.pics.filter((item) => item.active !== false && !item.deletedAt),
-      materials, finishings: canCatalog || canMaster ? state.finishings.filter((item) => !item.deletedAt) : [], machines: canCatalog || canMaster || permissions.includes("reports.view") ? state.machines.filter((item) => !item.deletedAt) : [],
-      orders: state.orders.filter((order) => (view === "full" || !["DIAMBIL", "BATAL", "CANCELLED", "CANCELED"].includes(order.status)) && orderVisibleToUser(order, req.user)).map((order) => {
+      currentUser: publicUser(req.user), permissions, revision: userRevision(meta, req.user, view),
+      ...await catalogData(state, req.user, view),
+      ...(canStock ? stockData(state, req.user) : { materials: [], inventory: [], inventoryCycle: { status: 'NORMAL' } }),
+      assetLinks: includeMaster && ['OWNER', 'ADMIN'].includes(req.user.role) ? assetReport(state).rows.filter(row => row.machineId && !row.cancelled).map(row => ({ id: row.id, machineId: row.machineId, name: row.name, archivedAt: row.archivedAt, disposedAt: row.disposal?.date || null, acquisitionCost: row.acquisitionCost, ...row.calculation })) : [],
+      permissionCatalog: includeMaster && permissions.includes('users.manage') ? PERMISSIONS : [], rolePresets: includeMaster && permissions.includes('users.manage') ? ROLE_PRESETS : {},
+      orders: state.orders.filter(order => (view === 'full' || !['DIAMBIL', 'BATAL', 'CANCELLED', 'CANCELED'].includes(order.status)) && orderVisibleToUser(order, req.user)).map(order => {
         const result = sanitizeOrder(order, req.user);
-        // Compact metadata for list signifiers; detailed stock/checklists are lazy.
-        if (view !== "full") { delete result.poAttachment; result.payments = result.payments?.map(({ poAttachment, ...payment }) => payment); result.timeline = result.timeline?.slice(0, 10); return result; }
+        if (view !== 'full') {
+          delete result.poAttachment; result.payments = result.payments?.map(({ poAttachment, ...payment }) => payment);
+          result.timeline = result.timeline?.slice(0, 10);
+          return result;
+        }
         const checklist = checklistForOrder(order, state.products);
         result.assistanceSummary = { issueCount: completeness(order, state.products).length, checklistDone: checklist.reduce((n, i) => n + i.steps.filter(s => s.done).length, 0), checklistTotal: checklist.reduce((n, i) => n + i.steps.length, 0) };
         return result;
       }),
-      inventory: canStock ? state.inventory.filter((item) => !state.materials.find((material) => material.id === item.materialId || material.sku === item.sku)?.deletedAt) : [], shirtStock: canCatalog ? shirtAvailability(state) : [],
-      inventoryCycle: canStock ? inventoryCycleView(state) : { status: state.inventoryCycle?.status || "NORMAL" },
+      shirtStock: canCatalog ? shirtAvailability(state) : [],
       stockMovementCount: canStock ? state.stockMovements.length : 0,
-      stockMovements: canStock ? listStockMovements(state, 0, view === "full" ? 50 : 15, permissions.includes("orders.view")) : [],
-      statusLabels: {...STATUS_LABEL,BATAL:"Dibatalkan"},
-      users: includeMaster && permissions.includes("users.manage") ? state.users.filter((item) => !item.deletedAt).map(publicUser) : [],
-      auditLogs: includeMaster && permissions.includes("audit.view") ? state.auditLogs.slice(0, 100) : []
+      stockMovements: canStock ? listStockMovements(state, 0, view === 'full' ? 50 : 15, permissions.includes('orders.view')) : [],
+      statusLabels: { ...STATUS_LABEL, BATAL: 'Dibatalkan' },
+      users: includeMaster && permissions.includes('users.manage') ? state.users.filter(item => !item.deletedAt).map(publicUser) : [],
+      auditLogs: includeMaster && permissions.includes('audit.view') ? state.auditLogs.slice(0, 100) : []
     });
   } catch (error) { next(error); }
 });
@@ -247,7 +271,7 @@ app.get('/api/pos/shirt-stock', requirePermission('pos.view'), async (_req, res,
 registerHomeCampaign(app,{store,audit});
 registerPayrollRoutes(app, store, requireCatalogAdmin, audit);
 registerAssetRoutes(app, store, requireCatalogAdmin, audit);
-registerAssistanceRoutes(app, store, { activity, audit, normalizeOrder });
+registerAssistanceRoutes(app, store, { activity, audit, normalizeOrder, catalogData });
 
 app.post("/api/catalog-options/:kind", requirePermission("master.products"), async (req, res, next) => {
   try {
@@ -749,8 +773,10 @@ app.post("/api/orders", requirePermission("pos.create"), async (req, res, next) 
         const existing = state.orders.find(order => order.createRequestId === req.body.requestId && order.createdById === req.user.id);
         if (existing) return existing;
       }
-      const priced = calculateOrder(state.products.filter((item) => item.active !== false && !item.deletedAt), req.body.items || [], state.catalogOptions.sheetCalculatorProfiles);
+      const priced = checkoutQuote(state, req.body);
       if (!priced.items.length) throw new Error("Pesanan belum memiliki produk");
+      const orderItems = workflowSnapshot(priced.items, state.products, state.machines);
+      if (req.body.cartGuard === true) validateCheckoutStock(state, orderItems);
       if (!String(req.body.customerName || "").trim()) throw new Error("Nama pelanggan wajib diisi");
       const order = {
         id: crypto.randomUUID(),
@@ -772,7 +798,7 @@ app.post("/api/orders", requirePermission("pos.create"), async (req, res, next) 
         createdByName: req.user.name,
         createRequestId: req.body.requestId || null,
         stockCommitted: false,
-        items: workflowSnapshot(priced.items, state.products, state.machines),
+        items: orderItems,
         total: priced.total,
         createdAt: now(),
         statusEnteredAt: now(),
@@ -799,8 +825,10 @@ app.put("/api/orders/:id", requirePermission("pos.edit"), async (req, res, next)
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
       if (order.status !== STATUS.WAITING_PAYMENT || order.paymentConfirmed) throw new Error("Hanya draft yang belum dibayar yang dapat diedit");
-      const priced = calculateOrder(state.products.filter((item) => item.active !== false && !item.deletedAt), req.body.items || [], state.catalogOptions.sheetCalculatorProfiles, order.items);
+      const priced = checkoutQuote(state, req.body, order.items);
       if (!priced.items.length) throw new Error("Pesanan belum memiliki produk");
+      const orderItems = workflowSnapshot(priced.items, state.products, state.machines);
+      if (req.body.cartGuard === true) validateCheckoutStock(state, orderItems, order.id);
       if (!String(req.body.customerName || "").trim()) throw new Error("Nama pelanggan wajib diisi");
       order.customerName = String(req.body.customerName).trim();
       order.phone = requiredPhone(req.body.phone);
@@ -812,7 +840,7 @@ app.put("/api/orders/:id", requirePermission("pos.edit"), async (req, res, next)
       if (req.body.confirmed === true) { order.confirmed = true; order.confirmedAt ||= now(); }
       const oldItems = order.items;
       const usedIds = new Set();
-      order.items = workflowSnapshot(priced.items, state.products, state.machines).map((item, index) => {
+      order.items = orderItems.map((item, index) => {
         const source = req.body.items[index];
         const existing = oldItems.find(old => old.itemId === source.itemId && old.productId === item.productId);
         item.itemId = existing && !usedIds.has(existing.itemId) ? existing.itemId : `${order.id}-item-${crypto.randomUUID()}`;
@@ -1239,8 +1267,9 @@ app.get("/api/reports", requirePermission("reports.view"), async (req, res, next
 
 app.get("/vendor/pdf-lib.min.js", (_req, res) => res.sendFile(new URL("./node_modules/pdf-lib/dist/pdf-lib.min.js", import.meta.url).pathname));
 app.get("/vendor/jsbarcode-retail.min.js", (_req, res) => res.sendFile(new URL("./node_modules/jsbarcode/dist/JsBarcode.all.min.js", import.meta.url).pathname));
-app.use(express.static("public",{setHeaders(res,path){if(/\.(?:html|js|css)$/.test(path))res.set('Cache-Control','no-cache');}}));
-app.get("/{*path}", (_req, res) => res.sendFile(new URL("./public/index.html", import.meta.url).pathname));
+app.get(["/", "/index.html"], serveApp);
+app.use(express.static("public",{index:false,setHeaders(res,path){if(/\.(?:html|js|css)$/.test(path))res.set('Cache-Control','no-cache');}}));
+app.get("/{*path}", serveApp);
 app.use((error, _req, res, _next) => {
   const status=[401,403,404,409,413,415,422,423,429,503].includes(error.status)?error.status:400;
   const infrastructure=!error.status && error.code && !['CUSTOMER_MATCH_REQUIRED','UNPAID_PICKUP_CONFIRMATION'].includes(error.code) && !error.code.startsWith('SESSION_') && error.code!=='PIN_CHANGE_REQUIRED';

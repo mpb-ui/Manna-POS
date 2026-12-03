@@ -87,7 +87,7 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
     const valid=()=>active() && token===selectionGeneration && rowsToken===generation && id===selectedId && identity===state.currentUser?.id;
     actionBusy=true;controls();
     try {
-      const order=await api(`/api/order-history/${encodeURIComponent(id)}`);
+      const order=await api(`/api/order-history/${encodeURIComponent(id)}${action==='edit'?'?includeRevision=true':''}`);
       if(!valid())return;
       selectedOrder=order;saveOrder(order);drawSelection(order);
       if(!historyActions(order,state.permissions)[action])throw new Error('Tindakan tidak lagi tersedia untuk status pesanan ini');
@@ -95,7 +95,7 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
     } catch(error) {if(valid())toast(error.message,'error');}
     finally {if(valid()){actionBusy=false;controls();}}
   }
-  async function fetchRows() {
+  async function fetchRows(preserveScroll = false) {
     const token = ++generation, identity = state.currentUser?.id;
     const valid = () => token === generation && active() && identity === state.currentUser?.id;
     if (!active()) return;
@@ -122,7 +122,10 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
           <td data-label="Total" class="history-total">${rupiah.format(order.total)}</td>
           <td data-label="Metode bayar">${e(methodLabels[order.lastPaymentMethod] || order.lastPaymentMethod || "—")}</td>` : ""}`;
       };
+      const previousScroll = preserveScroll && root.querySelector('.history-table-wrap');
+      const scroll = [previousScroll?.scrollLeft || 0, previousScroll?.scrollTop || 0];
       root.querySelector("#history-results").innerHTML = `<div class="history-table-wrap"><table class="history-table ${data.money ? "" : "without-money"}" aria-label="Status Order"><colgroup>${colNames.map(name => `<col class="history-col-${name}">`).join("")}</colgroup><thead><tr>${columns.map((label, index) => `<th scope="col"${colNames[index] === "total" ? ' class="history-total"' : ""}>${label}</th>`).join("")}</tr></thead><tbody>${data.orders.map(order => `<tr tabindex="0" data-history-order="${e(order.id)}" aria-label="Pilih pesanan ${e(order.code)} untuk ${e(order.customerName)}">${cells(order)}</tr>`).join("") || `<tr class="history-empty"><td colspan="${columns.length}">Tidak ada pesanan sesuai pencarian dan filter.</td></tr>`}</tbody></table></div>`;
+      if (previousScroll) root.querySelector('.history-table-wrap').scrollTo(...scroll);
       root.querySelector("#history-results").removeAttribute("aria-busy");
       root.querySelectorAll("[data-history-order]").forEach(row => {
         row.setAttribute("aria-selected",String(row.dataset.historyOrder===selectedId));
@@ -134,10 +137,12 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
       else clearSelection();
       root.querySelector("#history-pages").innerHTML = `<button class="secondary" data-page="${data.page - 1}" ${data.page <= 1 ? "disabled" : ""}>Sebelumnya</button><span>Halaman ${data.page} / ${data.pages}</span><button class="secondary" data-page="${data.page + 1}" ${data.page >= data.pages ? "disabled" : ""}>Berikutnya</button>`;
       root.querySelectorAll("[data-page]").forEach(button => button.onclick = () => { clearSelection(); filters.page = Number(button.dataset.page); fetchRows(); });
+      return data.revision;
     } catch (error) {
+      if (preserveScroll) return;
       if (valid()) { clearSelection(); root.querySelector("#history-results").textContent = error.message; root.querySelector("#history-results").removeAttribute("aria-busy"); root.querySelector("#history-pages").replaceChildren(); root.querySelector("#history-count").textContent = ""; }
     }
   }
-  function refresh() { clearTimeout(timer); return fetchRows(); }
+  function refresh() { clearTimeout(timer); return fetchRows(true); }
   return { mount, reset, refresh };
 }

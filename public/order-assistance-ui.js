@@ -163,7 +163,7 @@ export function createOrderAssistance(c) {
   async function openRepeat(id){
     const uid=identity();
     try{
-      const quote=await c.api(`/api/orders/${id}/repeat`,{method:'POST',body:'{}'});if(uid!==identity())return;
+      const quote=await c.api(`/api/orders/${id}/repeat`,{method:'POST',body:JSON.stringify({ includeRevision:true })});if(uid!==identity())return;
       const m=modal('Pesan Lagi',`<p class="assist-muted">Sumber: ${h(quote.code)}</p>${quote.canRepeat?`<div class="assist-repeat-items">${quote.items.map(item=>`<p><strong>${h(item.productName)}</strong><small>${h(item.displaySize)}</small></p>`).join('')}</div><div class="assist-repeat-total"><span>Harga katalog saat ini</span><strong>${money(quote.total)}</strong></div>${quote.previousTotal!=null&&quote.previousTotal!==quote.total?`<p class="assist-muted">Pesanan sebelumnya ${money(quote.previousTotal)}. Harga dan biaya mengikuti katalog saat ini.</p>`:''}${stockAlert(quote.stock)}<p class="assist-stock-note">Konfirmasi ulang file dan deadline. Pembayaran dan biaya design dari pesanan sebelumnya tidak disalin.</p>`:`<ul class="assist-issues">${quote.issues.map(issue=>`<li>${h(issue)}</li>`).join('')}</ul><p class="assist-stock-note">Pilih ulang item yang berubah melalui POS.</p>`}<div class="assist-modal-actions"><button class="secondary" type="button" data-cancel>Batal</button><button class="primary" type="button" data-use ${quote.canRepeat?'':'disabled'}>Gunakan Pesanan Ini</button></div>`);
       m.element.querySelector('[data-cancel]').onclick=m.close;
       m.element.querySelector('[data-stock]')?.addEventListener('click',()=>showStock(quote.stock));

@@ -1,4 +1,5 @@
 const states = {
+  refresh: { duration: 0, priority: 2, icon: '' },
   success: { duration: 3500, priority: 0, icon: '<path d="m5 12 4 4L19 6"/>' },
   info: { duration: 4000, priority: 0, icon: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>' },
   warning: { duration: 6000, priority: 1, icon: '<path d="M10.3 4.7 2.8 18a1.7 1.7 0 0 0 1.5 2.5h15.4a1.7 1.7 0 0 0 1.5-2.5L13.7 4.7a2 2 0 0 0-3.4 0ZM12 9v4m0 3.5h.01"/>' },
@@ -197,10 +198,24 @@ export function createToastProvider(doc = document) {
     const description = card.querySelector('.toast-description');
     description.textContent = entry.description;
     description.hidden = !entry.description;
-    card.querySelector('button').addEventListener('click', event => {
+    const close = card.querySelector('.toast-close');
+    close.addEventListener('click', event => {
       event.stopPropagation();
+      entry.onDismiss?.();
       dismiss(entry.id);
     });
+    if (entry.actionLabel && entry.onAction) {
+      const action = doc.createElement('button');
+      action.type = 'button';
+      action.className = 'toast-action';
+      action.textContent = entry.actionLabel;
+      action.onclick = async () => {
+        if (action.disabled) return;
+        action.disabled = true;
+        try { await entry.onAction(); } finally { action.disabled = false; }
+      };
+      close.before(action);
+    }
     card.addEventListener('pointerenter', () => { entry.hovered = true; syncClock(entry); });
     card.addEventListener('pointerleave', () => { entry.hovered = false; syncClock(entry); });
     card.addEventListener('focusin', event => { entry.previousFocus = event.relatedTarget; syncClock(entry); });
@@ -216,6 +231,7 @@ export function createToastProvider(doc = document) {
     const { duration, priority } = states[type];
     const entry = {
       id: ++nextId, type, title: options.title, description: options.description || '',
+      actionLabel: options.actionLabel, onAction: options.onAction, onDismiss: options.onDismiss,
       key: options.key, persistent: Boolean(options.persistent), priority: options.persistent ? 3 : priority,
       remaining: Number.isFinite(options.duration) && options.duration >= 0 ? options.duration : duration,
       timer: null
