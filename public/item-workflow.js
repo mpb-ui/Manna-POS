@@ -1,9 +1,41 @@
 // Shared by the browser and server. An itemId identifies an order line, not a
 // catalog product: two lines for the same product can have different jobs.
-export const WORKFLOW_STATUSES = ["MENUNGGU_PEMBAYARAN", "DESAIN", "CETAK", "FINISHING", "SELESAI", "DIAMBIL"];
 export const READY_FOR_PICKUP_LABEL = "Siap Diambil";
+export const STATUS = {
+  WAITING_PAYMENT: "MENUNGGU_PEMBAYARAN",
+  DESIGN_QUEUE: "ANTRIAN_DESAIN",
+  DESIGN: "DESAIN",
+  PRINT: "CETAK",
+  FINISHING: "FINISHING",
+  DONE: "SELESAI",
+  PICKED_UP: "DIAMBIL"
+};
+export const STATUS_LABEL = {
+  [STATUS.WAITING_PAYMENT]: "Menunggu Pembayaran",
+  [STATUS.DESIGN_QUEUE]: "Antrian Design",
+  [STATUS.DESIGN]: "Antrian Layout",
+  [STATUS.PRINT]: "Proses Cetak",
+  [STATUS.FINISHING]: "Proses Finishing",
+  [STATUS.DONE]: READY_FOR_PICKUP_LABEL,
+  [STATUS.PICKED_UP]: "Pesanan Diambil"
+};
+export const WORKFLOW_STATUSES = Object.values(STATUS);
+export const PRODUCTION_STATUSES = WORKFLOW_STATUSES.slice(1, -1);
+export const ACTIVE_PRODUCTION_STATUSES = PRODUCTION_STATUSES.slice(0, -1);
+export const productionStatusLabel = status => status === STATUS.FINISHING ? "Finishing" : STATUS_LABEL[status] || status;
+export const isDesignStage = status => status === STATUS.DESIGN_QUEUE || status === STATUS.DESIGN;
 export const finishedItem = item => ["SELESAI", "DIAMBIL"].includes(item.status);
 export const nextItemStatus = item => WORKFLOW_STATUSES[WORKFLOW_STATUSES.indexOf(item.status) + 1] || null;
+
+export function itemDesignLabel(item) {
+  if (item.templateDesign) return `Design Template ${item.templateDesign}`;
+  const service = /^DESIGN_([A-D])$/.exec(item.fileService?.id);
+  return service ? `Design ${service[1]}` : '';
+}
+
+export function initialProductionStatus(item, product) {
+  return item.stockTiming !== 'SALE' && (product?.templateProduct || itemDesignLabel(item)) ? STATUS.DESIGN_QUEUE : STATUS.DESIGN;
+}
 
 export function initializeOrderItems(order) {
   const used = new Set();
@@ -75,7 +107,7 @@ export function projectJobs(orders) {
 export function roleCanAdvance(role, current, target) {
   if (["OWNER", "ADMIN", "MANAGER"].includes(role)) return true;
   if (role === "CASHIER") return current === "FINISHING" && target === "SELESAI" || current === "SELESAI" && target === "DIAMBIL";
-  if (role === "DESIGN") return current === "DESAIN" && target === "CETAK";
+  if (role === "DESIGN") return current === STATUS.DESIGN_QUEUE && target === STATUS.DESIGN || current === STATUS.DESIGN && target === STATUS.PRINT;
   if (role === "PRINT") return ["CETAK", "FINISHING"].includes(current) && ["FINISHING", "SELESAI"].includes(target);
   return false;
 }

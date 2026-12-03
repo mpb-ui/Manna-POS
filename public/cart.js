@@ -13,6 +13,10 @@ export function ensureCartIds(lines) {
 
 export function cartMergeKey(line, product) {
   const quantity = number(line.quantity) || 1;
+  const design = text(line.fileServiceId || line.fileService?.id || 'READY');
+  const designQuantityPerProduct = line.fileServiceQuantityPerProduct ?? line.fileService?.quantityPerProduct ?? null;
+  const designQuantity = design === 'READY' || designQuantityPerProduct != null ? null
+    : rounded(number(line.fileServiceQuantity ?? line.fileService?.quantity ?? 1) / quantity);
   const image = number(line.imageWidthCm) > 0 && number(line.imageLengthCm) > 0;
   const finishes = (line.finishing || []).map(f => {
     const definition = product.finishing?.find(item => item.id === f.id);
@@ -27,8 +31,7 @@ export function cartMergeKey(line, product) {
     allowanceCm: number(line.allowanceCm), size: text(line.sizeVariantId), material: text(line.materialVariantId), sub: text(line.subVariantId),
     choices: (line.choices || []).filter(c => c.optionId).map(c => [c.groupId,c.optionId]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),
     sheet: line.sheetCalculation || null, finishing: finishes, template: text(line.templateDesign),
-    design: text(line.fileServiceId || line.fileService?.id || 'READY'), designNote: text(line.fileServiceNote ?? line.fileService?.note),
-    designQuantityPerProduct: line.fileServiceQuantityPerProduct ?? line.fileService?.quantityPerProduct ?? null,
+    design, designNote: text(line.fileServiceNote ?? line.fileService?.note), designQuantityPerProduct, designQuantity,
     note: text(line.productionNote), package: text(line.dtfPackageId),
     shirts: (line.shirtVariants || []).map(v => [v.color,v.size]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))
   }));

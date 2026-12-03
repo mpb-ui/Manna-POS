@@ -29,7 +29,7 @@ import { resolveOrderCustomer, initializeCustomers, allocateCustomerPayment, che
 import { requiredPhone } from "./public/customer-validation.js";
 import { registerSheetProfileRoutes, validateProductCalculator } from "./lib/sheet-calculator.js";
 import { registerOrderHistoryRoutes } from "./lib/order-history-routes.js";
-import { initializeOrderItems, refreshOrderWorkflow } from "./public/item-workflow.js";
+import { initializeOrderItems, refreshOrderWorkflow, initialProductionStatus, isDesignStage, PRODUCTION_STATUSES } from "./public/item-workflow.js";
 import { assertProjectExpectation, registerItemWorkflowRoutes, commitOrderStock } from "./lib/item-workflow-routes.js";
 import { normalizedStockUnit, stockSetupNeedsCount } from "./public/stock-methods.js";
 import { PRINT_STOCK_VERSION, initializeStockState, updateStockMethod, recordPhysicalStockCount, adjustPhysicalStock, confirmRetailStock, syncRetailProductStock, stockSources, listStockMovements, STOCK_SCHEMA_VERSION } from "./lib/physical-stock.js";
@@ -915,8 +915,13 @@ app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (re
       order.confirmed = true; order.confirmedAt ||= now();
       order.paymentStatus = order.paidAmount >= order.total ? "LUNAS" : "BELUM_LUNAS";
       if (order.status === STATUS.WAITING_PAYMENT) {
-        order.items.forEach(item => { item.status = STATUS.DESIGN; item.statusEnteredAt = now(); item.updatedAt = now(); });
-        refreshOrderWorkflow(order, now());
+        const products = new Map(state.products.map(product => [product.id, product]));
+        const enteredAt = now();
+        for (const item of order.items) {
+          item.status = initialProductionStatus(item, products.get(item.productId));
+          item.statusEnteredAt = item.updatedAt = enteredAt;
+        }
+        refreshOrderWorkflow(order, enteredAt);
       }
       const retailItems = order.items.filter(item=>item.stockTiming === "SALE" && !item.stockCommitted);
       confirmRetailStock(state, order, req.user.name, now(), {
@@ -997,7 +1002,7 @@ app.patch("/api/orders/:id/design-pic", requirePermission("projects.assign"), as
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
-      if (![STATUS.DESIGN, STATUS.PRINT, STATUS.FINISHING, STATUS.DONE].includes(order.status)) throw new Error("PIC hanya dapat ditetapkan pada pesanan aktif");
+      if (!PRODUCTION_STATUSES.includes(order.status)) throw new Error("PIC hanya dapat ditetapkan pada pesanan aktif");
       assertProjectExpectation(req.body, 'expectedUpdatedAt', order.updatedAt || null, 'STALE_ITEM_PIC');
       assertProjectExpectation(req.body, 'expectedDesignPic', order.designPic || '', 'STALE_ITEM_PIC');
       const designPic = String(req.body.designPic || "").trim();
@@ -1006,7 +1011,7 @@ app.patch("/api/orders/:id/design-pic", requirePermission("projects.assign"), as
       if (!pic) throw new Error("PIC tidak tersedia");
       order.designPic = pic.name;
       order.designPicId = pic.id;
-      order.items.filter(item => [STATUS.DESIGN, STATUS.PRINT, STATUS.FINISHING, STATUS.DONE].includes(item.status)).forEach(item => { item.designPic = pic.name; item.designPicId = pic.id; item.designPicColor = pic.color; item.updatedAt = now(); });
+      order.items.filter(item => PRODUCTION_STATUSES.includes(item.status)).forEach(item => { item.designPic = pic.name; item.designPicId = pic.id; item.designPicColor = pic.color; item.updatedAt = now(); });
       order.updatedAt = now();
       activity(state, order, `Pekerjaan diambil oleh ${designPic}`, designPic);
       return sanitizeOrder(order, req.user);
@@ -1032,10 +1037,10 @@ app.patch("/api/orders/:id/status", async (req, res, next) => {
       normalizeOrder(order);
       const target = req.body.status;
       if (order.hold) { const error = new Error("Pesanan masih tertahan. Lepaskan penanda setelah kendala selesai."); error.code = "ORDER_HELD"; throw error; }
-      if (target !== allowedNextStatus(order.status)) throw new Error("Perpindahan status tidak valid");
+      if (!PRODUCTION_STATUSES.includes(order.status) || target !== allowedNextStatus(order.status)) throw new Error("Perpindahan status tidak valid");
       if (!allowedStatusForRole(req.user.role, order.status, target)) throw new Error("Role Anda tidak dapat memindahkan status ini");
       if (order.items.some(item => item.status !== order.status)) throw new Error("Tahapan produk berbeda. Lanjutkan status masing-masing produk melalui detail pesanan.");
-      if (order.status === STATUS.DESIGN && order.items.some(item => !item.designPic)) throw new Error("Nama PIC Operator Design wajib diisi");
+      if (isDesignStage(order.status) && order.items.some(item => !item.designPic)) throw new Error("Nama PIC wajib diisi sebelum memindahkan tahap ini");
       order.status = target;
       order.statusEnteredAt = now();
       order.updatedAt = now();

@@ -32,6 +32,7 @@
 .project-board .project-table .project-order-row td:nth-child(3){width:28.67%}
 .project-board .project-table .project-order-row td:nth-child(4){width:11.64%}
 .project-board .project-table .project-order-row td:nth-child(5){width:28.68%}
+.project-board .status-antrian_desain{--stage-accent:#ff291b;--stage-tint:#fff6f6;--job-accent:var(--stage-accent)}
 .project-board .status-desain{--stage-accent:#01b74a;--stage-tint:#eefaf3}
 .project-board .status-cetak{--stage-accent:#0a68f4;--stage-tint:#eef2fe}
 .project-board .status-finishing{--stage-accent:#9001b7;--stage-tint:#fbeffe}
@@ -85,6 +86,7 @@
 .project-board .project-product-cell>.assist-order-signifier{font-size:12px;line-height:18px;margin-top:4px}
 .project-board .project-list-footer{padding:12px 0 0;font-size:12px}
 .project-board .kanban-column{background:var(--stage-tint);border-top-color:var(--stage-accent)}
+@media(min-width:1181px){.project-board .kanban{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .project-board .order-card{border-left-color:var(--stage-accent);background:#fff}
 .project-board .column-head h3{color:var(--stage-accent)}
 .project-board .project-empty{padding:48px 16px}
@@ -145,21 +147,23 @@
   .project-board .project-table col:nth-child(3),.project-board .project-table .project-order-row td:nth-child(3){width:25.47%}
   .project-board .project-table col:nth-child(4),.project-board .project-table .project-order-row td:nth-child(4){width:10.92%}
   .project-board .project-table col:nth-child(5),.project-board .project-table .project-order-row td:nth-child(5){width:auto}
-  .project-board .project-table col:nth-child(6),.project-board .project-table .project-order-row td:nth-child(6){width:145px}
+  .project-board .project-table col:nth-child(6),.project-board .project-table .project-order-row td:nth-child(6){width:157px}
   .project-board .project-table .project-order-row td.project-status-cell{padding:0 8px}
 }
 @media(min-width:1280px){
-  .project-board .project-table col:nth-child(6),.project-board .project-table .project-order-row td:nth-child(6){width:12%}
+  .project-board .project-table col:nth-child(6),.project-board .project-table .project-order-row td:nth-child(6){width:172px}
+  .project-board .project-table .project-order-row td.project-status-cell{padding:0 15px}
 }
 .project-board .project-product-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
 .project-board .project-product-heading>strong{min-width:0;font-size:14px;line-height:18px;color:#192438;font-weight:700}
 .project-board .project-drive-link{display:flex;align-items:center;justify-content:center;flex:none;min-width:24px;min-height:32px;border-radius:4px}
 .project-board .project-drive-link img{display:block}
-.project-board .project-table .project-order-row td.project-product-cell{position:relative;padding-right:60px}
+.project-board .project-table .project-order-row td.project-product-cell:has(.project-drive-link){position:relative;padding-right:60px}
 .project-board .project-product-cell .project-drive-link{position:absolute;right:24px;top:50%;transform:translateY(-50%)}
-@media(min-width:901px) and (max-width:1200px){.project-board .project-table .project-order-row td.project-product-cell{padding-right:44px}.project-board .project-product-cell .project-drive-link{right:12px}}
-@media(max-width:900px){.project-board .project-table .project-order-row td.project-product-cell{padding-right:60px}.project-board .project-product-cell .project-drive-link{right:16px}}
-.project-board .project-status-control{display:inline-flex;align-items:center;position:relative;width:128px;max-width:100%;border:1px solid #dce1e7;border-radius:8px;background:#fff}
+@media(min-width:901px) and (max-width:1200px){.project-board .project-table .project-order-row td.project-product-cell:has(.project-drive-link){padding-right:44px}.project-board .project-product-cell .project-drive-link{right:12px}}
+@media(max-width:900px){.project-board .project-product-cell .project-drive-link{right:16px}}
+.project-board .project-status-cell{text-align:right}
+.project-board .project-status-control{display:inline-flex;align-items:center;position:relative;width:140px;max-width:100%;border:1px solid #dce1e7;border-radius:8px;background:#fff}
 .project-board .project-status-dot{position:absolute;left:10px;width:8px;height:8px;border-radius:50%;background:var(--stage-accent);pointer-events:none}
 .project-board .project-status-control select{appearance:none;width:100%;min-width:0;height:24px;min-height:24px;border:0;border-radius:8px;padding:0 22px;font:500 12px/15px Inter,sans-serif;color:#182136;background:transparent url('/project-assets/chevron.svg') no-repeat right 8px center/12px;cursor:pointer}
 .project-board .project-status-control select:disabled{opacity:1;cursor:default;color:#52627a}
@@ -170,7 +174,7 @@
  .project-board .project-table .project-order-row td:nth-child(6){grid-area:status;padding-top:0;text-align:right}
  .project-board .project-status-control select{height:36px;min-height:36px}
 }
-@media(pointer:coarse){.project-board .project-table .project-order-row td.project-product-cell{padding-right:76px}.project-board .project-status-control select{height:44px;min-height:44px}.project-board .project-drive-link{min-width:44px;min-height:44px}}
+@media(pointer:coarse){.project-board .project-table .project-order-row td.project-product-cell:has(.project-drive-link){padding-right:76px}.project-board .project-status-control select{height:44px;min-height:44px}.project-board .project-drive-link{min-width:44px;min-height:44px}}
 
 /* Production-only detail, shared by every role with Project Management access. */
 .project-item-dialog{box-sizing:border-box;padding:0;margin:auto;width:480px;max-width:calc(100vw - 24px);max-height:90dvh;border:1px solid #d7dfe9;border-radius:12px;background:#fff;color:#17263c;overflow:hidden}
@@ -204,18 +208,18 @@
 
 @media(min-width:901px){.project-board .project-table .project-order-row td.project-deadline{padding-left:12px;padding-right:12px}.project-board .project-deadline-content{gap:8px}}
 
-.project-board .status-selesai .project-stage-toggle,.project-board .status-selesai .project-stage-label{height:44px;min-height:44px}
-.project-board .status-selesai .project-stage-label::after{height:100%}
+.project-board :is(.status-antrian_desain,.status-selesai) :is(.project-stage-toggle,.project-stage-label){height:44px;min-height:44px}
+.project-board :is(.status-antrian_desain,.status-selesai) .project-stage-label::after{height:100%}
 .project-board .project-status-group.status-selesai{--stage-tint:#f3f3f3}
-.project-board .status-selesai .project-stage-label strong{font-size:18px;line-height:22px}
+.project-board :is(.status-antrian_desain,.status-selesai) .project-stage-label strong{font-size:18px;line-height:22px}
 .project-board .project-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px}
-.project-board .project-row-actions .project-status-control{width:133px}
+.project-board .project-row-actions .project-status-control{flex:none}
 .project-board .project-pickup{flex:none;width:116px;height:26px;min-height:26px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:600;line-height:16px;color:#fff;background:#0a68f4;white-space:nowrap}
 .project-board .project-pickup:hover{background:#0959d0}
 .project-board .project-pickup:focus-visible{outline:2px solid #0a68f4;outline-offset:2px}
 .project-board .order-card .project-row-actions{justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:8px}
 @media(min-width:901px){
-  .project-board .project-table-pickup col:nth-child(6),.project-board .project-table-pickup .project-order-row td:nth-child(6){width:277px}
+  .project-board .project-table-pickup col:nth-child(6),.project-board .project-table-pickup .project-order-row td:nth-child(6){width:285px}
   .project-board .project-table-pickup .project-row-actions .project-status-control select{height:22px;min-height:22px}
 }
 @media(min-width:901px) and (max-width:1199px){
@@ -223,7 +227,7 @@
   .project-board .project-table-pickup col:nth-child(4),.project-board .project-table-pickup .project-order-row td:nth-child(4){width:9%}
 }
 @media(min-width:1200px){
-  .project-board .project-table-pickup col:nth-child(6),.project-board .project-table-pickup .project-order-row td:nth-child(6){width:293px}
+  .project-board .project-table-pickup col:nth-child(6),.project-board .project-table-pickup .project-order-row td:nth-child(6){width:301px}
   .project-board .project-table-pickup .project-order-row td.project-status-cell{padding:0 16px}
 }
 @media(max-width:900px){.project-board .project-pickup{height:36px;min-height:36px}}

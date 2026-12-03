@@ -59,7 +59,7 @@ import { paymentReceipts } from "./order-history.js";
 import { paymentReceiptHtml } from "./payment-documents.js";
 import { invoiceReceiptHtml, workOrderHtml } from "./thermal-documents.js";
 import { prepareThermalPrint } from "./thermal-print.js";
-import { projectJobs, itemQuantityLabel } from "./item-workflow.js";
+import { ACTIVE_PRODUCTION_STATUSES, projectJobs, itemQuantityLabel } from "./item-workflow.js";
 import { projectDeadlineInfo } from "./project-deadline.js";
 import { PROJECT_STAGES, sortProjectDeadlines, projectPicTone } from "./project-management.js";
 import { holdLabel } from "./hold-label.js";
@@ -444,7 +444,7 @@ async function load() {
   if (!canView(state.view)) state.view = firstAllowedView();
   document.querySelector("#current-user-name").textContent = state.currentUser?.name || "—";
   document.querySelector("#current-user-role").textContent = state.currentUser?.roleLabel || "—";
-  document.querySelector("#active-count").textContent = (state.view === 'projects' ? projectOrders() : state.orders).filter(o => ["DESAIN", "CETAK", "FINISHING"].includes(o.status)).length;
+  document.querySelector("#active-count").textContent = (state.view === 'projects' ? projectOrders() : state.orders).filter(order => ACTIVE_PRODUCTION_STATUSES.includes(order.status)).length;
   render();
   if (state.view === 'pos' && state.cart.length && cartReviewRevision && changedRevisions(cartReviewRevision, data.revision, CATALOG_REVISIONS).length) {
     dataSync.accept(data.revision, { groupNames: ['inventory', 'customers'] });
@@ -1844,7 +1844,7 @@ function projectOrders() { return projectBoard ? [...projectBoard.orders.values(
 function findProjectOrder(id) { return projectBoard ? projectBoard.orders.get(id) : state.orders.find(order => order.id === id); }
 function updateProjectBoard() {
   if (state.view !== 'projects') return;
-  document.querySelector('#active-count').textContent = projectOrders().filter(order => ['DESAIN', 'CETAK', 'FINISHING'].includes(order.status)).length;
+  document.querySelector('#active-count').textContent = projectOrders().filter(order => ACTIVE_PRODUCTION_STATUSES.includes(order.status)).length;
   renderProjectContent();
   syncProjectItem(findProjectOrder);
 }
@@ -2054,7 +2054,7 @@ function projectSignifier(order) {
 
 function projectPicHtml(job) {
   const color = job.designPic ? `project-pic-${job.picTone}` : "unassigned";
-  return can("projects.assign") && ["DESAIN", "CETAK", "FINISHING", "SELESAI"].includes(job.status)
+  return can("projects.assign") && PRODUCTION_STATUSES.includes(job.status)
     ? `<select class="project-pic-select ${color}" data-project-pic-order="${job.id}" data-project-pic-item="${job.itemId}" data-project-previous="${escapeHtml(job.items[0].designPic ?? job.designPic)}" aria-label="Pilih PIC untuk ${escapeHtml(job.items[0].productName)}"><option value="" disabled ${job.designPic ? "" : "selected"}>-</option>${picSelectOptions(job, projectBoard?.pics || activePics())}</select>`
     : `<span class="project-pic-static ${color}">${escapeHtml(job.designPic || "-")}</span>`;
 }
@@ -2106,7 +2106,7 @@ function beginItemPickup(order, itemId, source, onSaved, detail) {
       state.orders = state.orders.some(order => order.id === updated.id)
         ? state.orders.map(order => order.id === updated.id ? updated : order) : [...state.orders, updated];
       customersUI.invalidate();
-      if (state.view !== 'projects') document.querySelector('#active-count').textContent = state.orders.filter(order => ['DESAIN', 'CETAK', 'FINISHING'].includes(order.status)).length;
+      if (state.view !== 'projects') document.querySelector('#active-count').textContent = state.orders.filter(order => ACTIVE_PRODUCTION_STATUSES.includes(order.status)).length;
       if (state.view === 'order-history') orderHistory.refresh();
       onSaved(updated);
     }

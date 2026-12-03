@@ -1,9 +1,6 @@
-import { picColor, READY_FOR_PICKUP_LABEL } from './item-workflow.js';
+import { picColor, PRODUCTION_STATUSES, productionStatusLabel } from './item-workflow.js';
 
-export const PROJECT_STAGES = [
-  ['DESAIN', 'Operator Design'], ['CETAK', 'Proses Cetak'],
-  ['FINISHING', 'Finishing'], ['SELESAI', READY_FOR_PICKUP_LABEL]
-];
+export const PROJECT_STAGES = PRODUCTION_STATUSES.map(status => [status, productionStatusLabel(status)]);
 
 // Stable sort of a copy; missing/invalid deadlines stay last in either direction.
 // Grouping and item identity are handled independently by the existing workflow.

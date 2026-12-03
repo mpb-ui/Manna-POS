@@ -1,6 +1,6 @@
 import { taxAdjustment } from './order-tax.js';
 import { productionDetail } from './project-item.js';
-import { itemQuantityLabel } from './item-workflow.js';
+import { isDesignStage, itemQuantityLabel } from './item-workflow.js';
 import { invoiceDiscount, invoiceGross, settledOrder } from './order-discount.js';
 import { historyStatus, paymentReceipts } from './order-history.js';
 import { historyActions } from './order-history-detail.js';
@@ -40,7 +40,7 @@ export function invoiceDetailHtml(order,c) {
   const items=(order.items || []).map((item,index)=>{
     const data=productionDetail(order,item).item, status=item.status || order.status;
     const statusName=c.statusLabels[status] || status || '—';
-    const circle=status==='DESAIN'?'<img src="/invoice-assets/design.svg" alt="">':status==='CETAK'?'<img src="/invoice-assets/print.svg" alt="">':'<i aria-hidden="true"></i>';
+    const circle=isDesignStage(status)?'<img src="/invoice-assets/design.svg" alt="">':status==='CETAK'?'<img src="/invoice-assets/print.svg" alt="">':'<i aria-hidden="true"></i>';
     const file=data.templateDesign || data.fileService?.name || 'File Siap Cetak';
     const fileQuantity=item.fileService?.id && item.fileService.id!=='READY' && Number(data.fileService?.quantity)>1 ? ` × ${Number(data.fileService.quantity)}` : '';
     const finishing=(data.finishing || []).map(f=>`${f.name}${f.units>1?` × ${f.units}`:''}`).join(', ');
