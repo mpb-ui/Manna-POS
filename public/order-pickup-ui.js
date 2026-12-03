@@ -27,13 +27,12 @@ function confirmUnpaidPickup(outstanding, rupiah, h) {
   });
 }
 
-export function openPickupDialog({ order, item, source, api, escapeHtml: h, rupiah, toast, currentUser, onSaved }) {
+export function openPickupDialog({ order, item, detail = productionDetail(order, item).item, source, api, escapeHtml: h, rupiah, toast, currentUser, onSaved }) {
   if (document.querySelector('.pickup-dialog[open]')) return;
   const userId = currentUser()?.id;
   const dialog = document.createElement('dialog');
   dialog.className = 'project-item-dialog pickup-dialog';
   dialog.setAttribute('aria-labelledby', 'pickup-title');
-  const { item: detail } = productionDetail(order, item);
   const specs = [detail.variantSummary, ...detail.details].filter(Boolean);
   if (!specs.length && detail.specification) specs.push(detail.specification);
   dialog.innerHTML = `<form class="project-item-form">
