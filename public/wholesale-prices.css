@@ -1,4 +1,3 @@
-.configurator-body .quantity-field.has-wholesale-prices,.configurator-body .quantity-field:has(.sheet-quantity-row){max-width:none;width:100%;min-width:0}
 .wholesale-prices{margin-top:4px;border:1px solid #dce5f0;border-radius:7px;background:#f3f7fc;min-width:0;color:#52637c;font-size:12px}
 .wholesale-prices :is(summary,.wholesale-summary){display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px}
 .wholesale-prices summary{list-style:none;cursor:pointer}

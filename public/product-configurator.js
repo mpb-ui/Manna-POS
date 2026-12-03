@@ -1,14 +1,22 @@
-// Shared product dialog components. Pricing and each product's controls stay with their existing handlers.
-export const configurationBadge = number => `<span class="config-step" aria-hidden="true">${number}</span>`;
+const configurationBadge = number => `<span class="config-step" aria-hidden="true">${number}</span>`;
 
-export function configurationSection(number, title, content, {className='', action=''} = {}) {
-  return `<section class="config-section ${className}"><div class="config-section-heading"><h3>${configurationBadge(number)}<span>${title}</span></h3>${action}</div><div class="config-section-content">${content}</div></section>`;
+export function configurationSections() {
+  let number = 0;
+  return {
+    section(title, content, { className = '' } = {}) {
+      if (!content) return '';
+      return `<section class="config-section ${className}"><div class="config-section-heading"><h3>${configurationBadge(++number)}<span>${title}</span></h3></div><div class="config-section-content">${content}</div></section>`;
+    },
+    design(content) {
+      return content ? `<div class="config-design">${configurationBadge(++number)}${content}</div>` : '';
+    }
+  };
 }
 
-export const configurationDesign = (number, content) => `<div class="config-design">${configurationBadge(number)}${content}</div>`;
+export const usesStickyQuantityFooter = product => !product.dtfShirt;
 export const configurationNotes = () => '<label class="config-production-note"><textarea id="production-note" rows="1" aria-label="Catatan produksi (opsional)" placeholder="Catatan produksi (opsional)"></textarea></label>';
-export const configurationActions = (quantity = '') => `<div class="item-action-bar ${quantity ? 'print-action-bar' : ''}">${quantity}
-  <div class="price-preview"><div>${quantity ? '' : '<span>Estimasi Harga</span>'}<p id="formula-text">—</p><strong id="item-price">Rp0</strong></div></div>
+export const configurationActions = (quantity = '') => `<div class="item-action-bar${quantity ? ' sticky-quantity-footer' : ''}">${quantity}
+  <div class="price-preview"><div><p id="formula-text">—</p><strong id="item-price">Rp0</strong></div></div>
   <button id="add-item" class="primary" type="button">+ Tambah ke Pesanan</button></div>`;
 
 export function bindConfigurationNotes(scope) {
