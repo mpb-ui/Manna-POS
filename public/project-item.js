@@ -1,10 +1,9 @@
 import { historyProductRows } from './order-history-detail.js';
 import { rollPlacementNote } from './roll-placement.js';
 import { sheetSpecification } from './sheet-calculator.js';
-import { READY_FOR_PICKUP_LABEL } from './item-workflow.js';
+import { itemDesignLabel, PRODUCTION_STATUSES } from './item-workflow.js';
 
-export const PRODUCTION_STATUSES = ['DESAIN', 'CETAK', 'FINISHING', 'SELESAI'];
-export const productionStatusLabel = status => ({DESAIN:'Design',CETAK:'Proses Cetak',FINISHING:'Finishing',SELESAI:READY_FOR_PICKUP_LABEL})[status] || status;
+export { PRODUCTION_STATUSES, productionStatusLabel } from './item-workflow.js';
 export const canMoveProduction = (user, current, target) => PRODUCTION_STATUSES.includes(current) && PRODUCTION_STATUSES.includes(target) &&
   (user.permissions?.includes('projects.status') || user.role === 'CASHIER' && user.permissions?.includes('orders.pickup') && current === 'FINISHING' && target === 'SELESAI');
 
@@ -19,11 +18,14 @@ export function driveLink(value) {
 }
 
 export function productionSpecification(item) {
-  if (item.sheetCalculation) return sheetSpecification(item.sheetCalculation);
+  const design = itemDesignLabel(item);
+  if (item.sheetCalculation) return [sheetSpecification(item.sheetCalculation), design].filter(Boolean).join(' · ');
   const size = item.imageWidthCm > 0 && item.imageLengthCm > 0
     ? `${Number(item.imageWidthCm).toLocaleString('id-ID')} × ${Number(item.imageLengthCm).toLocaleString('id-ID')} cm${item.allowanceCm > 0 ? ` · Lebihan ${Number(item.allowanceCm).toLocaleString('id-ID')} cm/sisi` : ''}`
     : item.displaySize || '';
-  return [size, ...(item.finishing || []).map(f => f.name).filter(name => name && !size.toLocaleLowerCase('id-ID').includes(name.toLocaleLowerCase('id-ID')))].filter(Boolean).join(' · ');
+  const specification = item.templateDesign ? size.split(' · ').filter(part => part !== item.templateDesign).join(' · ') : size;
+  const finishing = (item.finishing || []).map(f => f.name).filter(name => name && !size.toLocaleLowerCase('id-ID').includes(name.toLocaleLowerCase('id-ID')));
+  return [specification, ...finishing, design].filter(Boolean).join(' · ');
 }
 
 // Explicit production projection: the same response for Owner and operators.

@@ -49,6 +49,21 @@ test('design quantity and manual finishing units add independently of print quan
   assert.equal(priced.finishing[0].units,4);assert.equal(priced.finishingTotal,4000);
 });
 
+test('desain dan file siap cetak tetap menjadi baris terpisah, termasuk jumlah, catatan dan kode template', () => {
+  const p = product('fl-280-glossy');
+  const print = { productId: p.id, imageWidthCm: 100, imageLengthCm: 200, quantity: 3, fileServiceId: 'READY', finishing: [] };
+  const design = { ...print, quantity: 2, fileServiceId: 'DESIGN_A', fileServiceQuantity: 1, fileServiceNote: 'Logo' };
+  const mixed = addCartLine(addCartLine([], print, p), design, p).map(line => quote(p, line));
+  assert.deepEqual(mixed.map(item => item.quantity), [3, 2]);
+  assert.deepEqual(mixed.map(item => item.fileServiceTotal), [0, 25_000]);
+  for (const different of [{ fileServiceQuantity: 2 }, { fileServiceNote: 'Revisi' }, { fileServiceId: 'DESIGN_C' }, { fileServiceQuantityPerProduct: 1 }]) {
+    assert.equal(addCartLine([mixed[1]], { ...design, ...different }, p).length, 2);
+  }
+  const template = product('spanduk-template');
+  const banner = { productId: template.id, width: 1.5, length: 1, quantity: 1, templateDesign: 'SB-01', finishing: [] };
+  assert.equal(addCartLine([banner], { ...banner, templateDesign: 'SB-02' }, template).length, 2);
+});
+
 test('editing replaces only the selected duplicate row and retains its persisted item ID; invalid edits are rejected',()=>{
   const cart=ensureCartIds([{...request(),itemId:'old-1'},{...request(),itemId:'old-2',productionNote:'Kedua'}]),before=structuredClone(cart);
   const edited=editCartLine(cart,cart[1].cartId,request({quantity:5,productionNote:'Baru'}));

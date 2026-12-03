@@ -220,7 +220,8 @@ test("FL 280 menghitung luas dan mata ayam", () => {
 });
 
 test("status hanya bergerak satu langkah", () => {
-  assert.equal(allowedNextStatus(STATUS.WAITING_PAYMENT), STATUS.DESIGN);
+  assert.equal(allowedNextStatus(STATUS.WAITING_PAYMENT), STATUS.DESIGN_QUEUE);
+  assert.equal(allowedNextStatus(STATUS.DESIGN_QUEUE), STATUS.DESIGN);
   assert.equal(allowedNextStatus(STATUS.FINISHING), STATUS.DONE);
   assert.equal(allowedNextStatus(STATUS.PICKED_UP), null);
 });

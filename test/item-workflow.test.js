@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initializeOrderItems, refreshOrderWorkflow, projectJobs, itemQuantityLabel } from '../public/item-workflow.js';
+import { initialProductionStatus, initializeOrderItems, refreshOrderWorkflow, projectJobs, itemQuantityLabel, STATUS_LABEL } from '../public/item-workflow.js';
 import { initializeCatalogSettings, savePic, deletePic } from '../lib/catalog-settings.js';
 import { aggregateReport } from '../lib/reports.js';
 import { briefingForUser } from '../lib/order-assistance.js';
@@ -19,6 +19,38 @@ test('legacy item IDs and inheritance are stable without repricing, stock, or hi
     assert.deepEqual({...order,items:before.items},before);
   }
   const collision={id:'old',status:'DESAIN',items:[{itemId:'old-item-2'},{}]};initializeOrderItems(collision);assert.equal(new Set(collision.items.map(i=>i.itemId)).size,2);
+});
+
+test('routing membaca kode jasa dan snapshot template tanpa mengubah DESAIN historis', () => {
+  const ready = { stockTiming: 'PRODUCTION', fileService: { id: 'READY', price: 0 } };
+  assert.equal(initialProductionStatus(ready, { name: 'Berisi kata Design' }), 'DESAIN');
+  for (const letter of ['A', 'B', 'C', 'D']) {
+    const design = { ...ready, fileService: { id: `DESIGN_${letter}`, price: 0 } };
+    assert.equal(initialProductionStatus(design), 'ANTRIAN_DESAIN');
+    assert.equal(initialProductionStatus({ ...design, stockTiming: 'SALE' }), 'DESAIN');
+  }
+  assert.equal(initialProductionStatus(ready, { templateProduct: true }), 'ANTRIAN_DESAIN');
+  assert.equal(initialProductionStatus({ ...ready, templateDesign: 'SB-01' }), 'ANTRIAN_DESAIN');
+  const historic = { id: 'historic', status: 'DESAIN', paymentConfirmed: true, total: 100_000,
+    items: [{ ...ready, fileService: { id: 'DESIGN_A', price: 25_000 } }],
+    timeline: [{ message: 'Status berubah menjadi Operator Design' }]
+  };
+  initializeOrderItems(historic);
+  assert.equal(historic.items[0].status, 'DESAIN');
+  assert.equal(STATUS_LABEL[historic.items[0].status], 'Antrian Layout');
+  assert.equal(historic.timeline[0].message, 'Status berubah menjadi Operator Design');
+  assert.equal(historic.total, 100_000);
+});
+
+test('agregasi memakai tahap paling awal dan tetap mengenali pengambilan per item', () => {
+  for (const [first, second, expected] of [
+    ['ANTRIAN_DESAIN', 'DESAIN', 'ANTRIAN_DESAIN'], ['ANTRIAN_DESAIN', 'CETAK', 'ANTRIAN_DESAIN'],
+    ['ANTRIAN_DESAIN', 'DIAMBIL', 'ANTRIAN_DESAIN'], ['DESAIN', 'CETAK', 'DESAIN'],
+    ['CETAK', 'FINISHING', 'CETAK'], ['SELESAI', 'DIAMBIL', 'SELESAI']
+  ]) {
+    const order = { status: 'MENUNGGU_PEMBAYARAN', items: [{ status: second }, { status: first }] };
+    assert.equal(refreshOrderWorkflow(order, 'now').status, expected);
+  }
 });
 
 test('item aggregation, PIC rename/delete, briefing, and operational reports keep one invoice', () => {

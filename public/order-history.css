@@ -56,6 +56,7 @@ input[type=date],input[type=datetime-local],input[type=month],input[type=week]{c
 .order-history .history-status{display:inline-flex;align-items:center;gap:6px;max-width:100%;width:auto;min-width:0;box-sizing:border-box;padding:0;border:0;border-radius:0;background:transparent;font-size:12px;font-weight:500;line-height:16px;overflow-wrap:normal;white-space:nowrap;color:inherit}
 .order-history .history-status:before{content:'';width:8px;height:8px;border-radius:50%;background:#6d7787;flex:none}
 .order-history .history-status.status-menunggu_pembayaran:before,.order-history .history-status.status-draft:before{background:#f59805}
+.order-history .history-status.status-antrian_desain:before{background:#ff291b}
 .order-history .history-status.status-desain:before{background:#01b74a}
 .order-history .history-status.status-cetak:before{background:#366bff}
 .order-history .history-status.status-finishing:before{background:#9001b7}

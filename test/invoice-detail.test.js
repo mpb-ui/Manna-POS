@@ -9,7 +9,7 @@ const fixture=()=>({id:'o',code:'INV-110826-001',customerName:'Meruorah',status:
 
 test('invoice detail shows all read-only item states and payment summary without production controls or payment form',()=>{
  const order=fixture(),before=structuredClone(order),html=invoiceDetailHtml(order,c);
- for(const label of ['X-Banner','FL410 Glossy','1 set','Kartu Nama AP260','Cetak 1 Sisi','Operator Design','Proses Cetak','Sisa Pembayaran','25.000','Print SPK','Nota Ulang','Print Bukti #1'])assert.ok(html.includes(label),label);
+ for(const label of ['X-Banner','FL410 Glossy','1 set','Kartu Nama AP260','Cetak 1 Sisi','Antrian Layout','Proses Cetak','Sisa Pembayaran','25.000','Print SPK','Nota Ulang','Print Bukti #1'])assert.ok(html.includes(label),label);
  assert.equal((html.match(/class="invoice-item"/g)||[]).length,2);
  for(const forbidden of ['<form','<input','<textarea','<select','Catatan rahasia','https://drive.google.com/private','Tandai Tertahan','Catat Transfer Tambahan','data-item-advance','data-item-pic','data-item-deadline','Ukuran: FL410'])assert.ok(!html.includes(forbidden),forbidden);
  assert.match(html,/<details class="invoice-work-history">/);assert.ok(!/<details[^>]*\sopen/.test(html));assert.deepEqual(order,before);

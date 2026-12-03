@@ -1,5 +1,6 @@
 import { holdLabel } from "./hold-label.js";
 import { witaDay } from "./order-rules.js";
+import { ACTIVE_PRODUCTION_STATUSES } from "./item-workflow.js";
 import { projectDeadlineInfo } from "./project-deadline.js";
 
 export const briefingProfileOptions = [["auto","Otomatis sesuai role"],["cashier","CS / Kasir"],["design","Operator Design"],["print","Operator Cetak"],["finishing","Tim Finishing"],["all","Seluruh outstanding"],["none","Tanpa briefing otomatis"]];
@@ -187,7 +188,7 @@ export function createOrderAssistance(c) {
     function paint(data){
       const holdChanged = JSON.stringify(order.hold || null) !== JSON.stringify(data.hold || null);
       order.hold=data.hold;order.fileReadiness=data.fileReadiness;
-      element.innerHTML=`${data.hold?`<div class="assist-inline-alert assist-hold"><div><strong>Ⅱ ${h(holdLabel(data.hold.reason))} ${h(since(data.hold.since))}</strong><small>${h(data.hold.note||'')} · ${h(data.hold.actor)} · ${h(stamp(data.hold.since))}</small></div>${editable?'<button class="assist-text-button" type="button" data-release>Lepaskan Penanda</button>':''}</div>`:''}<div class="assist-order-tools">${['DESAIN','CETAK','FINISHING'].includes(order.status)&&editable?`<button type="button" class="secondary" data-hold>Ⅱ ${data.hold?'Ubah Penanda':'Tandai Tertahan'}</button>`:''}</div>${stockAlert(data.stock)}`;
+      element.innerHTML=`${data.hold?`<div class="assist-inline-alert assist-hold"><div><strong>Ⅱ ${h(holdLabel(data.hold.reason))} ${h(since(data.hold.since))}</strong><small>${h(data.hold.note||'')} · ${h(data.hold.actor)} · ${h(stamp(data.hold.since))}</small></div>${editable?'<button class="assist-text-button" type="button" data-release>Lepaskan Penanda</button>':''}</div>`:''}<div class="assist-order-tools">${ACTIVE_PRODUCTION_STATUSES.includes(order.status)&&editable?`<button type="button" class="secondary" data-hold>Ⅱ ${data.hold?'Ubah Penanda':'Tandai Tertahan'}</button>`:''}</div>${stockAlert(data.stock)}`;
       if (holdChanged) c.refreshProjects();
       element.querySelector('[data-stock]')?.addEventListener('click',()=>showStock(data.stock));
       element.querySelector('[data-hold]')?.addEventListener('click',()=>holdDialog(order,data.hold,result=>{if(live())paint(result);}));
