@@ -132,3 +132,15 @@
 @media (max-width: 480px) { .toast-stack { --toast-rows: 2; } }
 @media (max-height: 500px) { .toast-stack { --toast-rows: 1; } }
 @media print { .toast-portal, .toast-stack.show { display: none !important; } }
+
+.toast-card[data-state="refresh"]{background:#292d36;color:#fff;grid-template-columns:minmax(0,1fr) auto auto;border-color:#414651}
+.toast-card[data-state="refresh"] .toast-icon{display:none}
+.toast-card[data-state="refresh"] .toast-title,.toast-card[data-state="refresh"] .toast-description,.toast-card[data-state="refresh"] .toast-close{color:#fff}
+.toast-card[data-state="refresh"] .toast-description{color:#e4e8ef}
+.toast-action{border:0;border-radius:7px;color:#98c9ff;background:transparent;font-weight:700;padding:6px 8px;cursor:pointer}
+.toast-action:hover{background:#ffffff17}
+.toast-action:focus-visible{outline:2px solid #98c9ff}
+[data-refresh-indicator]{display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:#f29339;vertical-align:middle}
+[data-refresh-indicator][hidden]{display:none}
+.account-menu:has([data-refresh-indicator]:not([hidden])) .account-avatar{position:relative}
+.account-menu:has([data-refresh-indicator]:not([hidden])) .account-avatar::after{content:"";position:absolute;right:0;top:0;width:8px;height:8px;border-radius:50%;background:#f29339}

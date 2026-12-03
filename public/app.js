@@ -1,3 +1,6 @@
+import { CATALOG_REVISIONS, changedRevisions } from './data-revision-policy.js';
+import { createDataRevisionSync } from './data-revision-sync.js';
+import { cartReviewImpact, confirmAppUpdate, confirmPriceRefresh, refreshPreservingView } from './cart-refresh-review.js';
 import { grossUpQuote, taxRateBps, taxWithheld } from './order-tax.js';
 import { inventoryNotice } from './inventory-cycle.js';
 import { invoiceDetailHtml, invoicePaymentHistoryHtml } from './invoice-detail.js';
@@ -121,7 +124,9 @@ const state = {
   draft: { customerName: "", phone: "", deadline: "", fileStatus: "SIAP_CETAK", fileReadiness: "UNCONFIRMED" }
 };
 const masterFilters=createMasterFilters({identity:()=>state.currentUser?.id});
-let csrfToken='';
+let csrfToken='', revisionMutations = 0;
+const cartRefreshIssues = new Map();
+let cartReviewBlocked = false, cartReviewRevision, displayedCatalogRevision;
 const toast = createToastProvider();
 const securityUI=createSecurityUI({api,user:()=>state.currentUser,e:escapeHtml,toast,onSignOut:()=>showLogin()});
 const root = document.querySelector("#view-root");
@@ -160,6 +165,7 @@ const assistance = createOrderAssistance({
   refreshProjects: () => projectLive.reconcile(),
   useRepeat: quote => {
     unmountCartTotal();
+    resetCartReview();
     state.cart = quote.items.map(cartLineFromPricedItem); savedTemplateItems.clear(); state.editingOrderId = null;
     state.draft = { customerId:quote.customerId || null,customerName: quote.customerName, phone: quote.phone, deadline: "", fileStatus: "SIAP_CETAK", fileReadiness: "UNCONFIRMED" };
     state.selectedProduct = state.cart[0]?.productId || null;
@@ -185,24 +191,207 @@ function bindMoneyInputs(container = document) {
 }
 
 async function api(path, options = {}) {
-  const finishMutation=trackDialogMutation(document,options.method);
+  const method = (options.method || 'GET').toUpperCase();
+  const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+  if (mutation) revisionMutations += 1;
+  const finishMutation = trackDialogMutation(document, method);
   try {
-  const requestUser=state.currentUser?.id;
-  const response = await fetch(path, {...options,headers:{'Content-Type':'application/json',...(csrfToken?{'X-Manna-CSRF':csrfToken}:{}),...(options.headers||{})}}).catch(error => {
-    if (error instanceof TypeError) throw new TypeError("Gagal terhubung ke server. Periksa koneksi.", { cause: error });
-    if (error.name === "TimeoutError") throw Object.assign(new Error("Waktu menunggu respons habis. Periksa koneksi."), { name: error.name, cause: error });
-    throw error;
+    const requestUser = state.currentUser?.id;
+    const version = masterEditVersion(path, method);
+    const response = await fetch(path, {
+      ...options, headers: { 'Content-Type': 'application/json', ...(csrfToken ? { 'X-Manna-CSRF': csrfToken } : {}),
+        ...(version ? { 'X-Manna-Record-Version': version } : {}), ...(options.headers || {}) }
+    }).catch(error => {
+      if (error instanceof TypeError) throw new TypeError("Gagal terhubung ke server. Periksa koneksi.", { cause: error });
+      if (error.name === 'TimeoutError') throw Object.assign(new Error('Waktu menunggu respons habis. Periksa koneksi.'), { name: error.name, cause: error });
+      throw error;
+    });
+    const body = await response.json().catch(() => ({}));
+    if (requestUser && requestUser !== state.currentUser?.id && path !== '/api/login' && path !== '/api/session') throw new Error('Akun telah berubah. Muat ulang data.');
+    if (body.csrfToken) csrfToken = body.csrfToken;
+    if (response.status === 401 && path !== '/api/login' && body.code !== 'AUTH_FAILED') showLogin();
+    if (!response.ok) throw Object.assign(new Error(response.status >= 500 ? 'Layanan sementara tidak tersedia.' : body.error || 'Permintaan gagal'), {
+      code: body.code, matches: body.matches, retryAfter: body.retryAfter, status: response.status, outstanding: body.outstanding
+    });
+    return body;
+  } finally {
+    finishMutation();
+    if (mutation) revisionMutations -= 1;
+  }
+}
+
+function masterEditVersion(path, method) {
+  if (state.view !== 'master' || !['PUT', 'PATCH', 'DELETE'].includes(method)) return undefined;
+  const match = /^\/api\/(products|materials|finishings|machines|pics)\/([^/]+)/.exec(path);
+  return match ? state.recordVersions?.[`${match[1]}/${decodeURIComponent(match[2])}`] : undefined;
+}
+
+const dataSync = createDataRevisionSync({
+  api, toast, currentVersion: document.querySelector('meta[name=manna-app-version]')?.content,
+  indicator: ({ pending, offline }) => {
+    const button = document.querySelector('#refresh-btn');
+    button.querySelector('[data-refresh-indicator]').hidden = !pending;
+    button.title = pending ? 'Pembaruan data tersedia' : 'Muat ulang data';
+    document.querySelector('[data-sync-connection]').textContent = offline ? 'Sinkronisasi terputus' : 'Sistem aktif';
+  },
+  applyAutomatic: applyAutomaticRefresh, applyManual: applyManualRefresh, onUpdate: requestAppUpdate
+});
+
+function resetCartReview() {
+  cartRefreshIssues.clear();
+  cartReviewBlocked = false;
+  cartReviewRevision = undefined;
+}
+
+function safeDataRefresh() {
+  return !revisionMutations && !cartPending && !document.querySelector('dialog[open]') &&
+    !root.querySelector('[data-saving=true]') && !(state.view === 'employees' && hasUnsavedPayroll());
+}
+
+function requestAppUpdate(reload) {
+  const busy = () => revisionMutations || cartPending || document.querySelector('dialog.payment-dialog[data-saving], form[data-saving=true], .payment-dialog form[inert], [data-uploading=true]');
+  const apply = () => {
+    if (busy()) { toast('Tunggu sampai penyimpanan atau pembayaran selesai.', 'warning'); return; }
+    reload();
+  };
+  if (busy()) { toast('Tunggu sampai penyimpanan atau pembayaran selesai.', 'warning'); return; }
+  const draft = state.draft;
+  if (state.cart.length || state.editingOrderId || draft.customerName || draft.phone || draft.deadline || draft.taxEnabled ||
+      configurationDrafts.size || document.querySelector('dialog[open], input[type=file]') ||
+      state.view === 'employees' && hasUnsavedPayroll()) {
+    confirmAppUpdate(apply);
+  } else apply();
+}
+
+const refreshSection = (view, section) => api(`/api/data-refresh?view=${view}&section=${section}`);
+const requestCartReview = (items, editingOrderId, includeCatalog = false) => api('/api/orders/check', {
+  method: 'POST', signal: AbortSignal.timeout(10_000), body: JSON.stringify({ items, editingOrderId, review: true, includeCatalog })
+});
+
+function paintRefresh(view, stockUi) {
+  refreshPreservingView(root, () => {
+    if (view === 'pos') renderPos({ preserveCheckout: true });
+    if (view === 'master') renderMaster();
+    if (view === 'stock') stockUi.renderStock({ preservePage: true });
   });
-  const body = await response.json().catch(() => ({}));
-  if(requestUser&&requestUser!==state.currentUser?.id&&path!=='/api/login'&&path!=='/api/session')throw new Error('Akun telah berubah. Muat ulang data.');
-  if(body.csrfToken)csrfToken=body.csrfToken;
-  if (response.status === 401 && path !== "/api/login" && body.code!=='AUTH_FAILED') showLogin();
-  if (!response.ok) throw Object.assign(new Error(response.status >= 500 ? "Layanan sementara tidak tersedia." : body.error || "Permintaan gagal"), { code: body.code, matches: body.matches, retryAfter:body.retryAfter, status:response.status, outstanding:body.outstanding });
-  return body;
-  } finally {finishMutation();}
+}
+
+async function applyAutomaticRefresh(view, groups, observed) {
+  if (!safeDataRefresh()) return;
+  const identity = state.currentUser?.id;
+  const valid = () => identity === state.currentUser?.id && view === state.view && safeDataRefresh();
+  if (view === 'order-history' && groups.includes('orders')) return orderHistory.refresh();
+  if (groups.includes('customers')) {
+    const customerSnapshot = view === 'pos' ? await customersUI.refreshSelectedBalance()
+      : view === 'master' && state.masterTab === 'customers' ? await customersUI.refreshDirectory() : null;
+    if (!valid()) return;
+    if (customerSnapshot !== undefined) dataSync.accept(customerSnapshot || observed, { groupNames: ['customers'] });
+  }
+  if (groups.some(group => group === 'inventory' || group === 'production' && view === 'stock')) {
+    const snapshot = await refreshSection(view, 'inventory');
+    if (!valid()) return;
+    Object.assign(state, snapshot.data);
+    if (view === 'stock') {
+      const ui = await getStockUi();
+      if (!valid()) return;
+      paintRefresh(view, ui);
+    }
+    if (view === 'master' && state.masterTab === 'materials') paintRefresh(view);
+    dataSync.accept(snapshot.revision);
+  }
+  if (groups.includes('permissions') && view === 'master') {
+    const snapshot = await refreshSection(view, 'permissions');
+    if (!valid()) return;
+    Object.assign(state, snapshot.data);
+    if (state.masterTab === 'users') paintRefresh(view);
+    dataSync.accept(snapshot.revision);
+  }
+}
+
+async function applyManualRefresh(view, options) {
+  if (!safeDataRefresh()) {
+    toast('Pembaruan akan diterapkan setelah jendela ditutup.', 'info');
+    return { deferred: Boolean(document.querySelector('dialog[open]')) };
+  }
+  const identity = state.currentUser?.id;
+  const valid = () => identity === state.currentUser?.id && view === state.view && safeDataRefresh();
+  try {
+    if (view === 'projects') { await projectLive.reconcile(); return; }
+    if (view === 'reports') { await reportsUI.mount(); return; }
+    if (view === 'order-history') return { revision: await orderHistory.refresh() };
+    if (view === 'stock') {
+      const snapshot = await refreshSection(view, 'inventory');
+      const ui = await getStockUi();
+      if (!valid()) return { deferred: true };
+      Object.assign(state, snapshot.data);
+      paintRefresh(view, ui);
+      return { revision: snapshot.revision };
+    }
+    if (view === 'master' && state.masterTab === 'customers') {
+      customersUI.invalidate();
+      const revision = await customersUI.refreshDirectory();
+      if (!valid()) return;
+      if (revision) dataSync.accept(revision);
+      if (!can('master.view')) return;
+    }
+    if (view === 'employees') { render(); return; }
+    if (view !== 'pos' && view !== 'master') return;
+    if (view === 'pos' && state.cart.length) {
+      const cart = state.cart, orderId = state.editingOrderId;
+      const quote = await requestCartReview(cart, orderId, true);
+      if (!valid() || state.cart !== cart || orderId !== state.editingOrderId) return { deferred: Boolean(document.querySelector('dialog[open]')) };
+      dataSync.observe(quote.revision);
+      if (quote.invalid.length) {
+        Object.assign(state, quote.catalog);
+        displayedCatalogRevision = quote.revision;
+        cartRefreshIssues.clear();
+        for (const issue of quote.invalid) cartRefreshIssues.set(cart[issue.index].cartId, issue.reason);
+        cartReviewBlocked = true;
+        paintRefresh(view);
+        toast('Periksa item yang ditandai sebelum melanjutkan.', 'warning');
+        return;
+      }
+      const changes = cartReviewImpact(cart, quote);
+      const apply = () => {
+        if (!valid() || state.cart !== cart || orderId !== state.editingOrderId) return;
+        Object.assign(state, quote.catalog);
+        displayedCatalogRevision = quote.revision;
+        state.cart = quote.items.map((item, index) => ({
+          ...cartLineFromPricedItem({ ...item, itemId: cart[index].itemId }), cartId: cart[index].cartId
+        }));
+        resetCartReview();
+        cartReviewRevision = quote.revision;
+        state.cartCheck = null;
+        paintRefresh(view);
+        dataSync.accept(quote.revision, { groupNames: CATALOG_REVISIONS });
+      };
+      if (changes.length) {
+        cartReviewBlocked = true;
+        syncCartBusy();
+        let rate = 0;
+        try { if (state.draft.taxEnabled) rate = taxRateBps(state.draft.taxRate); } catch { /* The checkout still validates the draft tax field. */ }
+        const totalFor = total => rate ? grossUpQuote(total, rate).total : total;
+        confirmPriceRefresh({ cart, quote, changes, totalFor, money: amount => rupiah.format(amount), escapeHtml, apply });
+      } else apply();
+      return;
+    }
+    const snapshot = await refreshSection(view, 'catalog');
+    if (!valid()) return { deferred: Boolean(document.querySelector('dialog[open]')) };
+    Object.assign(state, snapshot.data);
+    if (view === 'pos') displayedCatalogRevision = snapshot.revision;
+    paintRefresh(view);
+    if (!options.checkout) toast('Data terbaru sudah dimuat.');
+    return { revision: snapshot.revision };
+  } catch (error) {
+    if (identity === state.currentUser?.id) toast(error.message, 'error');
+  }
 }
 
 function showLogin() {
+  dataSync.stop();
+  resetCartReview();
+  state.recordVersions = {};
+  displayedCatalogRevision = undefined;
   stopProjectLive();
   toast.clear();
   unmountCartTotal();
@@ -250,17 +439,22 @@ async function load() {
   const data = await api(`/api/bootstrap?view=${encodeURIComponent(state.view)}`);
   if (sequence !== loadSequence) return;
   Object.assign(state, data);
+  if (state.view === 'pos') displayedCatalogRevision = data.revision;
   document.querySelectorAll(".nav-item").forEach((button) => button.classList.toggle("hidden", !canView(button.dataset.view)));
   if (!canView(state.view)) state.view = firstAllowedView();
   document.querySelector("#current-user-name").textContent = state.currentUser?.name || "—";
   document.querySelector("#current-user-role").textContent = state.currentUser?.roleLabel || "—";
   document.querySelector("#active-count").textContent = (state.view === 'projects' ? projectOrders() : state.orders).filter(o => ["DESAIN", "CETAK", "FINISHING"].includes(o.status)).length;
   render();
+  if (state.view === 'pos' && state.cart.length && cartReviewRevision && changedRevisions(cartReviewRevision, data.revision, CATALOG_REVISIONS).length) {
+    dataSync.accept(data.revision, { groupNames: ['inventory', 'customers'] });
+  } else dataSync.accept(data.revision);
   assistance.onLoad();
 }
 
 let productSearchCleanup;
 function render() {
+  dataSync.activate(state.currentUser?.id, state.view);
   if (state.view !== "projects") stopProjectLive();
   if (state.view !== "pos") {
     unmountCartTotal();
@@ -579,7 +773,9 @@ function dtfShirtConfigurationHtml(product) {
   return `<div class="product-config">${configurationSection(1, "PILIH PAKET SABLON", packages)}${configurationSection(2, "WARNA, UKURAN & JUMLAH KAOS", variants)}${configurationNotes()}${configurationActions()}</div>`;
 }
 
-function renderPos({ animateTotal = false } = {}) {
+function renderPos({ animateTotal = false, preserveCheckout = false } = {}) {
+  const checkout = preserveCheckout && root.querySelector('#checkout');
+  if (checkout) syncDraft(checkout);
   state.cart = ensureCartIds(state.cart);
   const visibleProducts = productsForCategory(state.selectedCategory);
   if (!visibleProducts.some((product) => product.id === state.selectedProduct)) state.selectedProduct = null;
@@ -607,12 +803,14 @@ function renderPos({ animateTotal = false } = {}) {
     <section class="pos-workspace" aria-label="Pencarian dan katalog produk"><div class="pos-search-shell"><div class="pos-search-row"><span class="pos-search-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></svg></span><input id="product-search" type="search" placeholder="${searchPlaceholder}" aria-label="${barcodeEnabled ? "Cari produk atau scan barcode di semua kategori" : "Cari nama produk di semua kategori"}" role="combobox" aria-autocomplete="list" aria-controls="pos-search-results" aria-expanded="false" autocomplete="off">${barcodeIndicator}<kbd>Ctrl K</kbd></div><div id="search-popover" class="search-popover" hidden><div id="pos-search-results" class="search-results" role="listbox" aria-label="Hasil pencarian produk"></div></div><span class="visually-hidden" data-search-status role="status" aria-live="polite"></span></div>${state.editingOrderId?'<p class="pos-editing-label">Edit Draft Pesanan</p>':''}<div class="panel pos-catalog-panel"><div class="panel-body"><div class="category-content">${productContent}</div></div></div></section>
     <aside><section class="panel sticky-summary"><div class="panel-head"><h2>Ringkasan Pesanan</h2><span data-cart-count>${state.cart.length} item</span></div><div class="panel-body"><div id="cart-list">${cartHtml()}</div>${checkoutHtml()}</div></section></aside>
   </div>`;
+  if (checkout) root.querySelector('#checkout').replaceWith(checkout);
   updateCartTotal(animateTotal);
-  bindPos();
+  bindPos(Boolean(checkout));
   syncPosBarcodeScanner();
   assistance.mountCheckout(state.cartCheck?.cart === state.cart && Date.now()-state.cartCheck.at < 5000 ? state.cartCheck.data : null);
   syncCartBusy();
-  customersUI.mountCheckout();
+  if (checkout) checkout.dispatchEvent(new Event('cartchange'));
+  else customersUI.mountCheckout();
   mountPosHome();
 
 }
@@ -688,9 +886,10 @@ function cartHtml() {
       <input type="number" inputmode="numeric" min="1" step="1" data-cart-quantity aria-label="Jumlah ${escapeHtml(line.productName)}" value="${line.quantity}">
       <button type="button" data-cart-step="1" aria-label="Tambah jumlah ${escapeHtml(line.productName)}">+</button>
     </div>` : "";
+    const issue = cartRefreshIssues.get(line.cartId);
     const dimensions = line.imageWidthCm > 0 && line.imageLengthCm > 0 ? `Ukuran gambar: ${Number(line.imageWidthCm).toLocaleString("id-ID")} × ${Number(line.imageLengthCm).toLocaleString("id-ID")} cm${line.allowanceCm > 0 ? ` · Lebihan ${Number(line.allowanceCm).toLocaleString("id-ID")} cm/sisi` : ""}` : line.sheetCalculation ? sheetSpecification(line.sheetCalculation) : "";
     const design = line.fileServicePrice ? `${line.fileServiceName} × ${line.fileServiceQuantity || 1}${line.fileServiceNote ? ` · ${line.fileServiceNote}` : ""}` : line.templateDesign ? `Design Template ${line.templateDesign} × ${line.templateDesignQuantity || 1}` : "";
-    return `<article class="cart-item" data-cart-row="${line.cartId}"><span class="cart-item-number" aria-hidden="true">${i + 1}</span><div class="cart-item-content"><div class="cart-item-heading"><h4><button class="cart-edit-button" type="button" aria-label="Edit ${escapeHtml(line.productName)}">${escapeHtml(line.productName)}</button></h4><strong>${rupiah.format(line.previewTotal)}</strong></div><p>${escapeHtml(line.displaySize || `${line.quantity} ${product?.unitName || "unit"}`)}</p>${dimensions ? `<p class="image-size-note">${escapeHtml(dimensions)}</p>` : ""}${design ? `<p>${escapeHtml(design)}</p>` : ""}${line.productionNote ? `<p class="cart-production-note">Catatan: ${escapeHtml(line.productionNote)}</p>` : ""}<div class="cart-item-footer"><div class="cart-item-detail">${quantity || (retail ? "" : `<p>${escapeHtml(line.finishingNames || "Tanpa finishing tambahan")}</p>`)}</div><button type="button" data-remove="${line.cartId}" aria-label="Hapus ${escapeHtml(line.productName)}">Hapus</button></div></div></article>`;
+    return `<article class="cart-item" data-cart-row="${line.cartId}"><span class="cart-item-number" aria-hidden="true">${i + 1}</span><div class="cart-item-content"><div class="cart-item-heading"><h4><button class="cart-edit-button" type="button" aria-label="Edit ${escapeHtml(line.productName)}">${escapeHtml(line.productName)}</button></h4><strong>${rupiah.format(line.previewTotal)}</strong></div><p>${escapeHtml(line.displaySize || `${line.quantity} ${product?.unitName || "unit"}`)}</p>${dimensions ? `<p class="image-size-note">${escapeHtml(dimensions)}</p>` : ""}${design ? `<p>${escapeHtml(design)}</p>` : ""}${line.productionNote ? `<p class="cart-production-note">Catatan: ${escapeHtml(line.productionNote)}</p>` : ""}${issue ? `<p class="cart-refresh-issue">${escapeHtml(issue)}</p>` : ''}<div class="cart-item-footer"><div class="cart-item-detail">${quantity || (retail ? "" : `<p>${escapeHtml(line.finishingNames || "Tanpa finishing tambahan")}</p>`)}</div><button type="button" data-remove="${line.cartId}" aria-label="Hapus ${escapeHtml(line.productName)}">Hapus</button></div></div></article>`;
   }).join("");
 }
 
@@ -726,7 +925,10 @@ function checkoutHtml() {
 
 let cartQueue = Promise.resolve(), cartPending = 0, configurationEditingLine = null;
 function syncCartBusy() {
-  root.querySelectorAll('#checkout .checkout-actions button,[data-remove]').forEach(button => { button.disabled = cartPending > 0 || (!state.cart.length && button.id !== 'cancel-edit'); });
+  root.querySelectorAll('#checkout .checkout-actions button,[data-remove]').forEach(button => {
+    const submit = button.id === 'pay-order' || button.hasAttribute('data-save-pos-draft');
+    button.disabled = cartPending > 0 || submit && (!state.cart.length || cartReviewBlocked);
+  });
   root.querySelector('.sticky-summary')?.setAttribute('aria-busy', String(cartPending > 0));
 }
 
@@ -757,15 +959,42 @@ function renderCartSummary({ animateTotal = false } = {}) {
   syncCartBusy();
 }
 
-function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false, validateRetailStock = false } = {}) {
+function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false, validateRetailStock = false, correctedId } = {}) {
   const uid = state.currentUser?.id, orderId = state.editingOrderId;
   cartPending += 1; syncCartBusy();
   const task = cartQueue.then(async () => {
     if (state.currentUser?.id !== uid || state.editingOrderId !== orderId || !guard()) return false;
     const before = state.cart, proposal = await plan(before);
     if (state.currentUser?.id !== uid || state.editingOrderId !== orderId || state.cart !== before || !guard()) return false;
-    const quote = await api('/api/orders/check', { method:'POST', signal:AbortSignal.timeout(10000), body:JSON.stringify({ items:proposal, editingOrderId:orderId, includeItems:true, validateRetailStock }) });
+    if (proposal.length < before.length && proposal.every(line => before.includes(line)) && (cartReviewBlocked || cartRefreshIssues.size)) {
+      state.cart = proposal;
+      const visible = new Set(proposal.map(line => line.cartId));
+      for (const id of cartRefreshIssues.keys()) if (!visible.has(id)) cartRefreshIssues.delete(id);
+      if (!proposal.length) resetCartReview();
+      renderCartSummary({ animateTotal: true });
+      if (proposal.length && !cartRefreshIssues.size) setTimeout(() => { void dataSync.refresh({ checkout: true }); }, 0);
+      return true;
+    }
+    const quote = await api('/api/orders/check', { method:'POST', signal:AbortSignal.timeout(10000), body:JSON.stringify({ items:proposal, editingOrderId:orderId, includeItems:true, includeRevision:true, validateRetailStock }) });
     if (state.currentUser?.id !== uid || state.editingOrderId !== orderId || state.cart !== before || !guard()) return false;
+    if (before.length && changedRevisions(cartReviewRevision, quote.revision, CATALOG_REVISIONS).length) {
+      const remaining = new Set(proposal.map(line => line.cartId));
+      const original = before.filter(line => remaining.has(line.cartId) && line.cartId !== correctedId);
+      const review = original.length ? await requestCartReview(original, orderId) : { items: [], invalid: [] };
+      if (state.currentUser?.id !== uid || state.editingOrderId !== orderId || state.cart !== before || !guard()) return false;
+      if (review.invalid.length || cartReviewImpact(original, review).length ||
+          original.length && changedRevisions(review.revision, quote.revision, CATALOG_REVISIONS).length) {
+        cartReviewBlocked = true;
+        if (review.revision) dataSync.observe(review.revision);
+        throw Object.assign(new Error('Harga atau konfigurasi produk berubah. Gunakan Refresh untuk meninjau keranjang.'), { code: 'PRICE_CHANGED' });
+      }
+    }
+    if (displayedCatalogRevision && changedRevisions(displayedCatalogRevision, quote.revision, CATALOG_REVISIONS).length &&
+        proposal.some((line, index) => !before.some(previous => previous.cartId === line.cartId) &&
+          (line.previewTotal == null || line.previewTotal !== quote.items[index].subtotal))) {
+      dataSync.observe(quote.revision);
+      throw Object.assign(new Error('Data katalog berubah. Gunakan Refresh sebelum menambahkan produk ini.'), { code: 'PRICE_CHANGED' });
+    }
     const dtfIds = new Set(proposal.filter(line => state.products.find(p=>p.id===line.productId)?.dtfShirt).flatMap(line => line.shirtVariants || []).map(v=>v.materialId).filter(Boolean));
     const shirtRows = quote.items.filter(line => state.products.find(p=>p.id===line.productId)?.dtfShirt).flatMap(line=>line.materials || []);
     shirtRows.forEach(row=>dtfIds.add(row.materialId));
@@ -773,6 +1002,8 @@ function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false
     if (shortage) throw new Error(`Stok ${shortage.name} tidak cukup untuk jumlah pesanan ini`);
     const scroll = root.querySelector('.sticky-summary>.panel-body')?.scrollTop || 0;
     state.cart = quote.items.map((item,index) => ({ ...cartLineFromPricedItem({ ...item, itemId:proposal[index].itemId }), cartId:proposal[index].cartId }));
+    resetCartReview();
+    cartReviewRevision = quote.revision;
     state.cartCheck = { cart:state.cart, data:quote, at:Date.now() };
     afterCommit?.();
     if (state.view === 'pos') {
@@ -1296,6 +1527,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
     try {
       const changed = await mutateCart(cart => editCartId ? editCartLine(cart,editCartId,line) : addCartLine(cart,line,product), {
         guard:()=>token.active && dialog.open && detail.contains(body),
+        correctedId: cartRefreshIssues.has(editCartId) ? editCartId : undefined,
         afterCommit:()=>{token.active=false;configurationDrafts.delete(product.id);if(product.a3Family)a3FamilyProducts(product).forEach(p=>configurationDrafts.delete(p.id));if(needsFile(line,product))state.draft.fileReadiness='UNCONFIRMED';dialog.close();detail.replaceChildren();}
       });
       if (changed) {
@@ -1317,7 +1549,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   updatePreview();
 }
 
-function bindPos() {
+function bindPos(checkoutAlreadyBound = false) {
   bindProductSearch();
   const tabs = document.querySelector(".category-tabs");
   tabs.addEventListener("keydown", event => {
@@ -1431,6 +1663,7 @@ function bindPos() {
     label.addEventListener("keydown", (event) => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); select(); } });
   });
   bindCartActions();
+  if (checkoutAlreadyBound) return;
 
   const checkout = document.querySelector("#checkout");
   bindCheckoutDeadline(checkout);
@@ -1469,7 +1702,7 @@ function bindPos() {
   const checkoutFeedback = checkout.querySelector('[data-checkout-error]');
   let savingOrder = false;
   async function savePosOrder(openPayment = false) {
-    if (savingOrder || cartPending) return; savingOrder = true;
+    if (savingOrder || cartPending || cartReviewBlocked) return; savingOrder = true;
     const identity = state.currentUser?.id;
     const key = `checkout:${state.editingOrderId || createRequestId}`;
     let requestSent = false;
@@ -1481,7 +1714,7 @@ function bindPos() {
       const rate = syncCheckoutTax();
       if (rate === null) { taxInput.reportValidity(); return; }
       const {taxEnabled, taxRate, ...draft} = state.draft;
-      const payload = { ...draft, taxRateBps: rate, requestId: createRequestId, confirmed: openPayment, items: state.cart };
+      const payload = { ...draft, taxRateBps: rate, requestId: createRequestId, confirmed: openPayment, cartGuard: true, items: state.cart };
       const order = await customersUI.saveCheckout(values => {
         requestSent = true;
         return state.editingOrderId
@@ -1493,7 +1726,7 @@ function bindPos() {
       savedOrder = order;
       toast.dismiss(key);
       unmountCartTotal();
-      state.cart = []; configurationDrafts.clear(); savedTemplateItems.clear(); state.editingOrderId = null;
+      state.cart = []; resetCartReview(); configurationDrafts.clear(); savedTemplateItems.clear(); state.editingOrderId = null;
       state.draft = { customerName: "", phone: "", deadline: "", fileStatus: "SIAP_CETAK", fileReadiness: "UNCONFIRMED" };
       await load();
       state.view = openPayment || !can("orders.view") ? "pos" : "order-history"; render();
@@ -1503,6 +1736,12 @@ function bindPos() {
       if (identity !== state.currentUser?.id) return;
       if (savedOrder) {
         toast({ type: "warning", title: "Pesanan sudah tersimpan", description: `${savedOrder.code} · Muat ulang halaman untuk memperbarui tampilan.` });
+        return;
+      }
+      if (['PRICE_CHANGED', 'STALE_PRODUCT_CONFIGURATION'].includes(error.code)) {
+        cartReviewBlocked = true;
+        syncCartBusy();
+        void dataSync.refresh({ checkout: true });
         return;
       }
       const uncertain = requestSent && unconfirmedRequest(error);
@@ -1526,7 +1765,7 @@ function bindPos() {
   });
   document.querySelector("#cancel-edit")?.addEventListener("click", () => {
     unmountCartTotal();
-    state.cart = []; configurationDrafts.clear(); savedTemplateItems.clear(); state.editingOrderId = null;
+    state.cart = []; resetCartReview(); configurationDrafts.clear(); savedTemplateItems.clear(); state.editingOrderId = null;
     state.draft = { customerName: "", phone: "", deadline: "", fileStatus: "SIAP_CETAK" };
     renderPos();
   });
@@ -1893,7 +2132,16 @@ function showOrderDetail(order) {
   dialog.oncancel=event=>{if(invoice.hasAttribute('data-saving'))event.preventDefault();};
   dialog.onclose=()=>{if(dialog.open)return;if(invoice.isConnected)detail.replaceChildren();dialog.oncancel=dialog.onclose=null;};
   bindBackdropClose(dialog,{canClose:()=>!invoice.hasAttribute('data-saving')});
-  detail.querySelector('#edit-order')?.addEventListener('click',()=>startEditOrder(order));
+  detail.querySelector('#edit-order')?.addEventListener('click', async ({ currentTarget: button }) => {
+    const identity = state.currentUser?.id;
+    button.disabled = true;
+    try {
+      const fresh = await api(`/api/order-history/${encodeURIComponent(order.id)}?includeRevision=true`);
+      if (identity === state.currentUser?.id && button.isConnected && dialog.open && !fresh.paymentConfirmed && can('pos.edit')) startEditOrder(fresh);
+    } catch (error) {
+      if (identity === state.currentUser?.id && button.isConnected) toast(error.message, 'error');
+    } finally { button.disabled = false; }
+  });
   detail.querySelector("#return-goods")?.addEventListener("click", () => openGoodsReturn({ order, api, escapeHtml, valid:validReturn, toast,
     onSaved:async record => {
       dialog.close();
@@ -2076,7 +2324,7 @@ function readPoAttachment(file) {
 
 function cartLineFromPricedItem(item) {
   const line = {
-    itemId: item.itemId, productId: item.productId, productName: item.productName, sheetCalculation: item.sheetCalculation || null, width: item.width,
+    itemId: item.itemId, productId: item.productId, productName: item.productName, reviewKey: item.reviewKey, sheetCalculation: item.sheetCalculation || null, width: item.width,
     ...(item.rollPlacement ? {rollPlacement:structuredClone(item.rollPlacement), rollCalculationVersion:item.rollCalculationVersion || 1} : {}),
     dtfPackageId: item.dtfPackageId || "", shirtVariants: (item.shirtVariants || []).map((variant) => ({ ...variant })),
     length: item.actualLength, imageWidthCm: item.imageWidthCm ?? null, imageLengthCm: item.imageLengthCm ?? null, allowanceCm: item.allowanceCm || 0, finalImageWidthCm: item.finalImageWidthCm ?? null, finalImageLengthCm: item.finalImageLengthCm ?? null, billedLength: item.billedLength, quantity: item.quantity,
@@ -2108,6 +2356,7 @@ function cartLineFromPricedItem(item) {
 }
 
 function startEditOrder(order) {
+  resetCartReview();
   unmountCartTotal();
   savedTemplateItems.clear();
   for (const item of order.items) if (item.templateDesign && item.itemId) savedTemplateItems.set(item.itemId, item);
@@ -2615,7 +2864,7 @@ document.querySelector('#account-menu').addEventListener('toggle', event => {
 document.addEventListener('click', event => { if (!event.target.closest('.top-navigation')) closeNavigation(); });
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && (document.querySelector('#account-menu').open || document.querySelector('#primary-navigation').classList.contains('navigation-open'))) { const target = document.querySelector('#account-menu').open ? document.querySelector('#account-menu summary') : document.querySelector('#nav-toggle'); closeNavigation(); target.focus(); } });
 document.querySelector('.top-brand').onclick = event => { event.preventDefault(); document.querySelector(`.nav-item[data-view="${firstAllowedView()}"]`)?.click(); };
-document.querySelector("#refresh-btn").onclick = load;
+document.querySelector("#refresh-btn").onclick = () => { closeNavigation(); void dataSync.refresh(); };
 document.querySelector("#today").textContent = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Makassar" }).format(new Date());
 installFormValidation(document);
 document.querySelector('#login-username').addEventListener('input',()=>{const form=document.querySelector('#login-form');clearInterval(form._countdown);form._countdown=null;form.querySelector('[type=submit]').disabled=false;form.querySelector('[data-security-error]').textContent='';});

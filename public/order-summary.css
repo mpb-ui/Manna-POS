@@ -136,3 +136,11 @@
 .deadline-picker-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;margin-top:8px;border-top:1px solid #e5eaf1}
 .deadline-picker-footer button{padding:7px 8px;color:#0a68f4;font-size:12px;font-weight:650}
 @media(max-width:520px){.checkout-deadline-picker{padding:12px}.deadline-picker-main{grid-template-columns:minmax(0,1fr) 104px;gap:8px}.deadline-calendar-head>strong{font-size:13px}.deadline-calendar-head{gap:2px}.deadline-calendar-head>div{gap:0}.deadline-calendar-head button{width:24px}.deadline-calendar-days button{height:30px;font-size:12px}.deadline-time{gap:4px}.deadline-time-column button{height:38px}.deadline-time-column>[role="listbox"]{max-height:224px}}
+
+.cart-refresh-dialog{width:min(560px,calc(100% - 24px))}
+.cart-refresh-dialog .project-item-body{display:grid;gap:12px}
+.cart-refresh-dialog dl,.cart-refresh-dialog dd{margin:0}
+.cart-refresh-dialog dl div{display:flex;gap:12px;justify-content:space-between;padding:4px 0}
+.cart-refresh-dialog dd{font-weight:650;font-variant-numeric:tabular-nums;text-align:right}
+.cart-refresh-totals{padding:10px 12px;background:#eef4ff;border-radius:8px}
+.cart-refresh-issue{color:#a73137;font-size:12px;font-weight:600}

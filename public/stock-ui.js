@@ -23,7 +23,7 @@ export function createStockUi(c) {
     ? c.dateFormat.format(new Date(value)).replace(/(\d{1,2})\.(\d{2})$/, "$1:$2") : "—";
   let refreshPending = false;
   let refreshing = false;
-  let lastRefresh = 0;
+  let listPage = 0;
   const currentStockView = () => c.state.view === "stock" && c.can("stock.view") && c.root.querySelector(".stock-page");
 
   async function refreshStock() {
@@ -37,7 +37,7 @@ export function createStockUi(c) {
       if (c.dialog.open) { refreshPending = true; return; }
       c.state.inventory = inventory;
       c.state.inventoryCycle = inventoryCycle;
-      renderStock();
+      renderStock({ preservePage: true });
     } catch (error) {
       if (currentStockView()) c.toast(error.message, "error");
     } finally {
@@ -48,11 +48,6 @@ export function createStockUi(c) {
 
   window.addEventListener("storage", event => {
     if (event.key !== stockUpdatedKey || !currentStockView()) return;
-    refreshPending = true;
-    refreshStock();
-  });
-  window.addEventListener("focus", () => {
-    if (!currentStockView() || Date.now() - lastRefresh < 15000) return;
     refreshPending = true;
     refreshStock();
   });
@@ -261,8 +256,8 @@ export function createStockUi(c) {
     </article>`;
   }
 
-  function renderStock() {
-    lastRefresh = Date.now();
+  function renderStock({ preservePage = false } = {}) {
+    const previousCountFilter = preservePage && c.root.querySelector('#stock-count-filter')?.value;
     const { inventory, materials, inventoryCycle } = c.state;
     const isOwner = c.state.currentUser?.role === "OWNER";
     const actualSetup = inventoryCycle?.status === ACTUAL_STOCK_SETUP;
@@ -343,7 +338,8 @@ export function createStockUi(c) {
     const empty = c.root.querySelector("#stock-empty");
     const body = c.root.querySelector(".stock-table tbody");
     const pageSize = 40;
-    let page = 0;
+    let page = preservePage ? listPage : 0;
+    if (countFilter && previousCountFilter) countFilter.value = previousCountFilter;
     const pager = c.root.querySelector(".stock-page-controls");
     const previous = pager.querySelector("[data-stock-prev]"), next = pager.querySelector("[data-stock-next]");
     const apply = () => {
@@ -353,6 +349,8 @@ export function createStockUi(c) {
         return `${row.productName} ${row.sku}`.toLowerCase().includes(query) && (!category.value || (row.category || "Lainnya") === category.value) &&
           (!countFilter?.value || awaiting.has(key) && counted.has(key) === (countFilter.value === "counted"));
       });
+      page = Math.min(page, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
+      listPage = page;
       const start = page * pageSize;
       body.innerHTML = visible.slice(start, start + pageSize).map(stockRow).join("");
       empty.classList.toggle("hidden", visible.length > 0);
