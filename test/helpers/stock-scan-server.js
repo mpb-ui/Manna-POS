@@ -4,14 +4,14 @@ import { createServer } from "node:net";
 import { setTimeout } from "node:timers/promises";
 import assert from "node:assert/strict";
 
-export async function startStockTestServer(t, { cwd = new URL("../..", import.meta.url).pathname, databaseUrl = "", modules = [] } = {}) {
+export async function startStockTestServer(t, { cwd = new URL("../..", import.meta.url).pathname, databaseUrl = "", modules = [], env = {} } = {}) {
   const listener = createServer();
   listener.listen(0, "127.0.0.1");
   await once(listener, "listening");
   const { port } = listener.address();
   await new Promise(resolve => listener.close(resolve));
   const child = spawn(process.execPath, [...modules.flatMap(path => ["--import", path]), "server.js"], {
-    cwd, env: { ...process.env, NODE_ENV: "test", DATABASE_URL: databaseUrl, PORT: String(port), APP_PIN: "4321" },
+    cwd, env: { ...process.env, ...env, NODE_ENV: "test", DATABASE_URL: databaseUrl, PORT: String(port), APP_PIN: "4321" },
     stdio: ["ignore", "ignore", "pipe"]
   });
   let stderr = "";

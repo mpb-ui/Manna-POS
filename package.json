@@ -15,6 +15,7 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1181.0",
     "express": "^5.1.0",
     "jsbarcode": "3.12.3",
     "pdf-lib": "1.17.1",

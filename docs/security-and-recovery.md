@@ -61,7 +61,9 @@ Outside Render the socket address is used.
 - Export contains business state, including images, users/PIN hashes, and ledgers.
   It excludes active sessions and database/storage credentials. Store exports
   separately from the Render account and restrict access to the passphrase.
-  Automated offsite copies will be configured with the later storage integration.
+  When R2 uploads are enabled, portable exports verify and include the referenced
+  images. Internal snapshots keep their references. Scheduled offsite backups
+  and object replication are a later phase.
 
 ## Verify and restore
 
@@ -88,11 +90,12 @@ run on Monday 07:25 WITA; they do not automatically modify dependencies or deplo
 
 ## Images
 
-R2 is deferred. `lib/media.js` is the upload/storage adapter. New PO/campaign
-uploads are decoded, validated, re-encoded to WebP without metadata, and assigned
-a checksum/reference. PO input stays limited to 2.5 MB; thumbnails to 1 MB before
-optimization and 96 KB after. Animated, corrupt, mismatched and excessive-pixel
-files are rejected. Decoding is serialized with a bounded queue to limit memory use. Existing images are not mass-migrated or deleted by this release.
+The database remains the default storage provider. `lib/media.js` decodes,
+validates and re-encodes PO and campaign uploads as WebP without source metadata.
+PO input is limited to 2.5 MiB and thumbnails to 1 MiB before optimization and
+96 KB afterward. Decoding uses a bounded queue. `lib/media-storage.js` supports
+private R2 objects behind an explicit upload flag. See the
+[R2 configuration and rollback guide](cloudflare-r2-storage.md).
 
 ## Release verification
 
