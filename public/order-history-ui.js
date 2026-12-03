@@ -26,7 +26,7 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
           <label class="history-date"><span>Sampai tanggal <span class="visually-hidden">(WITA)</span></span><input type="date" name="to" value="${e(filters.to)}"></label>
         </div>
         <div class="history-filter-options ${money ? "" : "without-money"}">
-          <label><span>Status pesanan / produk</span><select name="status"><option value="">Semua status</option><option value="DRAFT">Draft</option>${Object.entries(state.statusLabels).map(([value, label]) => `<option value="${e(value)}">${e(label)}</option>`).join("")}<option value="${PARTIAL_PICKUP_FILTER}">${PARTIAL_PICKUP_LABEL}</option></select></label>
+          <label><span>Status pesanan / produk</span><select name="status"><option value="">Semua status</option><option value="DRAFT">Draft</option><option value="CANCELLATION_PENDING">Pengajuan Pembatalan</option>${Object.entries(state.statusLabels).map(([value, label]) => `<option value="${e(value)}">${e(label)}</option>`).join("")}<option value="${PARTIAL_PICKUP_FILTER}">${PARTIAL_PICKUP_LABEL}</option></select></label>
           ${money ? `<label><span>Pembayaran</span><select name="payment"><option value="">Semua pembayaran</option><option value="BELUM_LUNAS">Belum Lunas</option><option value="LUNAS">Lunas</option></select></label>
           <label><span>Metode Pembayaran</span><select name="method"><option value="">Semua metode</option>${Object.entries(methodLabels).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select></label>` : ""}
         </div>

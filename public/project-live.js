@@ -25,7 +25,7 @@ export function applyProjectDeltas(board, deltas) {
     (b.createdAt || '').localeCompare(a.createdAt || '')));
 }
 
-export function createProjectLive({ readSnapshot, onSnapshot, onDeltas, onStatus, onAccessLost, onMinute }) {
+export function createProjectLive({ readSnapshot, onSnapshot, onDeltas, onStatus, onAccessLost, onMinute, onNotification, onNotificationsReady }) {
   let mounted = false, connection, request, retry, fallback, minute, frame, showFallback;
   let epoch, revision = -1, failures = 0, status, lastSeen = 0, fallbackReady = false;
   let pending = [];
@@ -160,6 +160,7 @@ export function createProjectLive({ readSnapshot, onSnapshot, onDeltas, onStatus
       stream.epoch = greeting.epoch;
       stream.receivedRevision = greeting.revision;
       seen();
+      onNotificationsReady?.();
       cancelRead();
       void synchronize(stream);
     });
@@ -180,6 +181,8 @@ export function createProjectLive({ readSnapshot, onSnapshot, onDeltas, onStatus
       if (stream.live && frame === undefined) frame = requestAnimationFrame(flush);
     });
     source.addEventListener('project.heartbeat', () => { if (isCurrent()) seen(); });
+    source.addEventListener('cancellation.ready', () => { if (isCurrent()) onNotificationsReady?.(); });
+    source.addEventListener('cancellation.changed', event => { if (isCurrent()) onNotification?.(event); });
     source.addEventListener('project.resync', () => lost(stream));
     source.onerror = () => lost(stream);
     scheduleFallback();

@@ -1,5 +1,5 @@
 export const CATALOG_REVISIONS = ['products', 'pricing', 'finishings', 'promotions', 'production'];
-export const REVISION_GROUPS = [...CATALOG_REVISIONS, 'orders', 'inventory', 'customers', 'permissions'];
+export const REVISION_GROUPS = [...CATALOG_REVISIONS, 'orders', 'inventory', 'customers', 'permissions', 'cancellations'];
 export const viewRevisionGroups = {
   pos: [...CATALOG_REVISIONS, 'inventory', 'customers'],
   master: [...CATALOG_REVISIONS, 'inventory', 'customers', 'permissions'],

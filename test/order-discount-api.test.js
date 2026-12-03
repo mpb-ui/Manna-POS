@@ -1,3 +1,4 @@
+import { administrativeCancellation } from './helpers/administrative-cancellation.js';
 import {secureFetch as fetch} from './helpers/http.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,6 +24,6 @@ test('discount payments are atomic and idempotent; DP, PO lock, deposit, free re
   await ok(`/api/customers/${customer.id}/deposit`,'POST',{requestId:'deposit-discount',kind:'OPENING',amount:50000,note:'Saldo pelanggan'});const deposit=await create();const dep=await ok(`/api/orders/${deposit.id}/payments`,'POST',{requestId:'pay-deposit-discount',method:'TRANSFER',amount:55000,depositAmount:50000,customerId:customer.id,invoiceDiscountAmount:20000},cashier);assert.equal(dep.paidAmount,105000);assert.equal((await ok('/api/customers/'+customer.id)).customer.depositBalance,0);
   const retail=(await ok('/api/bootstrap?view=master')).products.find(p=>p.retailAtK),stock=(await ok('/api/bootstrap?view=stock')).inventory.find(s=>s.productId===retail.id);await ok('/api/inventory/'+encodeURIComponent(stock.sku),'PATCH',{change:10,reason:'Stok pengujian diskon'});const free=await ok('/api/orders','POST',{customerId:customer.id,customerName:customer.name,phone:customer.phone,items:[{productId:retail.id,quantity:1}]});const zero={requestId:'free-discount',amount:0,invoiceDiscountAmount:free.total};const freePaid=await ok(`/api/orders/${free.id}/payments`,'POST',zero,cashier);await ok(`/api/orders/${free.id}/payments`,'POST',zero,cashier);assert.equal(freePaid.total,0);assert.equal(freePaid.paidAmount,0);assert.equal(freePaid.paymentStatus,'LUNAS');assert.equal((await ok('/api/bootstrap?view=stock')).inventory.find(s=>s.sku===stock.sku).quantity,stock.quantity+9);assert.equal((await ok(`/api/orders/${free.id}/cash-receipts`)).length,0);assert.equal((await ok('/api/order-history?payment=LUNAS')).orders.find(r=>r.id===free.id).paymentStatus,'LUNAS');assert.equal((await ok('/api/customers/'+customer.id)).customer.totalSpend,210000);
   // Cancellation refunds only money actually allocated, never the gross price or discount.
-  await ok(`/api/orders/${o.id}/cancel`,'POST',{requestId:'cancel-discount',reason:'Batal pesanan',disposition:'DEPOSIT'});assert.equal((await ok('/api/customers/'+customer.id)).customer.depositBalance,105000);
+  await administrativeCancellation(ok, o.id, {requestId:'cancel-discount',reason:'Batal pesanan',disposition:'DEPOSIT'});assert.equal((await ok('/api/customers/'+customer.id)).customer.depositBalance,105000);
  }finally{child.kill();await new Promise(r=>child.once('exit',r));}
 });

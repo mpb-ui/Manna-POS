@@ -5,6 +5,7 @@ import { invoiceDiscount, invoiceGross, settledOrder } from './order-discount.js
 import { historyStatus, paymentReceipts } from './order-history.js';
 import { historyActions } from './order-history-detail.js';
 import { cancelled } from './order-rules.js';
+import { CANCELLATION_LABELS, CANCELLATION_REASONS, cancellationLocked } from './cancellation-rules.js';
 import { canPickUpOrders, partialPickup, pickupItemReady } from './order-pickup.js';
 
 export function invoiceWorkHistory(order) {
@@ -31,11 +32,20 @@ export function invoicePaymentHistoryHtml(order,c,cash=[]) {
 export function invoiceDetailHtml(order,c) {
   const h=c.escapeHtml, money=value=>h(c.rupiah.format(Number(value || 0))), actions=historyActions(order,c.user.permissions), isCancelled=cancelled(order), settled=settledOrder(order);
   const source = 'STATUS_ORDER';
-  const mayPickUp = canPickUpOrders(c.user, source);
+  const mayPickUp = !cancellationLocked(order) && canPickUpOrders(c.user, source);
   const pickup = partialPickup(order);
   const pickupStatus = pickup
     ? `<p class="invoice-state-note"><strong>${h(historyStatus(order,c.statusLabels))}</strong> · ${h(pickup.progress)}</p>`
     : order.status==='DIAMBIL' ? `<p class="invoice-state-note">Pesanan Diambil${order.pickedUpAt?` · ${h(stamp(order.pickedUpAt,c))}`:''}</p>` : '';
+  const request = order.cancellation?.latest;
+  const cancellationNotice = request
+    ? `<section class="invoice-cancellation-notice"><strong>${h(CANCELLATION_LABELS[request.status])}</strong><p>${h(CANCELLATION_REASONS[request.reasonCategory])} · ${h(request.reason)}</p><p>${h(request.requestedByName)} · ${h(stamp(request.requestedAt,c))}</p>
+      ${request.decidedAt ? '<p>' + h(request.decidedByName) + ' · ' + h(stamp(request.decidedAt,c)) + (request.decisionReason ? ' · ' + h(request.decisionReason) : '') + '</p>' : ''}
+      ${request.status === 'APPROVED' && c.showMoney ? '<p>Deposit ' + money(request.depositCreditAmount) + '</p>' : ''}
+      ${request.depositMovementIds?.length && c.showMoney ? '<p>Mutasi Deposit ' + request.depositMovementIds.map(h).join(', ') + '</p>' : ''}
+      ${order.cancellation.canWithdraw ? '<button type="button" class="secondary" data-open-cancellation="' + h(request.id) + '">Tarik Pengajuan</button>' : ''}
+      </section>`
+    : cancellationLocked(order) ? '<p class="invoice-cancellation-notice">Pengajuan Pembatalan</p>' : '';
   const summary=c.showMoney?`<section class="invoice-summary" aria-label="Ringkasan pembayaran"><div><span>Status Pembayaran</span><strong class="${isCancelled?'invoice-cancelled':settled?'invoice-paid':'invoice-unpaid'}">${isCancelled?'DIBATALKAN':settled?'LUNAS':'BELUM LUNAS'}</strong></div><div><span>Total Pesanan</span><strong>${money(invoiceGross(order))}</strong></div>${invoiceDiscount(order)?`<div><span>Diskon</span><strong>− ${money(invoiceDiscount(order))}</strong></div>`:''}${taxAdjustment(order)?`<div><span>Penyesuaian Harga</span><strong>+ ${money(taxAdjustment(order))}</strong></div>`:''}${invoiceDiscount(order)||taxAdjustment(order)?`<div><span>Total Tagihan</span><strong>${money(order.total)}</strong></div>`:''}${!isCancelled && !settled?`<div><span>Sisa Pembayaran</span><strong>${money(Math.max(0,Number(order.total)-Number(order.paidAmount || 0)))}</strong></div>`:''}</section>`:'';
   const items=(order.items || []).map((item,index)=>{
     const data=productionDetail(order,item).item, status=item.status || order.status;
@@ -53,5 +63,5 @@ export function invoiceDetailHtml(order,c) {
     const index=order.items.findIndex(item=>item.itemId===event.itemId),prefix=index>=0 && !/\(item \d+\)/i.test(event.message || '')?`${order.items[index].productName} (item ${index+1}): `:'';
     return historyRow(`<p>${h(prefix+String(event.message || 'Perubahan pesanan'))}</p>`,event.createdAt,event.actor,'',c);
   }).join('')}</ol>`:'<p class="invoice-empty">Belum ada riwayat pekerjaan.</p>'}</details>`;
-  return `<section class="invoice-detail"><header class="invoice-detail-head"><div><span>${h(order.code)}</span><h2>${h(order.customerName)}</h2></div><button type="button" class="invoice-detail-close" aria-label="Tutup detail order"><img src="/invoice-assets/close.svg" alt=""></button></header><div class="detail-body invoice-detail-body">${summary}${isCancelled?`<p class="invoice-state-note invoice-cancelled">Transaksi dibatalkan${order.cancelReason?`: ${h(order.cancelReason)}`:''}</p>`:''}${pickupStatus}<div class="invoice-items">${items}</div><section class="invoice-histories">${c.showPayments?`<section data-invoice-payments>${invoicePaymentHistoryHtml(order,c)}</section>`:''}${work}</section><div data-invoice-secondary></div></div><footer class="invoice-detail-footer">${actions.edit?'<button id="edit-order" type="button" class="secondary">Edit Pesanan</button>':''}${c.canReturn?'<button id="return-goods" type="button" class="secondary">Retur Barang</button>':''}${actions.spk?'<button id="print-spk" type="button" class="secondary">Print SPK</button>':''}${actions.invoice?'<button id="print-invoice" type="button" class="secondary">Nota Ulang</button>':''}${actions.receipt?'<button id="print-receipt" type="button" class="secondary">Print Tanda Terima</button>':''}</footer></section>`;
+  return `<section class="invoice-detail"><header class="invoice-detail-head"><div><span>${h(order.code)}</span><h2>${h(order.customerName)}</h2></div><button type="button" class="invoice-detail-close" aria-label="Tutup detail order"><img src="/invoice-assets/close.svg" alt=""></button></header><div class="detail-body invoice-detail-body">${summary}${isCancelled?`<p class="invoice-state-note invoice-cancelled">Transaksi dibatalkan${order.cancelReason?`: ${h(order.cancelReason)}`:''}</p>`:''}${cancellationNotice}${pickupStatus}<div class="invoice-items">${items}</div>${order.cancellation?.unavailableReason ? `<p class="invoice-state-note">${h(order.cancellation.unavailableReason)}</p>` : ''}<section class="invoice-histories">${c.showPayments?`<section data-invoice-payments>${invoicePaymentHistoryHtml(order,c)}</section>`:''}${work}</section><div data-invoice-secondary></div></div><footer class="invoice-detail-footer">${order.cancellation?.canRequest ? '<button type="button" class="secondary cancellation-danger" data-request-cancellation>Ajukan Pembatalan</button>' : ''}${actions.edit?'<button id="edit-order" type="button" class="secondary">Edit Pesanan</button>':''}${c.canReturn?'<button id="return-goods" type="button" class="secondary">Retur Barang</button>':''}${actions.spk?'<button id="print-spk" type="button" class="secondary">Print SPK</button>':''}${actions.invoice?'<button id="print-invoice" type="button" class="secondary">Nota Ulang</button>':''}${actions.receipt?'<button id="print-receipt" type="button" class="secondary">Print Tanda Terima</button>':''}</footer></section>`;
 }

@@ -1,9 +1,10 @@
 import { cancelled } from './order-rules.js';
 import { itemQuantityLabel } from './item-workflow.js';
+import { cancellationLocked } from './cancellation-rules.js';
 
 export function historyActions(order, permissions = []) {
   const can = permission => permissions.includes(permission), view = Boolean(order && can('orders.view'));
-  const live = view && !cancelled(order), waiting = ['DRAFT','MENUNGGU_PEMBAYARAN'].includes(order?.status);
+  const live = view && !cancelled(order) && !cancellationLocked(order), waiting = ['DRAFT','MENUNGGU_PEMBAYARAN'].includes(order?.status);
   const money = can('projects.money');
   return { detail:view, edit:live && waiting && can('pos.edit') && can('pos.view'), invoice:view && money,
     spk:live && !waiting, receipt:live && money && ['SELESAI','DIAMBIL'].includes(order.status),

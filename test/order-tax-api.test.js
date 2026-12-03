@@ -1,3 +1,4 @@
+import { administrativeCancellation } from './helpers/administrative-cancellation.js';
 import { secureFetch as fetch } from './helpers/http.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,7 +77,7 @@ test('gross-up draft/PO, withholding without proof, report cutoffs, receipt and 
     assert(print.rows.some(x=>x.label==='Penyesuaian Harga'));
     assert(print.rows.some(x=>x.label==='Potongan pajak'));
     assert.match(invoiceReceiptHtml(paid,historic.payment),/Potongan pajak/);
-    await ok(path+'/cancel','POST',{requestId:'tax-cancel',reason:'Uji pembatalan',disposition:'REFUND',method:'TRANSFER'});
+    await administrativeCancellation(ok, paid.id, {requestId:'tax-cancel',reason:'Uji pembatalan',disposition:'REFUND',method:'TRANSFER'});
     assert.equal((await ok(path+'/cash-receipts')).find(x=>x.kind==='REFUND').amount,-1000000);
 
     const ordinary=await ok('/api/orders','POST',{...draft,taxRateBps:0,items:[{...item,quantity:1}]});
