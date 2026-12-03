@@ -3,7 +3,9 @@ import { inventoryNotice } from './inventory-cycle.js';
 import { invoiceDetailHtml, invoicePaymentHistoryHtml } from './invoice-detail.js';
 import { canPickUpOrders, pickupItemReady } from './order-pickup.js';
 import { closePickupDialogs, openPickupDialog } from './order-pickup-ui.js';
-import { closeProjectItems, openProjectItem } from './project-item-ui.js';
+import { closeProjectItems, openProjectItem, syncProjectItem } from './project-item-ui.js';
+import { applyProjectDeltas, createProjectLive, PROJECT_CONFLICT_MESSAGE } from './project-live.js';
+import { createProjectBoardDom } from './project-board-dom.js';
 import { PRODUCTION_STATUSES, productionStatusLabel, canMoveProduction, driveLink, productionSpecification } from './project-item.js';
 import {createMasterFilters,bindMasterFilters,compareMasterNames} from './master-filters.js';
 import {bindBackdropClose,trackDialogMutation} from './dialog-dismiss.js';
@@ -54,7 +56,7 @@ import { paymentReceipts } from "./order-history.js";
 import { paymentReceiptHtml } from "./payment-documents.js";
 import { invoiceReceiptHtml, workOrderHtml } from "./thermal-documents.js";
 import { prepareThermalPrint } from "./thermal-print.js";
-import { projectJobs, itemQuantityLabel, refreshOrderHold } from "./item-workflow.js";
+import { projectJobs, itemQuantityLabel } from "./item-workflow.js";
 import { projectDeadlineInfo } from "./project-deadline.js";
 import { PROJECT_STAGES, sortProjectDeadlines, projectPicTone } from "./project-management.js";
 import { holdLabel } from "./hold-label.js";
@@ -95,10 +97,10 @@ function productCategories() {
 function categoryId(label, kind = "products") { return state.catalogOptions[kind === "products" ? "categoryKeys" : "materialCategoryKeys"]?.[label] || slug(label); }
 function canManageSettings() { return ["OWNER", "ADMIN"].includes(state.currentUser?.role); }
 function activePics() { return state.pics || []; }
-function picSelectOptions(order) {
+function picSelectOptions(order, pics = activePics()) {
   const current = order.designPic || "";
-  const legacy = current && !activePics().some((pic) => pic.name === current) ? `<option value="${escapeHtml(current)}" selected disabled>${escapeHtml(current)} (riwayat)</option>` : "";
-  return legacy + activePics().map((pic) => `<option value="${escapeHtml(pic.name)}" ${current === pic.name ? "selected" : ""}>${escapeHtml(pic.name)}</option>`).join("");
+  const legacy = current && !pics.some((pic) => pic.name === current) ? `<option value="${escapeHtml(current)}" selected disabled>${escapeHtml(current)} (riwayat)</option>` : "";
+  return legacy + pics.map((pic) => `<option value="${escapeHtml(pic.name)}" ${current === pic.name ? "selected" : ""}>${escapeHtml(pic.name)}</option>`).join("");
 }
 const fileServices = [
   { id: "READY", name: "File Siap Cetak", price: 0 },
@@ -155,7 +157,7 @@ const assistance = createOrderAssistance({
     if(itemId)return openProjectOrder(id,itemId);
     openOrder(id, false, itemId);
   },
-  refreshProjects: () => { if (state.view === "projects") renderProjectContent(PROJECT_STAGES.map(([status]) => status)); },
+  refreshProjects: () => projectLive.reconcile(),
   useRepeat: quote => {
     unmountCartTotal();
     state.cart = quote.items.map(cartLineFromPricedItem); savedTemplateItems.clear(); state.editingOrderId = null;
@@ -201,6 +203,7 @@ async function api(path, options = {}) {
 }
 
 function showLogin() {
+  stopProjectLive();
   toast.clear();
   unmountCartTotal();
   masterFilters.clear();
@@ -243,6 +246,7 @@ let loadSequence = 0;
 async function load() {
   state.cartCheck = null; customersUI.invalidate();
   const sequence = ++loadSequence;
+  if (state.view !== "projects") stopProjectLive();
   const data = await api(`/api/bootstrap?view=${encodeURIComponent(state.view)}`);
   if (sequence !== loadSequence) return;
   Object.assign(state, data);
@@ -250,13 +254,14 @@ async function load() {
   if (!canView(state.view)) state.view = firstAllowedView();
   document.querySelector("#current-user-name").textContent = state.currentUser?.name || "—";
   document.querySelector("#current-user-role").textContent = state.currentUser?.roleLabel || "—";
-  document.querySelector("#active-count").textContent = state.orders.filter(o => ["DESAIN", "CETAK", "FINISHING"].includes(o.status)).length;
+  document.querySelector("#active-count").textContent = (state.view === 'projects' ? projectOrders() : state.orders).filter(o => ["DESAIN", "CETAK", "FINISHING"].includes(o.status)).length;
   render();
   assistance.onLoad();
 }
 
 let productSearchCleanup;
 function render() {
+  if (state.view !== "projects") stopProjectLive();
   if (state.view !== "pos") {
     unmountCartTotal();
     stopPosBarcodeScanner();
@@ -1533,56 +1538,105 @@ function paymentStatus(order) {
   return "BELUM_LUNAS";
 }
 
+const projectStatuses = PROJECT_STAGES.map(([status]) => status);
+const projectConnectionCopy = {
+  live: ['Live', 'Tersinkronisasi secara real-time'],
+  reconnecting: ['Menghubungkan ulang...', 'Menghubungkan ulang ke server...'],
+  fallback: ['Tidak tersinkronisasi', 'Sinkronisasi otomatis setiap menit'],
+  offline: ['Tidak tersinkronisasi', 'Tidak terhubung ke server']
+};
+let projectBoard, projectDom, projectConnection = 'reconnecting';
+
+function updateProjectConnection(status) {
+  projectConnection = status;
+  const [label, footer] = projectConnectionCopy[status];
+  const indicator = root.querySelector('[data-project-connection]');
+  if (indicator) {
+    indicator.dataset.projectConnection = status;
+    indicator.textContent = label;
+  }
+  const syncText = root.querySelector('[data-project-sync-text]');
+  if (syncText) syncText.textContent = footer;
+}
+
+const projectLive = createProjectLive({
+  readSnapshot: signal => api('/api/projects/sync', { signal }),
+  onSnapshot: ({ orders, pics, user }) => {
+    projectBoard = { orders: new Map(orders.map(order => [order.id, order])), pics };
+    state.currentUser = user;
+    state.permissions = user.permissions;
+    document.querySelectorAll('.nav-item').forEach(button => button.classList.toggle('hidden', !canView(button.dataset.view)));
+    document.querySelector('#current-user-name').textContent = user.name;
+    document.querySelector('#current-user-role').textContent = user.roleLabel;
+    updateProjectBoard();
+  },
+  onDeltas: deltas => {
+    applyProjectDeltas(projectBoard, deltas);
+    updateProjectBoard();
+  },
+  onStatus: updateProjectConnection,
+  onMinute: () => renderProjectContent(),
+  onAccessLost: async error => {
+    if (error.status === 401 || state.view !== 'projects') return;
+    closeProjectItems();
+    closePickupDialogs();
+    stopProjectLive();
+    root.replaceChildren();
+    const identity = state.currentUser?.id;
+    try {
+      const session = await api('/api/session');
+      if (state.currentUser?.id !== identity || state.view !== 'projects') return;
+      if (!session.authenticated) return showLogin();
+      state.currentUser = session.user;
+      state.permissions = session.user.permissions;
+      state.view = firstAllowedView();
+      await load();
+    } catch (error) { toast(error.message, 'error'); }
+  }
+});
+
+function stopProjectLive() {
+  projectLive.stop();
+  projectBoard = projectDom = undefined;
+  projectConnection = 'reconnecting';
+}
+
+function projectOrders() { return projectBoard ? [...projectBoard.orders.values()] : state.orders; }
+function findProjectOrder(id) { return projectBoard ? projectBoard.orders.get(id) : state.orders.find(order => order.id === id); }
+function updateProjectBoard() {
+  if (state.view !== 'projects') return;
+  document.querySelector('#active-count').textContent = projectOrders().filter(order => ['DESAIN', 'CETAK', 'FINISHING'].includes(order.status)).length;
+  renderProjectContent();
+  syncProjectItem(findProjectOrder);
+}
+
 function renderProjects() {
-  const statuses = PROJECT_STAGES.map(([status]) => status);
   root.innerHTML = `<section class="panel project-panel project-board project-single-category"><div class="project-toolbar">
-    <div class="project-toolbar-main"><h2 class="project-toolbar-title">Project Management</h2>
+    <div class="project-toolbar-main"><div class="project-heading"><h2 class="project-toolbar-title">Project Management</h2><span data-project-connection role="status"></span></div>
     <div class="project-controls"><label class="project-search-field"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="project-search" class="search" aria-label="Cari customer atau produk" value="${escapeHtml(state.projectSearch)}" placeholder="Cari pesanan…"></label>
     <div class="project-dropdowns"><select id="project-status" class="project-filter" aria-label="Filter status"><option value="all">Semua Status</option>${PROJECT_STAGES.map(([status, label]) => `<option value="${status}" ${state.projectStatus === status ? "selected" : ""}>${label}</option>`).join("")}</select>
     <select id="project-deadline-sort" class="project-filter" aria-label="Urutkan deadline"><option value="nearest" ${state.projectDeadlineSort === "nearest" ? "selected" : ""}>Deadline terdekat</option><option value="farthest" ${state.projectDeadlineSort === "farthest" ? "selected" : ""}>Deadline terjauh</option></select></div>
     <div class="project-view-toggle" role="group" aria-label="Tampilan Project Management"><button type="button" data-project-view="list" aria-pressed="${state.projectView === "list"}" class="${state.projectView === "list" ? "active" : ""}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 6h14M7 12h14M7 18h14M3 6h1M3 12h1M3 18h1"/></svg>List View</button><button type="button" data-project-view="kanban" aria-pressed="${state.projectView === "kanban"}" class="${state.projectView === "kanban" ? "active" : ""}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16M15 4v16"/></svg>Kanban</button></div></div></div>
     </div><div id="project-content"></div></section>`;
-  const refresh = () => renderProjectContent(statuses);
-  document.querySelectorAll("[data-project-view]").forEach(button => button.onclick = () => { state.projectView = button.dataset.projectView; renderProjects(); });
-  document.querySelector("#project-status").addEventListener("change", event => { state.projectStatus = event.target.value; refresh(); });
-  document.querySelector("#project-deadline-sort").addEventListener("change", event => { state.projectDeadlineSort = event.target.value; refresh(); });
-  document.querySelector("#project-search").addEventListener("input", event => { state.projectSearch = event.target.value; refresh(); });
-  refresh();
+  const content = root.querySelector('#project-content');
+  const refresh = () => renderProjectContent();
+  root.querySelectorAll('[data-project-view]').forEach(button => button.onclick = () => {
+    if (state.projectView === button.dataset.projectView) return;
+    state.projectView = button.dataset.projectView;
+    mountProjectContent(content);
+    root.querySelectorAll('[data-project-view]').forEach(control => {
+      const active = control.dataset.projectView === state.projectView;
+      control.setAttribute('aria-pressed', String(active));
+      control.classList.toggle('active', active);
+    });
+  });
+  root.querySelector('#project-status').addEventListener('change', event => { state.projectStatus = event.target.value; refresh(); });
+  root.querySelector('#project-deadline-sort').addEventListener('change', event => { state.projectDeadlineSort = event.target.value; refresh(); });
+  root.querySelector('#project-search').addEventListener('input', event => { state.projectSearch = event.target.value; refresh(); });
+  mountProjectContent(content);
+  bindProjectContent(content);
+  projectLive.start();
 }
-
-let projectRefreshPending = false;
-function canRefreshProjects() {
-  return Boolean(state.currentUser && state.view === "projects" && document.visibilityState === "visible"
-    && !document.querySelector("dialog[open]") && !root.querySelector("[data-project-saving]")
-    && !(root.contains(document.activeElement) && document.activeElement.matches("input, select, textarea, [contenteditable]")));
-}
-async function refreshProjectData() {
-  if (projectRefreshPending || !canRefreshProjects()) return;
-  const user = state.currentUser;
-  const orders = state.orders;
-  projectRefreshPending = true;
-  try {
-    const data = await api("/api/bootstrap?view=projects");
-    if (state.view !== "projects") return;
-    if (state.currentUser !== user || state.orders !== orders || !canRefreshProjects()) return;
-    const permissionsChanged = JSON.stringify(state.permissions) !== JSON.stringify(data.permissions);
-    const focused = document.activeElement;
-    const focusedItem = focused?.dataset.projectRowItem;
-    const focusedGroup = focused?.dataset.projectGroup;
-    Object.assign(state, data);
-    document.querySelector("#active-count").textContent = state.orders.filter(order => ["DESAIN", "CETAK", "FINISHING"].includes(order.status)).length;
-    if (!canView("projects")) { state.view = firstAllowedView(); render(); return; }
-    if (permissionsChanged) render();
-    else {
-      renderProjectContent(PROJECT_STAGES.map(([status]) => status));
-      if (focusedItem) root.querySelector(`[data-project-row-item="${CSS.escape(focusedItem)}"]`)?.focus({ preventScroll: true });
-      else if (focusedGroup) root.querySelector(`[data-project-group="${CSS.escape(focusedGroup)}"]`)?.focus({ preventScroll: true });
-    }
-  } catch { /* Retry on the next refresh; api() handles an expired session. */ }
-  finally { projectRefreshPending = false; }
-}
-setInterval(refreshProjectData, 60000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshProjectData(); });
 
 function witaDateKey(value = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
@@ -1604,90 +1658,154 @@ function projectDeadlineHtml(order) {
 
 function filteredProjectOrders() {
   const query = state.projectSearch.trim().toLowerCase();
-  const categoryStatuses = PROJECT_STAGES.map(([status]) => status);
-  return sortProjectDeadlines(projectJobs(state.orders.filter(order => !cancelled(order))).filter((order) => {
-    if (!categoryStatuses.includes(order.status) || order.items[0]?.stockTiming === "SALE") return false;
-    const searchText = `${order.code} ${order.customerName} ${order.phone || ""} ${order.designPic || ""} ${holdLabel(order.hold?.reason)} ${(order.items || []).map((item) => `${item.productName} ${item.displaySize || ""} ${projectProductSpecification(item)} ${item.productionNote || ""}`).join(" ")}`.toLowerCase();
-    if (query && !searchText.includes(query)) return false;
-    if (state.projectStatus !== "all" && order.status !== state.projectStatus) return false;
-    return true;
-  }), state.projectDeadlineSort);
+  const pics = new Map((projectBoard?.pics || activePics()).map(pic => [pic.id, pic]));
+  const jobs = projectJobs(projectOrders().filter(order => !cancelled(order))).flatMap(job => {
+    const item = job.items[0], pic = pics.get(job.designPicId);
+    if (!projectStatuses.includes(job.status) || item.stockTiming === 'SALE') return [];
+    if (state.projectStatus !== 'all' && job.status !== state.projectStatus) return [];
+    job.designPic = pic?.name || job.designPic;
+    job.picTone = projectPicTone(pic ? { designPicColor: pic.color, designPicId: pic.id, designPic: pic.name } : item);
+    if (query) {
+      const searchText = `${job.code} ${job.customerName} ${job.phone || ''} ${job.designPic} ${holdLabel(job.hold?.reason)} ${item.productName} ${item.displaySize || ''} ${projectProductSpecification(item)} ${item.productionNote || ''}`;
+      if (!searchText.toLowerCase().includes(query)) return [];
+    }
+    return [job];
+  });
+  return sortProjectDeadlines(jobs, state.projectDeadlineSort);
 }
 
-function renderProjectContent(statuses) {
-  const content = document.querySelector("#project-content");
+function mountProjectContent(content) {
+  content.innerHTML = (state.projectView === 'kanban'
+    ? `<div class="kanban-wrap"><div class="kanban">${projectStatuses.map(status => `<section class="kanban-column status-${status.toLowerCase()}" data-project-stage="${status}"><div class="column-head"><h3>${state.statusLabels[status]}</h3><span data-stage-count>0</span></div><div data-stage-empty class="cart-empty" style="padding:28px 5px">Kosong</div></section>`).join('')}</div></div>`
+    : projectListHtml()) + '<div class="project-list-footer"><span data-project-count></span><span data-project-sync-text></span></div>';
+  projectDom = createProjectBoardDom(content);
+  renderProjectContent();
+  updateProjectConnection(projectConnection);
+}
+
+function renderProjectContent(force) {
+  if (!projectDom || state.view !== 'projects') return;
+  const content = root.querySelector('#project-content');
   if (!content) return;
-  const orders = filteredProjectOrders();
-  content.innerHTML = state.projectView === "kanban"
-    ? `<div class="kanban-wrap"><div class="kanban">${statuses.map((status) => projectColumn(status, orders)).join("")}</div></div>`
-    : projectListHtml(statuses, orders);
-  content.querySelectorAll("[data-project-row-order]").forEach((row) => {
-    const openRow = (event) => {
-      if (event.target.closest("button, select, input, a")) return;
-      openProjectOrder(row.dataset.projectRowOrder, row.dataset.projectRowItem);
-    };
-    row.addEventListener("click", openRow);
-    row.addEventListener("keydown", (event) => {
-      if (["Enter", " "].includes(event.key) && !event.target.closest("button, select, input, a")) {
-        event.preventDefault(); openProjectOrder(row.dataset.projectRowOrder, row.dataset.projectRowItem);
-      }
-    });
-    const pickup = row.querySelector("[data-project-pickup]");
-    if (pickup) pickup.onclick = () => {
-      const order = state.orders.find(order => order.id === row.dataset.projectRowOrder);
-      beginItemPickup(order, row.dataset.projectRowItem, 'PROJECT_MANAGEMENT', () => {
-        const scrollLeft = content.querySelector('.kanban-wrap')?.scrollLeft;
-        renderProjectContent(statuses);
-        if (scrollLeft != null) content.querySelector('.kanban-wrap').scrollLeft = scrollLeft;
-        (content.querySelector('[data-project-group="SELESAI"]') || root.querySelector('[data-project-view][aria-pressed="true"]'))?.focus({ preventScroll: true });
-      });
-    };
+  const jobs = filteredProjectOrders(), list = state.projectView === 'list';
+  const collapsed = list ? state.projectCollapsed : new Set();
+  const permissionKey = state.permissions.join(',');
+  const pics = projectBoard?.pics || activePics();
+  const picsKey = JSON.stringify(pics);
+  const now = Date.now();
+  projectDom.update(jobs, { collapsed, rowHtml: list ? projectListRow : projectCardHtml, force,
+    rowVersion: job => {
+      const deadline = projectDeadlineInfo(job, now);
+      return [job.items[0], job.customerName, job.phone, job.fileReadiness, job.designPic, job.picTone,
+        job.status, state.currentUser.role, permissionKey, list && picsKey, deadline.state, deadline.label];
+    }
   });
-  content.querySelectorAll("[data-project-pic-order]").forEach((select) => select.addEventListener("change", async () => {
-    const order = state.orders.find((item) => item.id === select.dataset.projectPicOrder);
-    const previousPic = order?.items.find(item => item.itemId === select.dataset.projectPicItem)?.designPic || "";
-    select.setAttribute("data-project-saving", "");
+
+  let firstGroup = true;
+  for (const group of content.querySelectorAll('[data-project-stage]')) {
+    const status = group.dataset.projectStage;
+    const count = jobs.filter(job => job.status === status).length;
+    const displayed = group.querySelector('[data-project-row-item]');
+    if (list) {
+      const button = group.querySelector('[data-project-group]');
+      group.hidden = !count && !displayed;
+      group.classList.toggle('project-first-group', firstGroup && !group.hidden);
+      if (!group.hidden) firstGroup = false;
+      group.classList.toggle('collapsed', collapsed.has(status));
+      const expanded = String(!collapsed.has(status));
+      const label = `${collapsed.has(status) ? 'Buka' : 'Tutup'} kelompok ${button.textContent.trim()}, ${count} produk`;
+      if (button.getAttribute('aria-expanded') !== expanded) button.setAttribute('aria-expanded', expanded);
+      if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
+    } else {
+      const number = group.querySelector('[data-stage-count]');
+      if (number.textContent !== String(count)) number.textContent = count;
+      group.querySelector('[data-stage-empty]').hidden = Boolean(displayed);
+    }
+  }
+  if (list) {
+    const table = content.querySelector('.project-table');
+    table.hidden = !jobs.length && !table.querySelector('[data-project-row-item]');
+    table.classList.toggle('project-table-pickup', !collapsed.has('SELESAI') && jobs.some(projectPickupAllowed));
+    content.querySelector('.project-empty').hidden = !table.hidden;
+  }
+  const count = content.querySelector('[data-project-count]');
+  const label = `Menampilkan ${jobs.length} produk dari ${new Set(jobs.map(job => job.id)).size} pesanan`;
+  if (count.textContent !== label) count.textContent = label;
+}
+
+function bindProjectContent(content) {
+  const rowSelector = '[data-project-row-order]';
+  function openRow(event) {
+    const row = event.target.closest(rowSelector);
+    if (!row || event.target.closest('button, select, input, a')) return;
+    if (event.type === 'keydown') {
+      if (!['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+    }
+    openProjectOrder(row.dataset.projectRowOrder, row.dataset.projectRowItem);
+  }
+  content.addEventListener('keydown', openRow);
+  content.addEventListener('click', async event => {
+    const group = event.target.closest('[data-project-group]');
+    if (group) {
+      const status = group.dataset.projectGroup;
+      if (state.projectCollapsed.has(status)) state.projectCollapsed.delete(status); else state.projectCollapsed.add(status);
+      return renderProjectContent();
+    }
+    if (!event.target.closest('[data-project-pickup]')) return openRow(event);
+
+    const row = event.target.closest(rowSelector);
+    const { projectRowOrder: orderId, projectRowItem: itemId } = row.dataset;
+    try {
+      const detail = await api(projectItemPath(orderId, itemId) + '/production-details');
+      if (state.view !== 'projects') return;
+      beginItemPickup(findProjectOrder(orderId), itemId, 'PROJECT_MANAGEMENT', () => {
+        void projectLive.reconcile();
+        (content.querySelector('[data-project-stage="SELESAI"]:not([hidden]) [data-project-group]') || root.querySelector('[data-project-view][aria-pressed="true"]'))?.focus({ preventScroll: true });
+      }, detail.item);
+    } catch (error) { toast(error.message, 'error'); }
+  });
+  content.addEventListener('focusout', event => {
+    if (event.target.matches('select')) queueMicrotask(() => { if (content.isConnected) renderProjectContent(); });
+  });
+  content.addEventListener('change', async event => {
+    const select = event.target;
+    if (!select.matches('[data-project-pic-order], [data-project-status-order]')) return;
+    const row = select.closest(rowSelector), target = select.value;
+    const { projectRowOrder: orderId, projectRowItem: itemId } = row.dataset;
+    const pic = select.hasAttribute('data-project-pic-order');
+    const path = projectItemPath(orderId, itemId);
+    const previous = select.dataset.projectPrevious;
+    const body = pic ? { designPic: target, expectedDesignPic: previous } :
+      { status: target, expectedStatus: previous, expectedHoldUpdatedAt: select.dataset.projectHoldUpdatedAt || null };
+    const identity = state.currentUser.id;
+    row.setAttribute('data-project-saving', '');
     select.disabled = true;
     try {
-      const designPic = select.value;
-      const updated = await api(`/api/orders/${select.dataset.projectPicOrder}/items/${select.dataset.projectPicItem}/design-pic`, { method: "PATCH", body: JSON.stringify({ designPic }) });
-      if (order) Object.assign(order, updated);
-      renderProjectContent(statuses);
-      toast(`PIC diubah menjadi ${designPic}`);
+      await api(path + (pic ? '/design-pic' : '/project-status'), { method: 'PATCH', body: JSON.stringify(body) });
+      if (state.currentUser?.id !== identity) return;
+      if (!pic) state.projectCollapsed.delete(target);
+      await projectLive.reconcile();
+      toast(pic ? `PIC diubah menjadi ${target}` : `Produk dipindahkan ke ${productionStatusLabel(target)}`);
     } catch (error) {
-      select.value = previousPic;
-      toast(error.message, "error");
-    } finally { select.disabled = false; select.removeAttribute("data-project-saving"); }
-  }));
-  content.querySelectorAll('[data-project-status-order]').forEach(select=>select.addEventListener('change',async()=>{
-    const order=state.orders.find(order=>order.id===select.dataset.projectStatusOrder);
-    const item=order?.items.find(item=>item.itemId===select.dataset.projectStatusItem);
-    if(!item)return;
-    const previous=item.status,target=select.value;select.disabled=true;
-    select.setAttribute('data-project-saving','');
-    try {
-      await api(`/api/orders/${order.id}/items/${item.itemId}/project-status`,{method:'PATCH',body:JSON.stringify({status:target,expectedStatus:previous,expectedHoldUpdatedAt:item.hold?.updatedAt || null})});
-      state.projectCollapsed.delete(target);await load();
-      toast(`Produk dipindahkan ke ${productionStatusLabel(target)}`);
-    } catch(error) {select.value=previous;toast(error.message,'error');}
-    finally{select.disabled=false;select.removeAttribute('data-project-saving');}
-  }));
-  content.querySelectorAll("[data-project-group]").forEach((button) => button.onclick = () => {
-    const status = button.dataset.projectGroup;
-    if (state.projectCollapsed.has(status)) state.projectCollapsed.delete(status); else state.projectCollapsed.add(status);
-    renderProjectContent(statuses);
-    content.querySelector(`[data-project-group="${CSS.escape(status)}"]`)?.focus({ preventScroll: true });
+      if (state.currentUser?.id !== identity) return;
+      select.value = select.querySelector('option[selected]')?.value || previous;
+      toast(error.code?.startsWith('STALE_ITEM_') ? PROJECT_CONFLICT_MESSAGE : error.message, 'error');
+      await projectLive.reconcile();
+    } finally {
+      select.disabled = false;
+      row.removeAttribute('data-project-saving');
+      if (content.isConnected) renderProjectContent(row);
+    }
   });
 }
 
-function projectListHtml(statuses, orders) {
-  if (!orders.length) return '<div class="project-empty">Tidak ada pesanan yang sesuai dengan filter.</div>';
-  const groups = statuses.map(status => ({ status, label: PROJECT_STAGES.find(([id]) => id === status)?.[1] || state.statusLabels[status], orders: orders.filter(o => o.status === status) }));
-  const withPickup = !state.projectCollapsed.has("SELESAI") && orders.some(job => projectPickupAllowed(job));
-  return `<div class="project-table-wrap"><table aria-label="Daftar produk pesanan" class="project-table${withPickup ? ' project-table-pickup' : ''}"><colgroup><col><col><col><col><col><col></colgroup><thead class="project-accessible-head"><tr><th scope="col">Order</th><th scope="col">PIC</th><th scope="col">Produk</th><th scope="col">Jumlah</th><th scope="col">Deadline</th><th scope="col">Status</th></tr></thead>${groups.filter(group => group.orders.length).map(group => {
-    const { status, label, orders: grouped } = group, collapsed = state.projectCollapsed.has(status);
-    return `<tbody class="project-status-group status-${status.toLowerCase()}${collapsed ? " collapsed" : ""}"><tr class="project-group-row status-${status.toLowerCase()}"><td colspan="6"><button type="button" class="project-stage-toggle" data-project-group="${status}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Buka" : "Tutup"} kelompok ${escapeHtml(label)}, ${grouped.length} produk"><span class="project-stage-label"><span class="ui-chevron" aria-hidden="true"></span><strong>${escapeHtml(label)}</strong></span></button></td></tr>${collapsed ? "" : grouped.map((job, index) => projectListRow(job, index + 1)).join("")}</tbody>`;
-  }).join("")}</table></div><div class="project-list-footer"><span>Menampilkan ${orders.length} produk dari ${new Set(orders.map(job => job.id)).size} pesanan</span><span>Diperbarui otomatis setiap menit</span></div>`;
+function projectItemPath(orderId, itemId) {
+  return `/api/orders/${encodeURIComponent(orderId)}/items/${encodeURIComponent(itemId)}`;
+}
+
+function projectListHtml() {
+  return `<div class="project-table-wrap"><table aria-label="Daftar produk pesanan" class="project-table"><colgroup><col><col><col><col><col><col></colgroup><thead class="project-accessible-head"><tr><th scope="col">Order</th><th scope="col">PIC</th><th scope="col">Produk</th><th scope="col">Jumlah</th><th scope="col">Deadline</th><th scope="col">Status</th></tr></thead>${PROJECT_STAGES.map(([status, label]) => `<tbody class="project-status-group status-${status.toLowerCase()}" data-project-stage="${status}"><tr class="project-group-row status-${status.toLowerCase()}"><td colspan="6"><button type="button" class="project-stage-toggle" data-project-group="${status}"><span class="project-stage-label"><span class="ui-chevron" aria-hidden="true"></span><strong>${escapeHtml(label)}</strong></span></button></td></tr></tbody>`).join('')}</table><div class="project-empty" hidden>Tidak ada pesanan yang sesuai dengan filter.</div></div>`;
 }
 
 function projectSignifier(order) {
@@ -1696,9 +1814,9 @@ function projectSignifier(order) {
 }
 
 function projectPicHtml(job) {
-  const color = job.designPic ? `project-pic-${projectPicTone(job.items?.[0] || job)}` : "unassigned";
+  const color = job.designPic ? `project-pic-${job.picTone}` : "unassigned";
   return can("projects.assign") && ["DESAIN", "CETAK", "FINISHING", "SELESAI"].includes(job.status)
-    ? `<select class="project-pic-select ${color}" data-project-pic-order="${job.id}" data-project-pic-item="${job.itemId}" aria-label="Pilih PIC untuk ${escapeHtml(job.items[0].productName)}"><option value="" disabled ${job.designPic ? "" : "selected"}>-</option>${picSelectOptions(job)}</select>`
+    ? `<select class="project-pic-select ${color}" data-project-pic-order="${job.id}" data-project-pic-item="${job.itemId}" data-project-previous="${escapeHtml(job.items[0].designPic ?? job.designPic)}" aria-label="Pilih PIC untuk ${escapeHtml(job.items[0].productName)}"><option value="" disabled ${job.designPic ? "" : "selected"}>-</option>${picSelectOptions(job, projectBoard?.pics || activePics())}</select>`
     : `<span class="project-pic-static ${color}">${escapeHtml(job.designPic || "-")}</span>`;
 }
 
@@ -1709,7 +1827,7 @@ function projectListRow(order, position) {
   return `<tr class="project-order-row status-${order.status.toLowerCase()}" data-project-row-order="${order.id}" data-project-row-item="${order.itemId}" tabindex="0" aria-label="Buka ${escapeHtml(product)} untuk ${escapeHtml(order.customerName)}"><td class="project-order-identity"><span class="project-row-number" aria-hidden="true">${position}</span><div class="project-customer"><strong title="${escapeHtml(order.customerName)}">${escapeHtml(order.customerName)}</strong><b class="project-phone">${escapeHtml(order.phone || "Walk-in")}</b></div></td><td class="project-pic-cell" data-label="PIC">${projectPicHtml(order)}</td><td class="project-product-cell" data-label="Produk"><div class="project-product-heading"><strong title="${escapeHtml(product)}">${escapeHtml(product)}</strong>${projectDriveLink(item)}</div><small class="project-product-summary"><span title="${escapeHtml(specification)}">${escapeHtml(specification)}</span></small>${waitingApproval ? "" : projectSignifier(order)}</td><td class="project-quantity" data-label="Jumlah">${escapeHtml(itemQuantityLabel(item))}</td><td class="project-deadline ${projectDeadlineState(order)}" data-label="Deadline"><div class="project-deadline-content">${projectDeadlineHtml(order)}${approvalBadge}</div></td><td class="project-status-cell" data-label="Status">${projectActionsHtml(order)}</td></tr>`;
 }
 
-function projectProductSpecification(item) { return productionSpecification(item); }
+function projectProductSpecification(item) { return item.specification ?? productionSpecification(item); }
 
 function projectDriveLink(item) {
   let link=''; try { link=driveLink(item.driveUrl || ''); } catch {}
@@ -1718,7 +1836,7 @@ function projectDriveLink(item) {
 function projectStatusHtml(job) {
   const user={...state.currentUser,permissions:state.permissions};
   const editable=PRODUCTION_STATUSES.some(target=>target!==job.status && canMoveProduction(user,job.status,target));
-  return `<span class="project-status-control"><span class="project-status-dot" aria-hidden="true"></span><select data-project-status-order="${job.id}" data-project-status-item="${job.itemId}" aria-label="Ubah status ${escapeHtml(job.items[0].productName)}" ${editable?'':'disabled'}>${PRODUCTION_STATUSES.map(target=>`<option value="${target}" ${target===job.status?'selected':''} ${target!==job.status && !canMoveProduction(user,job.status,target)?'disabled':''}>${productionStatusLabel(target)}</option>`).join('')}</select></span>`;
+  return `<span class="project-status-control"><span class="project-status-dot" aria-hidden="true"></span><select data-project-status-order="${job.id}" data-project-status-item="${job.itemId}" data-project-previous="${job.status}" data-project-hold-updated-at="${escapeHtml(job.hold?.updatedAt || "")}" aria-label="Ubah status ${escapeHtml(job.items[0].productName)}" ${editable?'':'disabled'}>${PRODUCTION_STATUSES.map(target=>`<option value="${target}" ${target===job.status?'selected':''} ${target!==job.status && !canMoveProduction(user,job.status,target)?'disabled':''}>${productionStatusLabel(target)}</option>`).join('')}</select></span>`;
 }
 function projectPickupAllowed(job) {
   const source = 'PROJECT_MANAGEMENT';
@@ -1729,31 +1847,27 @@ function projectActionsHtml(job) {
   return projectPickupAllowed(job) ? `<div class="project-row-actions">${status}<button type="button" class="primary project-pickup" data-project-pickup>Pesanan Diambil</button></div>` : status;
 }
 function openProjectOrder(orderId,itemId) {
-  return openProjectItem({orderId,itemId,api,toast,escapeHtml,currentUser:()=>state.currentUser,onChanged:result=>{
-    const order=state.orders.find(o=>o.id===orderId),item=order?.items.find(i=>i.itemId===itemId);
-    if(item){for(const key of ['productionNote','driveUrl','productionRevision','productionUpdatedAt','productionUpdatedBy','hold'])if(Object.hasOwn(result.item,key))item[key]=result.item[key];refreshOrderHold(order);}
-    if(state.view==='projects')renderProjectContent(PROJECT_STAGES.map(([status])=>status));
-  }});
+  return openProjectItem({ orderId, itemId, api, toast, escapeHtml, currentUser: () => state.currentUser,
+    latest: () => projectBoard && findProjectOrder(orderId)?.items.find(item => item.itemId === itemId),
+    onChanged: () => projectLive.reconcile() });
 }
 
-function projectColumn(status, source = projectJobs(state.orders)) {
-  const jobs = source.filter(job => job.status === status);
-  return `<section class="kanban-column status-${status.toLowerCase()}"><div class="column-head"><h3>${state.statusLabels[status]}</h3><span>${jobs.length}</span></div>${jobs.map(job => `<article class="order-card status-${status.toLowerCase()}" data-project-row-order="${job.id}" data-project-row-item="${job.itemId}" tabindex="0" aria-label="Buka ${escapeHtml(job.items[0].productName)}"><div class="order-card-head">${projectSignifier(job)}<span class="project-pic-static project-pic-${projectPicTone(job.items[0])}">${escapeHtml(job.designPic || "Belum ada PIC")}</span></div><h4>${escapeHtml(job.customerName)}</h4><b class="project-phone">${escapeHtml(job.phone || "Walk-in")}</b><div class="project-product-heading"><p class="project-card-product">${escapeHtml(job.items[0].productName)}</p>${projectDriveLink(job.items[0])}</div><p class="project-card-specification">${escapeHtml(projectProductSpecification(job.items[0]))}</p><strong class="project-card-quantity">${escapeHtml(itemQuantityLabel(job.items[0]))}</strong><p class="project-deadline ${projectDeadlineState(job)}">${projectDeadlineHtml(job)}</p>${projectActionsHtml(job)}</article>`).join("") || '<div class="cart-empty" style="padding:28px 5px">Kosong</div>'}</section>`;
+function projectCardHtml(job) {
+  return `<article class="order-card status-${job.status.toLowerCase()}" data-project-row-order="${job.id}" data-project-row-item="${job.itemId}" tabindex="0" aria-label="Buka ${escapeHtml(job.items[0].productName)}"><div class="order-card-head">${projectSignifier(job)}<span class="project-pic-static project-pic-${job.picTone}">${escapeHtml(job.designPic || "Belum ada PIC")}</span></div><h4>${escapeHtml(job.customerName)}</h4><b class="project-phone">${escapeHtml(job.phone || "Walk-in")}</b><div class="project-product-heading"><p class="project-card-product">${escapeHtml(job.items[0].productName)}</p>${projectDriveLink(job.items[0])}</div><p class="project-card-specification">${escapeHtml(projectProductSpecification(job.items[0]))}</p><strong class="project-card-quantity">${escapeHtml(itemQuantityLabel(job.items[0]))}</strong><p class="project-deadline ${projectDeadlineState(job)}">${projectDeadlineHtml(job)}</p>${projectActionsHtml(job)}</article>`;
 }
 
-function beginItemPickup(order, itemId, source, onSaved) {
+function beginItemPickup(order, itemId, source, onSaved, detail) {
   const item = order?.items.find(item => item.itemId === itemId);
   const user = { ...state.currentUser, permissions: state.permissions };
   if (!canPickUpOrders(user, source) || !pickupItemReady(order, item, source)) {
     return toast('Produk tidak lagi tersedia untuk pengambilan.', 'error');
   }
-  openPickupDialog({ order, item, source, api, escapeHtml, rupiah, toast, currentUser: () => state.currentUser,
+  openPickupDialog({ order, item, detail, source, api, escapeHtml, rupiah, toast, currentUser: () => state.currentUser,
     onSaved: updated => {
-      // Replacing the array also invalidates an in-flight Project Management refresh.
       state.orders = state.orders.some(order => order.id === updated.id)
         ? state.orders.map(order => order.id === updated.id ? updated : order) : [...state.orders, updated];
       customersUI.invalidate();
-      document.querySelector('#active-count').textContent = state.orders.filter(order => ['DESAIN', 'CETAK', 'FINISHING'].includes(order.status)).length;
+      if (state.view !== 'projects') document.querySelector('#active-count').textContent = state.orders.filter(order => ['DESAIN', 'CETAK', 'FINISHING'].includes(order.status)).length;
       if (state.view === 'order-history') orderHistory.refresh();
       onSaved(updated);
     }
@@ -1803,7 +1917,7 @@ function showOrderDetail(order) {
       showOrderDetail(updated);
       detail.querySelector('.invoice-detail-body').scrollTop = scrollTop;
       (detail.querySelector('[data-invoice-pickup]') || detail.querySelector('.invoice-detail-close')).focus({ preventScroll: true });
-      if (state.view === 'projects') renderProjectContent(PROJECT_STAGES.map(([status]) => status));
+      if (state.view === 'projects') renderProjectContent();
     });
   });
   detail.querySelector('#print-spk')?.addEventListener('click',()=>printOrder(order,'spk'));

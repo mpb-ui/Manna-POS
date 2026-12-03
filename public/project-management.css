@@ -38,7 +38,7 @@
 .project-board .status-selesai{--stage-accent:#4d4d4d;--stage-tint:#f5f7fa}
 .project-board .status-menunggu_pembayaran,.project-board .status-draft{--stage-accent:#967021;--stage-tint:#fffaeb}
 .project-board .project-status-group .project-group-row td{padding:0!important;border:0;border-top:16px solid transparent;border-radius:0;background:transparent!important;overflow:visible}
-.project-board .project-status-group:first-of-type .project-group-row td{border-top:0}
+.project-board .project-status-group.project-first-group .project-group-row td{border-top:0}
 .project-board .project-group-row .project-stage-toggle{position:relative;isolation:isolate;display:flex;width:100%;height:48px;min-height:48px;padding:0;gap:0;border:0!important;border-radius:12px 0 0 0;background:transparent!important;color:#fff}
 .project-board .project-stage-toggle::after{content:"";position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--stage-accent);z-index:-1}
 .project-board .project-stage-label{position:relative;display:flex;align-items:center;gap:12px;width:386px;height:48px;flex:none;padding:0 24px;border-radius:12px 0 0 0;background:var(--stage-accent)}
@@ -98,7 +98,7 @@
   .project-board .project-dropdowns{padding:0;border:0;flex:1 1 auto;order:1}.project-board .project-filter{width:auto;flex:1}
   .project-board .project-toolbar-main .project-view-toggle{padding:0;border:0;order:2}
   .project-board .project-table,.project-board .project-status-group{display:block}
-  .project-board .project-status-group+.project-status-group{margin-top:16px}
+  .project-board .project-status-group:not(.project-first-group){margin-top:16px}
   .project-board .project-group-row,.project-board .project-group-row td{display:block;width:100%}
   .project-board .project-status-group .project-group-row td{border:0}
   .project-board .project-order-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,.7fr);grid-template-areas:"customer pic" "product product" "quantity deadline";border:0;border-left:3px solid var(--stage-accent);background:#fff}
@@ -237,3 +237,11 @@
 .pickup-item-card p{font-size:13px;line-height:18px;color:#52627a}
 .pickup-item-card strong{font-size:14px}
 .pickup-dialog .project-item-footer{gap:8px;flex-wrap:wrap}
+
+.project-board [hidden]{display:none!important}
+.project-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+[data-project-connection]{display:inline-flex;align-items:center;gap:6px;color:#52627a;font-size:12px;font-weight:600;white-space:nowrap}
+[data-project-connection]::before{content:"";width:7px;height:7px;border-radius:50%;background:#c53a42}
+[data-project-connection="live"]{color:#14805e}
+[data-project-connection="live"]::before{background:#14966a}
+[data-project-connection="reconnecting"]::before{background:#bf8500}

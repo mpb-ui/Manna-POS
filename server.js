@@ -1,3 +1,4 @@
+import { createProjectEvents } from "./lib/project-events.js";
 import { applyDraftTax } from './lib/order-tax.js';
 import { productWidthSettings } from './public/product-widths.js';
 import { initializeOwnerPinPolicy, validOwnerPin } from './lib/owner-pins.js';
@@ -27,7 +28,7 @@ import { requiredPhone } from "./public/customer-validation.js";
 import { registerSheetProfileRoutes, validateProductCalculator } from "./lib/sheet-calculator.js";
 import { registerOrderHistoryRoutes } from "./lib/order-history-routes.js";
 import { initializeOrderItems, refreshOrderWorkflow } from "./public/item-workflow.js";
-import { registerItemWorkflowRoutes, commitOrderStock } from "./lib/item-workflow-routes.js";
+import { assertProjectExpectation, registerItemWorkflowRoutes, commitOrderStock } from "./lib/item-workflow-routes.js";
 import { normalizedStockUnit, stockSetupNeedsCount } from "./public/stock-methods.js";
 import { PRINT_STOCK_VERSION, initializeStockState, updateStockMethod, recordPhysicalStockCount, adjustPhysicalStock, confirmRetailStock, syncRetailProductStock, stockSources, listStockMovements, STOCK_SCHEMA_VERSION } from "./lib/physical-stock.js";
 import { LF_ROLL_VERSION } from "./lib/lf-rolls.js";
@@ -67,6 +68,7 @@ app.use("/api/stock/scan", express.json({ limit: "24kb" }));
 app.use(express.json({ limit: "5mb" }));
 const security=createSecurity({app,store,secret:sessionSecret,production});
 const backups=new BackupManager(store);
+const projectEvents = createProjectEvents();
 
 function hashPin(pin, salt) {
   return crypto.scryptSync(String(pin), salt, 32).toString("hex");
@@ -81,6 +83,7 @@ app.get("/api/health", (_req, res) => res.json({ ok: true, securityVersion:SECUR
 const registerPrintHelperAuthenticated=registerPrintHelper(app,{store,normalizeOrder,isSessionActive:security.isSessionActive});
 app.use('/api',security.middleware);
 security.registerAuthenticated();
+projectEvents.register(app);
 registerBackupRoutes(app,{store,security,backups});
 registerPrintHelperAuthenticated();
 registerStockScan(app, { store, audit });
@@ -945,6 +948,8 @@ app.patch("/api/orders/:id/deadline", async (req, res, next) => {
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order || !orderVisibleToUser(order, req.user)) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
+      assertProjectExpectation(req.body, 'expectedUpdatedAt', order.updatedAt || null, 'STALE_ITEM_DEADLINE');
+      assertProjectExpectation(req.body, 'expectedDeadline', order.deadline || null, 'STALE_ITEM_DEADLINE');
       if (order.items.every(item => item.deadline && Date.parse(item.deadline) === Date.parse(deadline))) return sanitizeOrder(order, req.user);
       const previous = order.deadline || null;
       const format = (date) => date ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Makassar" }).format(new Date(date)) + " WITA" : "Tidak ditentukan";
@@ -965,6 +970,8 @@ app.patch("/api/orders/:id/design-pic", requirePermission("projects.assign"), as
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
       if (![STATUS.DESIGN, STATUS.PRINT, STATUS.FINISHING, STATUS.DONE].includes(order.status)) throw new Error("PIC hanya dapat ditetapkan pada pesanan aktif");
+      assertProjectExpectation(req.body, 'expectedUpdatedAt', order.updatedAt || null, 'STALE_ITEM_PIC');
+      assertProjectExpectation(req.body, 'expectedDesignPic', order.designPic || '', 'STALE_ITEM_PIC');
       const designPic = String(req.body.designPic || "").trim();
       if (!designPic) throw new Error("Nama operator wajib diisi");
       const pic = state.pics.find((item) => item.name === designPic && item.active !== false && !item.deletedAt);
@@ -1257,6 +1264,11 @@ await store.mutate((state) => {
 await security.init();
 await backups.init();
 await initializeOwnerPinPolicy(store,security.database);
+const [projectState, securityState] = await Promise.all([store.readProjectState(), security.database.read()]);
+projectEvents.commit(projectState);
+projectEvents.sessionsCommitted(securityState.sessions);
+store.onProjectCommit = projectEvents.commit;
+security.database.onSessionsCommitted = projectEvents.sessionsCommitted;
 backups.start();
 const httpServer=app.listen(port, "0.0.0.0", () => console.log(`Manna POS berjalan di port ${port}`));
-for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{backups.stop();httpServer.close(async()=>{if(store.pool)await store.pool.end();process.exit(0);});setTimeout(()=>process.exit(1),25000).unref();});
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{backups.stop();projectEvents.close();httpServer.close(async()=>{if(store.pool)await store.pool.end();process.exit(0);});setTimeout(()=>process.exit(1),25000).unref();});
