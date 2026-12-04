@@ -1,5 +1,6 @@
 import { activeFinishing } from './finishing-availability.js';
 import { exclusiveFinishingType, FINISHING_TYPES, finishingDisplayOrder, finishingReferences, groupFinishingDisplay, groupFinishingTypes } from './finishing-types.js';
+import { bindDisplayOrderDrag } from './display-order-drag.js';
 
 export function openFinishingOrder({ finishings, order, dialog, showDialog, saveOrder, escapeHtml: e, money, toast }) {
   const original = finishingDisplayOrder(finishings, order);
@@ -9,7 +10,6 @@ export function openFinishingOrder({ finishings, order, dialog, showDialog, save
   const sharedIds = new Set(available.filter(item => byId.get(item.id) !== item).map(item => item.id));
   const counts = new Map(groupFinishingTypes(available).map(group => [group.id, group.items.length]));
   let type = FINISHING_TYPES[0].id;
-  let draggedId = null;
   let saving = false;
   const detail = showDialog('Atur Urutan POS', `
     <form id="finishing-order-form" class="master-form">
@@ -93,7 +93,7 @@ export function openFinishingOrder({ finishings, order, dialog, showDialog, save
   }
 
   function switchTab(tab) {
-    draggedId = null;
+    resetDrag();
     type = tab.dataset.finishingOrderTab;
     draw();
   }
@@ -115,36 +115,17 @@ export function openFinishingOrder({ finishings, order, dialog, showDialog, save
     const direction = Number(button.dataset.finishingMove);
     move(finishingOrderId, draft[type].indexOf(finishingOrderId) + direction, direction, finishingOrderCode);
   };
-  const clearDropTarget = () => list.querySelector('[data-drop-side]')?.removeAttribute('data-drop-side');
-  list.ondragstart = event => {
-    if (saving || !event.target.closest('[data-finishing-order-grip]')) return;
-    draggedId = event.target.closest('[data-finishing-order-id]').dataset.finishingOrderId;
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', draggedId);
-  };
-  list.ondragover = event => {
-    const target = event.target.closest('[data-finishing-order-id]');
-    if (!draggedId || !target) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    clearDropTarget();
-    if (target.dataset.finishingOrderId === draggedId) return;
-    const rect = target.getBoundingClientRect();
-    target.dataset.dropSide = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-  };
-  list.ondragleave = event => { if (!list.contains(event.relatedTarget)) clearDropTarget(); };
-  list.ondragend = () => { draggedId = null; clearDropTarget(); };
-  list.ondrop = event => {
-    const target = event.target.closest('[data-finishing-order-id]');
-    if (!draggedId || !target) return;
-    event.preventDefault();
-    const id = draggedId;
-    draggedId = null;
-    const ids = draft[type];
-    const index = ids.indexOf(target.dataset.finishingOrderId) + Number(target.dataset.dropSide === 'after');
-    clearDropTarget();
-    move(id, index - Number(ids.indexOf(id) < index));
-  };
+  const resetDrag = bindDisplayOrderDrag(list, {
+    rowSelector: '[data-finishing-order-id]',
+    gripSelector: '[data-finishing-order-grip]',
+    idFor: row => row.dataset.finishingOrderId,
+    enabled: () => !saving,
+    onDrop: (id, targetId, after) => {
+      const ids = draft[type];
+      const index = ids.indexOf(targetId) + Number(after);
+      move(id, index - Number(ids.indexOf(id) < index));
+    }
+  });
 
   form.querySelector('[data-finishing-order-cancel]').onclick = () => dialog.close();
   form.onsubmit = async event => {

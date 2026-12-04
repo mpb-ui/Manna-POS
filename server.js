@@ -23,7 +23,9 @@ import { invoiceDiscount, settledOrder } from './public/order-discount.js';
 import { registerHomeCampaign, campaignForPos } from './lib/home-campaign.js';
 import { registerOrderCustomer, CUSTOMER_DIRECTORY_VERSION } from './lib/customer-directory.js';
 import { DTF_MERCHANDISE_VERSION } from './lib/dtf-catalog.js';
-import { normalizePaperProductTab } from './public/paper-product-tabs.js';
+import { normalizePaperProductTab, paperProductTab as resolvePaperProductTab, UNASSIGNED_PAPER_PRODUCT_TAB } from './public/paper-product-tabs.js';
+import { productDisplayGroup } from './public/product-display-order.js';
+import { retainProductDisplayOrder, saveProductDisplayOrder } from './lib/product-display-order.js';
 import { PRODUCT_KIND, supportsProductKind } from './public/product-kind.js';
 import { normalizeMinimum, normalizePurchaseMultiple, normalizeWholesaleBasis, normalizeProductTiers, minimumError } from './public/product-pricing.js';
 import { registerGoodsReturnRoutes } from "./lib/goods-return-routes.js";
@@ -226,6 +228,7 @@ async function catalogData(state, user, view) {
     posBarcodeCodes: view === 'pos' && state.posBarcodeEnabled === true && canScanPosBarcode(user) ? await barcodeCodes(store) : [],
     homeCampaign: permissions.includes('pos.view') ? campaignForPos(state) : null,
     products: canCatalog ? state.products.filter(item => item.active !== false && !item.deletedAt).map(item => sanitizeProduct(item, user)) : [],
+    productDisplayOrder: canCatalog ? state.productDisplayOrder || {} : {},
     allProducts: canMaster ? state.products.filter(item => !item.deletedAt).map(item => sanitizeProduct(item, user)) : [],
     catalogOptions: canCatalog ? state.catalogOptions : { categories: [], saleUnits: [], priceBases: [] },
     pics: state.pics.filter(item => item.active !== false && !item.deletedAt),
@@ -348,7 +351,8 @@ app.post("/api/categories/:kind", requireCatalogAdmin, async (req, res, next) =>
 
 app.put("/api/categories/:kind/:name", requireCatalogAdmin, async (req, res, next) => {
   try { res.json(await store.mutate((state) => {
-    const name = renameCategory(state, req.params.kind, req.params.name, req.body.name);
+    const rename = () => renameCategory(state, req.params.kind, req.params.name, req.body.name);
+    const name = req.params.kind === "products" ? retainProductDisplayOrder(state, rename) : rename();
     audit(state, req.user, "CATEGORY_UPDATE", `Mengubah kategori ${req.params.name} menjadi ${name}`, { kind: req.params.kind });
     return { name, options: state.catalogOptions };
   })); } catch (error) { next(error); }
@@ -356,7 +360,9 @@ app.put("/api/categories/:kind/:name", requireCatalogAdmin, async (req, res, nex
 
 app.delete("/api/categories/:kind/:name", requireCatalogAdmin, async (req, res, next) => {
   try { res.json(await store.mutate((state) => {
-    deleteCategory(state, req.params.kind, req.params.name, req.body?.replacement);
+    const remove = () => deleteCategory(state, req.params.kind, req.params.name, req.body?.replacement);
+    if (req.params.kind === "products") retainProductDisplayOrder(state, remove);
+    else remove();
     audit(state, req.user, "CATEGORY_DELETE", `Menghapus kategori ${req.params.name}; dipindahkan ke ${req.body.replacement}`, { kind: req.params.kind });
     return { ok: true, options: state.catalogOptions };
   })); } catch (error) { next(error); }
@@ -748,7 +754,14 @@ function saveProduct(state, body, current = null) {
   if (!machineIds.length && !current && !simpleSale) throw new Error("Pilih minimal satu mesin");
   const unitLabels = { pcs: "/pcs", lbr: "/lembar", "m²": "/m²", pack: "/pack", rim: "/rim", set: "/set", "m lari": "/m lari" };
   const {a3Kind,a3Popular,preserveLegacy}=productA3Settings(state,body,current,category);
-  const paperProductTab = normalizePaperProductTab(category, body.paperProductTab === undefined ? current?.paperProductTab : body.paperProductTab);
+  const paperCategoryId = state.catalogOptions.paperProductCategoryId;
+  let paperProductTab = normalizePaperProductTab(category, body.paperProductTab === undefined ? current?.paperProductTab : body.paperProductTab, categoryId, paperCategoryId);
+  if (current?.category === category && !current.paperProductTab && !paperProductTab && current.name !== name) {
+    const previousTab = resolvePaperProductTab(current, categoryId, paperCategoryId);
+    if (previousTab !== resolvePaperProductTab({ category, name }, categoryId, paperCategoryId)) {
+      paperProductTab = previousTab ?? UNASSIGNED_PAPER_PRODUCT_TAB;
+    }
+  }
   const finishingContext = { category, categoryId, current };
   const finishing = [...new Set(simpleSale ? [] : body.finishingIds || [])]
     .map(id => state.finishings.find(item => item.id === id))
@@ -756,8 +769,8 @@ function saveProduct(state, body, current = null) {
     .map(item => structuredClone(item));
   const finishingIds = finishing.map(item => item.id);
   const rollSettings=priceBasis === "unit" ? {widths:[]} : productWidthSettings(categoryId,body.widths || [],current,current ? categoryKey(state.catalogOptions,current.category) : categoryId);
-  const firstId = identifier("prd", sku);
-  const productId = current?.id || (state.products.some(row => row.id === firstId) ? `prd-${crypto.randomUUID()}` : firstId);
+  let productId = current?.id || identifier("prd", sku);
+  while (!current && state.products.some(row => row.id === productId)) productId = `prd-${crypto.randomUUID()}`;
   const product = { id: productId, sku, name, category, retailAtK, quickSale, atkGroup, barcode, baseCost, price, priceBasis, priceBasisLabel, saleUnit, unitName: saleUnit, unitLabel: unitLabels[saleUnit] || `/${saleUnit}`, ...rollSettings, billingIncrement: ["lf-poster", "lf-sticker"].includes(categoryId) ? 0.1 : Number(current?.billingIncrement || 0.5), areaPerUnit: Number(current?.areaPerUnit || 0), note: text(body.note), featured: Boolean(body.featured), recommendation: text(body.recommendation) || "Produk pilihan", active: body.active !== false, ...minimum, purchaseMultiple, paperProductTab, wholesaleBasis, wholesaleEnabled: Boolean(body.wholesaleEnabled), priceTiers: normalizeTiers({...body,wholesaleBasis}, price), discount: normalizeDiscount(body), materialSources, hasMaterialVariants, materialVariants, subVariants, subVariantLabel: subVariants.length ? text(body.subVariantLabel || current?.subVariantLabel || "Sub-varian").slice(0, 80) : "", machineIds, finishingIds, finishing, templateProduct: Boolean(current?.templateProduct), sizeVariants, designTemplates: current?.designTemplates || [], fixedSizeVariants, groupedProduct: Boolean(current?.groupedProduct), choiceGroups, cardPrice: Number(current?.cardPrice || 0), a3Kind, a3Popular, a3ReadyType: null, a3ReadyGroup: null, a3Family: preserveLegacy ? current?.a3Family : null, a3Variant: preserveLegacy ? current?.a3Variant : null, a3Size: preserveLegacy ? current?.a3Size : null, a3Side: preserveLegacy ? current?.a3Side : null, dtfShirt: Boolean(current?.dtfShirt), dtfPackages: current?.dtfPackages || [] };
   product.productKind = productKind;
   if (modern) {
@@ -770,25 +783,57 @@ function saveProduct(state, body, current = null) {
   }
   validateProductCalculator(product, state, body, current);
   if (priceBasis !== "unit" && !product.widths.length) throw new Error("Tambahkan minimal satu pilihan lebar bahan");
-  if (current) return Object.assign(current, product);
+  if (current) {
+    const update = () => Object.assign(current, product);
+    return productDisplayGroup(current, state.catalogOptions) !== productDisplayGroup(product, state.catalogOptions)
+      ? retainProductDisplayOrder(state, update) : update();
+  }
   state.products.push(product);
   return product;
 }
 
 registerSheetProfileRoutes({ app, store, requireCatalogAdmin, audit });
 
+app.put("/api/products/display-order", requirePermission("master.products"), async (req, res, next) => {
+  if (!req.get('X-Manna-Record-Version')) {
+    return res.status(428).json({ error: 'Muat ulang Master Data sebelum menyimpan urutan produk.' });
+  }
+  try {
+    const result = await store.mutate(state => {
+      saveProductDisplayOrder(state, req.body?.groups);
+      audit(state, req.user, "PRODUCT_DISPLAY_ORDER", "Mengatur urutan produk pada POS");
+      return {
+        productDisplayOrder: state.productDisplayOrder,
+        version: editableVersion(state, { collection: 'products', id: 'display-order' })
+      };
+    });
+    res.json(result);
+  } catch (error) { next(error); }
+});
+
+function productForWrite(state, id, label = "Produk") {
+  const matches = state.products.filter(item => item.id === id && !item.deletedAt);
+  if (!matches.length) throw new Error(`${label} tidak ditemukan`);
+  if (matches.length > 1) {
+    throw Object.assign(new Error("ID produk duplikat. Periksa ID dan SKU di Master Data."), {
+      status: 409, code: "DUPLICATE_PRODUCT_ID"
+    });
+  }
+  return matches[0];
+}
+
 app.post("/api/products", requirePermission("master.products"), async (req, res, next) => {
   try { const result = await store.mutate((state) => { const product = saveProduct(state, req.body); syncRetailProductStock(state, product); audit(state, req.user, "PRODUCT_CREATE", `Menambahkan produk ${product.name}`, { productId: product.id, price: product.price }); return product; }); res.status(201).json(result); } catch (error) { next(error); }
 });
 app.put("/api/products/:id", requirePermission("master.products"), async (req, res, next) => {
-  try { const result = await store.mutate((state) => { const product = state.products.find((item) => item.id === req.params.id && !item.deletedAt); if (!product) throw new Error("Produk tidak ditemukan"); const beforePrice = product.price; const previousSku = product.sku; const saved = saveProduct(state, req.body, product); syncRetailProductStock(state, saved, previousSku); audit(state, req.user, "PRODUCT_UPDATE", `Memperbarui produk ${saved.name}`, { productId: saved.id, beforePrice, price: saved.price }); return saved; }); res.json(result); } catch (error) { next(error); }
+  try { const result = await store.mutate((state) => { const product = productForWrite(state, req.params.id); const beforePrice = product.price; const previousSku = product.sku; const saved = saveProduct(state, req.body, product); syncRetailProductStock(state, saved, previousSku); audit(state, req.user, "PRODUCT_UPDATE", `Memperbarui produk ${saved.name}`, { productId: saved.id, beforePrice, price: saved.price }); return saved; }); res.json(result); } catch (error) { next(error); }
 });
 
 app.put("/api/products/:id/dtf-packages", requirePermission("master.products"), async (req, res, next) => {
   try {
     const result = await store.mutate((state) => {
-      const product = state.products.find((item) => item.id === req.params.id && item.dtfShirt && !item.deletedAt);
-      if (!product) throw new Error("Produk sablon tidak ditemukan");
+      const product = productForWrite(state, req.params.id, "Produk sablon");
+      if (!product.dtfShirt) throw new Error("Produk sablon tidak ditemukan");
       const active = req.body.active === undefined ? product.active !== false : req.body.active === true;
       const submitted = req.body.packages;
       if (!Array.isArray(submitted) || submitted.length !== product.dtfPackages.length) throw new Error("Semua paket sablon wajib diisi");
@@ -1288,7 +1333,10 @@ function archiveRecord(state, collection, id, user, action, label) {
 }
 
 app.delete("/api/products/:id", requirePermission("master.products"), async (req, res, next) => {
-  try { res.json(await store.mutate((state) => archiveRecord(state, "products", req.params.id, req.user, "PRODUCT_DELETE", "Produk"))); }
+  try { res.json(await store.mutate(state => {
+    productForWrite(state, req.params.id);
+    return retainProductDisplayOrder(state, () => archiveRecord(state, "products", req.params.id, req.user, "PRODUCT_DELETE", "Produk"));
+  })); }
   catch (error) { next(error); }
 });
 

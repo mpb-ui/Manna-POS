@@ -16,7 +16,11 @@ import { PRODUCTION_STATUSES, productionStatusLabel, canMoveProduction, driveLin
 import {createMasterFilters,bindMasterFilters,compareMasterNames} from './master-filters.js';
 import {bindBackdropClose,trackDialogMutation} from './dialog-dismiss.js';
 import {A3_STICKER_CATEGORY,A3_STICKER_CATEGORY_ID,a3CategoryKind,a3Choices,a3QuickProducts,isA3CatalogProduct} from './a3-selection.js';
-import { PAPER_PRODUCT_TABS, isPaperProductCategory, paperProductTab } from './paper-product-tabs.js';
+import { PAPER_PRODUCT_TABS, isPaperProductCategory, paperProductTab, UNASSIGNED_PAPER_PRODUCT_TAB } from './paper-product-tabs.js';
+import {
+  productCatalogMode, productCategoryId, productDisplayOrderKey, PRODUCT_DISPLAY_ORDER_VERSION_KEY, sortProductsByDisplayOrder
+} from './product-display-order.js';
+import { openProductDisplayOrder } from './product-order-ui.js';
 import { isMerchandise, isQuickSale, PRODUCT_KIND } from './product-kind.js';
 import { createSecurityUI } from './security-ui.js';
 import { createPrintHelperUI } from './print-helper-ui.js';
@@ -101,7 +105,9 @@ function productCategories() {
   const labels = state.catalogOptions?.categories?.length ? state.catalogOptions.categories : defaultProductCategories.filter(([id]) => id !== "all").map(([, label]) => label);
   return [["all", "Home"], ...labels.map((label) => [categoryId(label), label])];
 }
-function categoryId(label, kind = "products") { return state.catalogOptions[kind === "products" ? "categoryKeys" : "materialCategoryKeys"]?.[label] || slug(label); }
+function categoryId(label, kind = "products") {
+  return kind === "products" ? productCategoryId(state.catalogOptions, label) : state.catalogOptions.materialCategoryKeys?.[label] || slug(label);
+}
 function canManageSettings() { return ["OWNER", "ADMIN"].includes(state.currentUser?.role); }
 function activePics() { return state.pics || []; }
 function picSelectOptions(order, pics = activePics()) {
@@ -118,7 +124,7 @@ const fileServices = [
 ];
 const atkGroups = ["Amplop", "Alat tulis", "Map & arsip", "Perekat", "Kertas & label", "ID & lanyard", "Peralatan lainnya"];
 const state = {
-  products: [], allProducts: [], materials: [], finishings: [], finishingDisplayOrder: {}, machines: [], orders: [], pics: [], inventory: [], shirtStock: [], stockMovements: [], statusLabels: {}, catalogOptions: { categories: [], materialCategories: [], saleUnits: [], priceBases: [] }, categoryScroll: 0,
+  products: [], allProducts: [], productDisplayOrder: {}, materials: [], finishings: [], finishingDisplayOrder: {}, machines: [], orders: [], pics: [], inventory: [], shirtStock: [], stockMovements: [], statusLabels: {}, catalogOptions: { categories: [], materialCategories: [], saleUnits: [], priceBases: [] }, categoryScroll: 0,
   currentUser: null, permissions: [], permissionCatalog: [], rolePresets: {}, users: [], auditLogs: [],
   posBarcodeEnabled: false, posBarcodeCodes: [],
   cart: [], view: location.hash === "#stock" ? "stock" : "pos", selectedProduct: null, selectedCategory: "all", paperProductTab: PAPER_PRODUCT_TABS[0][0], atkGroup: "Semua", editingOrderId: null,
@@ -425,6 +431,7 @@ function showLogin() {
   dataSync.stop();
   resetCartReview();
   state.recordVersions = {};
+  state.productDisplayOrder = {};
   state.finishingDisplayOrder = {};
   displayedCatalogRevision = undefined;
   stopProjectLive();
@@ -616,16 +623,20 @@ function productsForCategory(category) {
     : state.products.filter((product) => categoryKey(product) === category);
 }
 
-function productCardsHtml(products) {
-  const recommended = state.selectedCategory === "all";
-  return products.map((product) => `<div class="choice-card ${recommended ? "recommended-card" : ""}">
-    <input type="radio" id="p-${product.id}" name="product" value="${product.id}" ${product.id === state.selectedProduct ? "checked" : ""}>
-    <label for="p-${product.id}" role="button" tabindex="0" data-select-product="${product.id}" aria-pressed="${product.id === state.selectedProduct}">
+function productCardsHtml(products, { preview = false } = {}) {
+  const recommended = !preview && state.selectedCategory === "all";
+  return products.map((product) => {
+    const id = escapeHtml(product.id);
+    const copy = `
       ${recommended ? `<span class="product-category">${escapeHtml(product.category)}</span>` : ""}
       ${discountActive(product) ? '<span class="discount-badge">DISKON</span>' : ""}<strong>${escapeHtml(product.name)}</strong><small>${product.groupedProduct ? "Mulai dari " : ""}${discountActive(product) ? `<s>${rupiah.format(product.price)}</s> <b>${rupiah.format(promoPrice(product, product.price))}</b>` : rupiah.format(product.cardPrice || product.price)} ${escapeHtml(product.unitLabel)}</small>
-      ${recommended ? `<em>★ ${escapeHtml(product.recommendation || "Produk pilihan")}</em>` : ""}
-    </label>
-  </div>`).join("");
+      ${recommended ? `<em>★ ${escapeHtml(product.recommendation || "Produk pilihan")}</em>` : ""}`;
+    return `<div class="choice-card ${recommended ? "recommended-card" : ""}">${preview
+      ? `<div class="product-order-preview-card" data-product-preview-id="${id}">${copy}</div>`
+      : `<input type="radio" id="p-${id}" name="product" value="${id}" ${product.id === state.selectedProduct ? "checked" : ""}>
+        <label for="p-${id}" role="button" tabindex="0" data-select-product="${id}" aria-pressed="${product.id === state.selectedProduct}">${copy}</label>`
+    }</div>`;
+  }).join("");
 }
 
 function catalogTabsHtml(tabs, active, attribute, label) {
@@ -636,13 +647,14 @@ function paperProductsCatalogHtml(products) {
   const active = state.paperProductTab;
   const assigned = [], unassigned = [];
   for (const product of products) {
-    const tab = paperProductTab(product);
+    const tab = paperProductTab(product, state.selectedCategory, state.catalogOptions.paperProductCategoryId);
     if (tab === active) assigned.push(product);
     if (tab === null) unassigned.push(product);
   }
+  const cards = (rows, tab) => productCardsHtml(sortProductsByDisplayOrder(rows, state.productDisplayOrder[productDisplayOrderKey(state.selectedCategory, tab)]));
   return `${catalogTabsHtml(PAPER_PRODUCT_TABS, active, 'data-paper-product-tab', 'Tab Produk Kertas')}
-    ${assigned.length ? `<div class="product-grid">${productCardsHtml(assigned)}</div>` : '<p class="product-note">Belum ada produk pada tab ini.</p>'}
-    ${unassigned.length ? `<section class="paper-products-unassigned"><div class="catalog-heading"><h3>Belum masuk tab</h3></div><div class="product-grid">${productCardsHtml(unassigned)}</div></section>` : ''}`;
+    ${assigned.length ? `<div class="product-grid">${cards(assigned, active)}</div>` : '<p class="product-note">Belum ada produk pada tab ini.</p>'}
+    ${unassigned.length ? `<section class="paper-products-unassigned"><div class="catalog-heading"><h3>Belum masuk tab</h3></div><div class="product-grid">${cards(unassigned, UNASSIGNED_PAPER_PRODUCT_TAB)}</div></section>` : ''}`;
 }
 
 function a3CatalogHtml(products, selected, kind) {
@@ -851,16 +863,17 @@ function renderPos({ animateTotal = false, preserveCheckout = false } = {}) {
     : "";
   const categories = productCategories();
   const categoryLabel = categories.find(([id]) => id === state.selectedCategory)?.[1];
+  const catalogMode = productCatalogMode(state.selectedCategory, categoryLabel, state.catalogOptions.paperProductCategoryId);
   const a3Kind = a3CategoryKind(state.selectedCategory);
-  const paperTab = paperProductTab(product);
+  const paperTab = catalogMode === "paper-tabs" ? paperProductTab(product, state.selectedCategory, state.catalogOptions.paperProductCategoryId) : null;
   if (paperTab) state.paperProductTab = paperTab;
   const categoryTabs = categories.map(([id, label]) => `<button type="button" role="tab" aria-selected="${state.selectedCategory === id}" class="category-tab ${state.selectedCategory === id ? "active" : ""}" data-category="${id}">${escapeHtml(label)}</button>`).join("");
   const intro = `<div class="catalog-heading pos-category-title"><h3>${escapeHtml(categoryLabel || "Produk")}</h3></div>`;
-  const productContent = state.selectedCategory === "all" ? allCatalogHtml() : a3Kind
-    ? intro+a3CatalogHtml(visibleProducts, product && isA3CatalogProduct(product) ? product : null, a3Kind) : isPaperProductCategory(categoryLabel)
-    ? intro+paperProductsCatalogHtml(visibleProducts) : ["atk", "akrilik", "stempel"].includes(state.selectedCategory)
-    ? intro+flatCatalogHtml(visibleProducts, productCategories().find(([id]) => id === state.selectedCategory)?.[1] || "ATK") : visibleProducts.length
-    ? `${intro}<div class="product-grid">${productCardsHtml(visibleProducts)}</div>`
+  const productContent = catalogMode === "home" ? allCatalogHtml() : catalogMode === "a3"
+    ? intro+a3CatalogHtml(visibleProducts, product && isA3CatalogProduct(product) ? product : null, a3Kind) : catalogMode === "paper-tabs"
+    ? intro+paperProductsCatalogHtml(visibleProducts) : catalogMode === "list"
+    ? intro+flatCatalogHtml(visibleProducts, categoryLabel || "ATK") : visibleProducts.length
+    ? `${intro}<div class="product-grid">${productCardsHtml(sortProductsByDisplayOrder(visibleProducts, state.productDisplayOrder[state.selectedCategory]))}</div>`
     : `${intro}<div class="category-empty"><div>＋</div><strong>Belum ada produk</strong><p>Produk untuk kategori ${escapeHtml(productCategories().find(([id]) => id === state.selectedCategory)?.[1] || "ini")} akan ditambahkan kemudian.</p></div>`;
   root.innerHTML = `<div class="view-grid pos-layout">
     <aside class="pos-categories" aria-label="Kategori produk"><div class="pos-category-heading"><strong>Kategori</strong>${canManageSettings() ? '<button class="category-settings-button" type="button" id="configure-category-tabs" aria-label="Atur urutan kategori" title="Atur urutan kategori">✎</button>' : ""}</div><button type="button" class="pos-category-toggle" aria-expanded="false" aria-controls="pos-category-list">Kategori: ${escapeHtml(productCategories().find(([id]) => id === state.selectedCategory)?.[1] || "Semua")} <span class="ui-chevron" aria-hidden="true"></span></button><div id="pos-category-list" class="category-tabs" role="tablist" aria-label="Kategori produk" aria-orientation="vertical">${categoryTabs}</div></aside>
@@ -2598,13 +2611,15 @@ function renderMaster() {
   const searchLabel = state.masterTab === "products" ? "Cari nama produk" : `Cari ${title.toLowerCase()}`;
   const filters = `<input id="master-search" class="search" type="search" aria-label="${searchLabel}" placeholder="${searchLabel}…">${productFilters}${state.masterTab === "finishings" ? `<select id="filter-finishing-type" class="filter-select" aria-label="Filter tipe finishing"><option value="">Semua tipe</option>${FINISHING_TYPES.map(type=>`<option value="${type.id}">${type.label}</option>`).join("")}</select>` : ""}${sortFilter}`;
   const barcodeAction = state.masterTab === "products" ? '<button type="button" class="secondary" data-register-barcodes>Registrasi Barcode</button>' : "";
+  const productOrderAction = state.masterTab === "products" && can("master.products") ? '<button type="button" class="secondary" data-product-order>Atur Urutan POS</button>' : "";
   const finishingOrderAction = state.masterTab === "finishings" ? '<button type="button" class="secondary" data-finishing-order>Atur Urutan POS</button>' : "";
-  root.innerHTML = `<div class="master-page master-data-page">${masterHeader()}<section class="panel">${masterPanelHeader(`Daftar ${title}`, { filters, actions: barcodeAction + finishingOrderAction + masterAddButton(title) })}<div class="table-wrap master-table master-readable-list">${tables[state.masterTab]}</div></section>${audit}</div>`;
+  root.innerHTML = `<div class="master-page master-data-page">${masterHeader()}<section class="panel">${masterPanelHeader(`Daftar ${title}`, { filters, actions: barcodeAction + productOrderAction + finishingOrderAction + masterAddButton(title) })}<div class="table-wrap master-table master-readable-list">${tables[state.masterTab]}</div></section>${audit}</div>`;
   bindMasterTabs();
   const barcodeRegistration = root.querySelector("[data-register-barcodes]");
   if (barcodeRegistration) barcodeRegistration.onclick = () => { state.masterTab = "barcodes"; renderMaster(); };
   const finishingOrderButton = root.querySelector("[data-finishing-order]");
   if (finishingOrderButton) finishingOrderButton.onclick = openFinishingOrderForm;
+  root.querySelector("[data-product-order]")?.addEventListener("click", openProductOrderForm);
   document.querySelector("#add-master").onclick = () => state.masterTab === "products" ? openProductForm() : state.masterTab === "materials" ? openMaterialForm() : state.masterTab === "finishings" ? openFinishingForm() : state.masterTab === "machines" ? openMachineForm() : openUserForm();
   document.querySelectorAll("[data-edit-product]").forEach((button) => button.onclick = () => openProductForm(state.allProducts.find((item) => item.id === button.dataset.editProduct)));
   document.querySelectorAll("[data-edit-material]").forEach((button) => button.onclick = () => openMaterialForm(state.materials.find((item) => item.id === button.dataset.editMaterial)));
@@ -2704,6 +2719,35 @@ function showMasterDialog(title, body, section = "Master Data") {
 
 function deleteButtonHtml(item, label) {
   return item ? `<button type="button" class="delete-trigger" data-delete-record>Hapus ${label}</button>` : "";
+}
+
+function openProductOrderForm() {
+  if (!can("master.products")) return;
+  const key = PRODUCT_DISPLAY_ORDER_VERSION_KEY;
+  const version = state.recordVersions?.[key];
+  if (!version) return toast('Muat ulang Master Data sebelum mengatur urutan produk.', 'error');
+  const identity = state.currentUser?.id;
+  openProductDisplayOrder({
+    products: state.allProducts, catalogOptions: state.catalogOptions, order: state.productDisplayOrder,
+    selectedCategoryId: categoryId(root.querySelector('#filter-category')?.value),
+    dialog, showDialog: showMasterDialog, renderCards: rows => productCardsHtml(rows, { preview: true }),
+    escapeHtml, money: amount => rupiah.format(amount), toast,
+    saveOrder: async groups => {
+      const saved = await api('/api/products/display-order', {
+        method: 'PUT',
+        headers: { 'X-Manna-Record-Version': version },
+        body: JSON.stringify({ groups })
+      });
+      if (state.currentUser?.id !== identity) return;
+      state.productDisplayOrder = saved.productDisplayOrder;
+      state.recordVersions[key] = saved.version;
+      void refreshSection('master', 'catalog').then(snapshot => {
+        if (state.currentUser?.id !== identity || state.view !== 'master' || dialog.open) return;
+        Object.assign(state, snapshot.data);
+        dataSync.accept(snapshot.revision);
+      }).catch(() => {});
+    }
+  });
 }
 
 function openFinishingOrderForm() {

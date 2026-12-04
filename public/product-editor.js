@@ -5,7 +5,7 @@ import { enhanceMaterialSelects } from './material-picker.js';
 import {categoryWidthChoices,normalizeProductWidths} from './product-widths.js';
 import { purchaseMultiple } from './product-pricing.js';
 import { usesPrintRollRules } from './outdoor-sizing.js';
-import { PAPER_PRODUCT_TABS, isPaperProductCategory } from './paper-product-tabs.js';
+import { PAPER_PRODUCT_TABS, isPaperProductCategory, UNASSIGNED_PAPER_PRODUCT_TAB } from './paper-product-tabs.js';
 import { isMerchandise, PRODUCT_KIND, supportsProductKind } from './product-kind.js';
 import { finishingReferences, groupFinishingTypes } from './finishing-types.js';
 
@@ -93,7 +93,7 @@ export function openProductEditor(ctx, product = null) {
       ${field('Nama Produk',input('name',product?.name,'required maxlength="150"'),'name')}
       ${reference('Kategori','category',categories,product?.category || '', 'categories','Pilih kategori')}
       ${field('Jenis Produk',select('productKind',productKinds,product ? product.productKind || '' : PRODUCT_KIND.PRODUCTION,product && !product.productKind ? 'Pilih jenis produk' : ''),'productKind','data-product-kind-field hidden')}
-      ${field('Tab Produk Kertas',select('paperProductTab',PAPER_PRODUCT_TABS.map(([value,label])=>({value,label})),product?.paperProductTab || '','Otomatis dari nama'),'paperProductTab','data-paper-product-tab-field hidden')}
+      ${field('Tab Produk Kertas',select('paperProductTab',[...PAPER_PRODUCT_TABS,[UNASSIGNED_PAPER_PRODUCT_TAB,'Belum masuk tab']].map(([value,label])=>({value,label})),product?.paperProductTab || '','Otomatis dari nama'),'paperProductTab','data-paper-product-tab-field hidden')}
       ${reference('Satuan Jual','saleUnit',units,unit,'saleUnits','Pilih satuan jual')}
       ${field('<span id="pe-width-label">Pilihan Lebar Bahan</span>',`<div id="pe-width-chips" class="pe-width-chips" role="group" aria-labelledby="pe-width-label"></div>${input('widths',(product?.widths || []).join(', '),'placeholder="Contoh: 1, 1.5" aria-describedby="pe-width-help"')}<small id="pe-width-help" class="pe-width-help"></small>`,'widths','data-width-field')}
       ${field('Mesin yang Digunakan',select('machineId',machineOptions,product?.machineIds?.[0] || '','Pilih mesin'),'machineId','data-product-machine')}
@@ -243,8 +243,9 @@ export function openProductEditor(ctx, product = null) {
     if(mode==='unit')el('wholesaleBasis').value='quantity';
     form.querySelector('[data-minimum-fields]').hidden=!el('minimumEnabled').checked;
     const paperProducts=isPaperProductCategory(el('category').value);
-    form.querySelector('[data-paper-product-tab-field]').hidden=!paperProducts;
-    el('paperProductTab').disabled=!paperProducts;
+    const paperTabs=isPaperProductCategory(label, category, state.catalogOptions.paperProductCategoryId);
+    form.querySelector('[data-paper-product-tab-field]').hidden=!paperTabs;
+    el('paperProductTab').disabled=!paperTabs;
     form.querySelector('[data-purchase-multiple-setting]').hidden=!paperProducts;
     el('purchaseMultipleEnabled').disabled=!paperProducts;
     form.querySelector('[data-purchase-multiple-fields]').hidden=!paperProducts||!el('purchaseMultipleEnabled').checked;
