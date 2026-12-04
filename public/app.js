@@ -24,7 +24,8 @@ import { createReportsUI } from './reports-ui.js';
 import { masterPanelHeader } from './page-header.js';
 import { openProductEditor } from './product-editor.js';
 import { availableVariants } from './product-variants.js';
-import { FINISHING_TYPES, finishingType, finishingTypeLabel, groupFinishingTypes } from './finishing-types.js';
+import { FINISHING_TYPES, finishingType, finishingTypeLabel, groupFinishingDisplay } from './finishing-types.js';
+import { openFinishingOrder } from './finishing-order-ui.js';
 import { canUseProductFinishing } from './finishing-availability.js';
 import { normalizeSaleUnit, normalizeSaleUnitOptions, saleUnitBasis, productSaleUnit, defaultWholesaleBasis } from './sale-units.js';
 import { invoiceDiscount, settledOrder, discountPrintLines } from './order-discount.js';
@@ -117,7 +118,7 @@ const fileServices = [
 ];
 const atkGroups = ["Amplop", "Alat tulis", "Map & arsip", "Perekat", "Kertas & label", "ID & lanyard", "Peralatan lainnya"];
 const state = {
-  products: [], allProducts: [], materials: [], finishings: [], machines: [], orders: [], pics: [], inventory: [], shirtStock: [], stockMovements: [], statusLabels: {}, catalogOptions: { categories: [], materialCategories: [], saleUnits: [], priceBases: [] }, categoryScroll: 0,
+  products: [], allProducts: [], materials: [], finishings: [], finishingDisplayOrder: {}, machines: [], orders: [], pics: [], inventory: [], shirtStock: [], stockMovements: [], statusLabels: {}, catalogOptions: { categories: [], materialCategories: [], saleUnits: [], priceBases: [] }, categoryScroll: 0,
   currentUser: null, permissions: [], permissionCatalog: [], rolePresets: {}, users: [], auditLogs: [],
   posBarcodeEnabled: false, posBarcodeCodes: [],
   cart: [], view: location.hash === "#stock" ? "stock" : "pos", selectedProduct: null, selectedCategory: "all", paperProductTab: PAPER_PRODUCT_TABS[0][0], atkGroup: "Semua", editingOrderId: null,
@@ -424,6 +425,7 @@ function showLogin() {
   dataSync.stop();
   resetCartReview();
   state.recordVersions = {};
+  state.finishingDisplayOrder = {};
   displayedCatalogRevision = undefined;
   stopProjectLive();
   cancellationUI.reset();
@@ -796,6 +798,8 @@ function productConfigurationHtml(product) {
   const finishing = printFinishingSections(product, section, escapeHtml, {
     outdoor: supportsOutdoorPlacement(product),
     legacyLine: !printConfig,
+    masterFinishings: state.finishings,
+    displayOrder: state.finishingDisplayOrder,
     previous: configurationEditingLine?.productId === product.id ? configurationEditingLine.finishing : []
   });
   const finishingError = finishing && !rollConfig ? '<p class="roll-error hidden" data-print-error role="status"></p>' : '';
@@ -1178,7 +1182,7 @@ function readCurrentLine() {
     && retainsLfDraftPrice(product, {
       width:old.width, length:old.length, imageWidthCm:old.imageWidthCm, imageLengthCm:old.imageLengthCm,
       quantity, materialVariantId, subVariantId, choices, fileServiceId:fileService.id, fileServiceQuantity,
-      finishing:printFinishingInputs(printGrid)
+      finishing:printFinishingInputs(printGrid, product)
     }, old);
   const legacyPlacement = !isUnit && rollSupported && unchangedSize && !old.rollPlacement && (!lf || keptLfPrice);
   const rollCalculationVersion = !isUnit && rollSupported && !legacyPlacement
@@ -2593,10 +2597,13 @@ function renderMaster() {
   const searchLabel = state.masterTab === "products" ? "Cari nama produk" : `Cari ${title.toLowerCase()}`;
   const filters = `<input id="master-search" class="search" type="search" aria-label="${searchLabel}" placeholder="${searchLabel}…">${productFilters}${state.masterTab === "finishings" ? `<select id="filter-finishing-type" class="filter-select" aria-label="Filter tipe finishing"><option value="">Semua tipe</option>${FINISHING_TYPES.map(type=>`<option value="${type.id}">${type.label}</option>`).join("")}</select>` : ""}${sortFilter}`;
   const barcodeAction = state.masterTab === "products" ? '<button type="button" class="secondary" data-register-barcodes>Registrasi Barcode</button>' : "";
-  root.innerHTML = `<div class="master-page master-data-page">${masterHeader()}<section class="panel">${masterPanelHeader(`Daftar ${title}`, { filters, actions: barcodeAction + masterAddButton(title) })}<div class="table-wrap master-table master-readable-list">${tables[state.masterTab]}</div></section>${audit}</div>`;
+  const finishingOrderAction = state.masterTab === "finishings" ? '<button type="button" class="secondary" data-finishing-order>Atur Urutan POS</button>' : "";
+  root.innerHTML = `<div class="master-page master-data-page">${masterHeader()}<section class="panel">${masterPanelHeader(`Daftar ${title}`, { filters, actions: barcodeAction + finishingOrderAction + masterAddButton(title) })}<div class="table-wrap master-table master-readable-list">${tables[state.masterTab]}</div></section>${audit}</div>`;
   bindMasterTabs();
   const barcodeRegistration = root.querySelector("[data-register-barcodes]");
   if (barcodeRegistration) barcodeRegistration.onclick = () => { state.masterTab = "barcodes"; renderMaster(); };
+  const finishingOrderButton = root.querySelector("[data-finishing-order]");
+  if (finishingOrderButton) finishingOrderButton.onclick = openFinishingOrderForm;
   document.querySelector("#add-master").onclick = () => state.masterTab === "products" ? openProductForm() : state.masterTab === "materials" ? openMaterialForm() : state.masterTab === "finishings" ? openFinishingForm() : state.masterTab === "machines" ? openMachineForm() : openUserForm();
   document.querySelectorAll("[data-edit-product]").forEach((button) => button.onclick = () => openProductForm(state.allProducts.find((item) => item.id === button.dataset.editProduct)));
   document.querySelectorAll("[data-edit-material]").forEach((button) => button.onclick = () => openMaterialForm(state.materials.find((item) => item.id === button.dataset.editMaterial)));
@@ -2692,6 +2699,32 @@ function showMasterDialog(title, body, section = "Master Data") {
 
 function deleteButtonHtml(item, label) {
   return item ? `<button type="button" class="delete-trigger" data-delete-record>Hapus ${label}</button>` : "";
+}
+
+function openFinishingOrderForm() {
+  if (!can("master.finishings")) return;
+  const key = 'finishings/display-order';
+  const version = state.recordVersions?.[key];
+  if (!version) return toast('Muat ulang Master Data sebelum mengatur urutan finishing.', 'error');
+  const identity = state.currentUser?.id;
+  openFinishingOrder({
+    finishings: state.finishings, order: state.finishingDisplayOrder, dialog, showDialog: showMasterDialog,
+    escapeHtml, money: amount => rupiah.format(amount), toast,
+    saveOrder: async groups => {
+      const saved = await api('/api/finishings/display-order', {
+        method: 'PUT',
+        headers: { 'X-Manna-Record-Version': version },
+        body: JSON.stringify({ groups })
+      });
+      state.finishingDisplayOrder = saved.finishingDisplayOrder;
+      state.recordVersions[key] = saved.version;
+      void refreshSection('master', 'catalog').then(snapshot => {
+        if (state.currentUser?.id !== identity || state.view !== 'master' || dialog.open) return;
+        Object.assign(state, snapshot.data);
+        dataSync.accept(snapshot.revision);
+      }).catch(() => {});
+    }
+  });
 }
 
 function openCategoryOrderForm() {
@@ -2864,7 +2897,7 @@ function finishingRowHtml(item = {}) {
 function finishingOptionsHtml(category, selectedIds, current) {
   const context = { category, categoryId: categoryId(category), current };
   const options = state.finishings.filter(item => canUseProductFinishing(item, context));
-  return options.length ? groupFinishingTypes(options).map(group => `<fieldset class="finishing-type-group" data-finishing-type="${group.id}"><legend>${group.label}</legend><div class="finishing-type-grid">${group.items.map((item) => `<label class="finishing-master-option"><input type="checkbox" name="finishingId" value="${escapeHtml(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><span><strong>${escapeHtml(item.name)}</strong><small>${item.price ? rupiah.format(item.price) : "Gratis"} · ${escapeHtml({ free: "per unit", area: "per m²", point: "per titik", perimeter: "keliling", top_bottom: "atas–bawah", left_right: "kanan–kiri", length: "meter lari" }[item.rule] || item.rule)}</small></span></label>`).join("")}</div></fieldset>`).join("") : '<p class="empty-inline">Belum ada finishing aktif yang sesuai. Atur melalui tab Finishing.</p>';
+  return options.length ? groupFinishingDisplay(options, state.finishings, state.finishingDisplayOrder).map(group => `<fieldset class="finishing-type-group" data-finishing-type="${group.id}"><legend>${group.label}</legend><div class="finishing-type-grid">${group.items.map((item) => `<label class="finishing-master-option"><input type="checkbox" name="finishingId" value="${escapeHtml(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><span><strong>${escapeHtml(item.name)}</strong><small>${item.price ? rupiah.format(item.price) : "Gratis"} · ${escapeHtml({ free: "per unit", area: "per m²", point: "per titik", perimeter: "keliling", top_bottom: "atas–bawah", left_right: "kanan–kiri", length: "meter lari" }[item.rule] || item.rule)}</small></span></label>`).join("")}</div></fieldset>`).join("") : '<p class="empty-inline">Belum ada finishing aktif yang sesuai. Atur melalui tab Finishing.</p>';
 }
 
 function minimumSettingsHtml(product) {

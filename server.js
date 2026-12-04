@@ -13,7 +13,8 @@ import { BackupManager, registerBackupRoutes } from './lib/backups.js';
 import { prepareImage } from './lib/media.js';
 import { registerPrintHelper } from './lib/print-helper-routes.js';
 import { DEFAULT_VARIANT_TYPES, DEFAULT_OPTION_TYPES, promoDateBoundary } from './public/product-variants.js';
-import { finishingType, validateFinishingType } from './public/finishing-types.js';
+import { FINISHING_TYPES, finishingDisplayOrder, finishingType, validateFinishingType } from './public/finishing-types.js';
+import { assertEditableVersion, editableVersion } from './lib/data-revisions.js';
 import { canUseProductFinishing } from './public/finishing-availability.js';
 import { SALE_UNIT_PRICING_VERSION, normalizeSaleUnit, saleUnitBasis, PRICE_BASIS_LABELS, defaultWholesaleBasis } from './public/sale-units.js';
 import { applyInvoiceDiscount } from './lib/order-discount.js';
@@ -227,6 +228,7 @@ async function catalogData(state, user, view) {
     catalogOptions: canCatalog ? state.catalogOptions : { categories: [], saleUnits: [], priceBases: [] },
     pics: state.pics.filter(item => item.active !== false && !item.deletedAt),
     finishings: canCatalog ? state.finishings.filter(item => !item.deletedAt) : [],
+    finishingDisplayOrder: canCatalog ? finishingDisplayOrder(state.finishings, state.finishingDisplayOrder) : {},
     machines: canCatalog || permissions.includes('reports.view') ? state.machines.filter(item => !item.deletedAt) : [],
     ...(canMaster ? { recordVersions: catalogRecordVersions(state), materials: stockData({ ...state, inventory: state.inventory || [] }, user).materials } : {})
   };
@@ -502,6 +504,38 @@ app.post("/api/finishings", requirePermission("master.finishings"), async (req, 
   } catch (error) { next(error); }
 });
 
+app.put("/api/finishings/display-order", requirePermission("master.finishings"), async (req, res, next) => {
+  try {
+    const expected = req.get('X-Manna-Record-Version');
+    if (!expected) {
+      return res.status(428).json({ error: 'Muat ulang Master Data sebelum menyimpan urutan finishing.' });
+    }
+    const record = { collection: 'finishings', id: 'display-order' };
+    const result = await store.mutate(state => {
+      assertEditableVersion(state, { ...record, expected });
+      const previous = finishingDisplayOrder(state.finishings, state.finishingDisplayOrder);
+      const requested = req.body?.groups;
+      const invalid = () => Object.assign(new Error('Urutan harus memuat setiap finishing tepat satu kali di tipe yang benar.'), { status: 422 });
+      if (!requested || typeof requested !== 'object' || Object.keys(requested).length !== FINISHING_TYPES.length) throw invalid();
+      for (const { id } of FINISHING_TYPES) {
+        const ids = requested[id];
+        const expected = new Set(previous[id]);
+        if (!Array.isArray(ids) || ids.length !== expected.size || ids.some(value => !expected.delete(value))) throw invalid();
+      }
+      const changed = FINISHING_TYPES.some(({ id }) => requested[id].some((value, index) => value !== previous[id][index]));
+      if (changed) {
+        state.finishingDisplayOrder = requested;
+        audit(state, req.user, 'FINISHING_DISPLAY_ORDER_UPDATE', 'Memperbarui urutan finishing di POS');
+      }
+      return {
+        finishingDisplayOrder: requested,
+        version: editableVersion(state, record)
+      };
+    });
+    res.json(result);
+  } catch (error) { next(error); }
+});
+
 app.put("/api/finishings/:id", requirePermission("master.finishings"), async (req, res, next) => {
   try {
     const result = await store.mutate((state) => {
@@ -515,7 +549,15 @@ app.put("/api/finishings/:id", requirePermission("master.finishings"), async (re
       const priceTiers = normalizeFinishingTiers(req.body.priceTiers ?? finishing.priceTiers ?? []);
       const rule = text(req.body.rule ?? finishing.rule) || "free";
       const quantitySource = validateFinishingSource(req.body.quantitySource ?? finishing.quantitySource, rule);
-      Object.assign(finishing, { type:validateFinishingType(req.body.type,finishingType(finishing)), priceTiers, code, name, categories, price: Math.max(0, Number(req.body.price || 0)), rule, active: req.body.active !== false });
+      const previousType = finishingType(finishing);
+      const type = validateFinishingType(req.body.type, previousType);
+      if (type !== previousType) {
+        const order = finishingDisplayOrder(state.finishings, state.finishingDisplayOrder);
+        order[previousType] = order[previousType].filter(id => id !== finishing.id);
+        order[type].push(finishing.id);
+        state.finishingDisplayOrder = order;
+      }
+      Object.assign(finishing, { type, priceTiers, code, name, categories, price: Math.max(0, Number(req.body.price || 0)), rule, active: req.body.active !== false });
       if (quantitySource) finishing.quantitySource = quantitySource; else delete finishing.quantitySource;
       audit(state, req.user, "FINISHING_UPDATE", `Memperbarui finishing ${name}`, { finishingId: finishing.id, type:finishing.type });
       return finishing;

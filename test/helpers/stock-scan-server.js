@@ -2,9 +2,10 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { setTimeout } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
-export async function startStockTestServer(t, { cwd = new URL("../..", import.meta.url).pathname, databaseUrl = "", modules = [] } = {}) {
+export async function startStockTestServer(t, { cwd = fileURLToPath(new URL("../..", import.meta.url)), databaseUrl = "", modules = [] } = {}) {
   const listener = createServer();
   listener.listen(0, "127.0.0.1");
   await once(listener, "listening");
@@ -36,10 +37,10 @@ export async function stockTestLogin(base, username = "admin", pin = "4321") {
   assert.equal(login.status, 200);
   const session = await login.json();
   const cookie = login.headers.get("set-cookie").split(";")[0];
-  async function request(path, method = "GET", data, { csrf = true } = {}) {
+  async function request(path, method = "GET", data, { csrf = true, headers = {} } = {}) {
     const response = await fetch(base + path, {
       method, headers: { Cookie: cookie, ...(csrf ? { "X-Manna-CSRF": session.csrfToken } : {}),
-        ...(data !== undefined ? { "Content-Type": "application/json" } : {}) },
+        ...(data !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
       body: data === undefined ? undefined : JSON.stringify(data)
     });
     return { status: response.status, body: await response.json() };

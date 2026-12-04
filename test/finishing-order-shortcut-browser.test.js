@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import test from 'node:test';
+import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-server.js';
+
+const executablePath = process.env.TEST_STOCK_SCAN_CHROME;
+const engine = process.env.TEST_FINISHING_FEATURE_BROWSER || (executablePath ? 'chromium' : '');
+const screens = process.env.TEST_FINISHING_FEATURE_SCREENSHOTS;
+const browserTest = { skip: !engine, timeout: 110_000 };
+const currency = value => Number(value.replace(/\D/g, ''));
+
+async function openBrowser(t) {
+  const browsers = await import(process.env.TEST_STOCK_SCAN_PLAYWRIGHT || 'playwright');
+  const options = executablePath && engine === 'chromium' ? {
+    executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage']
+  } : {};
+  const browser = await browsers[engine].launch(options);
+  t.after(() => browser.close());
+  if (screens) await mkdir(screens, { recursive: true });
+  return browser;
+}
+
+async function pageFor(browser, base, auth, { fastRevision = false } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 940 }, timezoneId: 'Asia/Makassar' });
+  await context.addCookies([{ name: 'manna_session', value: auth.cookie.split('=')[1], url: base, httpOnly: true }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  if (fastRevision) await page.addInitScript(() => {
+    const timer = window.setTimeout;
+    window.setTimeout = (fn, delay, ...args) => timer(fn, delay >= 25500 && delay <= 34500 ? 900 : delay, ...args);
+  });
+  await page.goto(base);
+  await page.locator('#product-search').waitFor();
+  return page;
+}
+
+async function shot(target, name) {
+  if (screens) await target.screenshot({ path: join(screens, name + '.png'), animations: 'disabled' });
+}
+
+async function openProduct(page, product) {
+  await page.locator('#product-search').fill(product.name);
+  await page.locator(`[data-search-product="${product.id}"]`).click();
+  const dialog = page.locator('dialog[open]');
+  await dialog.getByRole('heading', { name: product.name, exact: true }).waitFor();
+  return dialog;
+}
+
+function posCards(dialog, type) {
+  return dialog.locator(`[aria-label="${type}"] [data-print-finish]`).evaluateAll(inputs => inputs.map(input => input.value));
+}
+
+test('Master Data mengurutkan tiga tipe, pratinjau langsung, dan katalog Kasir mengikuti refresh', browserTest, async t => {
+  const base = await startStockTestServer(t);
+  const owner = await stockTestLogin(base);
+  await owner.ok('/api/briefing/open', 'POST', {});
+  await owner.ok('/api/users', 'POST', { name: 'Kasir Uji', username: 'kasir-finish', role: 'CASHIER', pin: '5678', briefingProfile: 'none' });
+  const cashier = await stockTestLogin(base, 'kasir-finish', '5678');
+  const create = (name, code, type, price, active = true) => owner.ok('/api/finishings', 'POST', {
+    name, code: 'URUT-' + code, type, price, active, rule: 'free', quantitySource: 'product', categories: ['Print A3+']
+  });
+  const half = await create('Cutting 1/2 Putus', 'C1', 'CUTTING', 2000);
+  const full = await create('Cutting Putus', 'C2', 'CUTTING', 4000);
+  const small = await create('Cutting 1/2 Putus <3CM', 'C3', 'CUTTING', 3000);
+  const knife8 = await create('Cutting Pisau max.8PCS', 'C4', 'CUTTING', 4500);
+  const knife36 = await create('Cutting Pisau max.36PCS', 'C5', 'CUTTING', 6500);
+  const lam1 = await create('Laminating Glossy Uji', 'L1', 'LAMINATING', 6000);
+  const lam2 = await create('Laminating Doff Uji', 'L2', 'LAMINATING', 7000);
+  const fin1 = await create('Jilid Uji', 'F1', 'FINISHING', 8000);
+  const fin2 = await create('Lipatan Uji', 'F2', 'FINISHING', 9000);
+  const inactive = await create('Jilid Nonaktif Uji', 'F3', 'FINISHING', 5000, false);
+  const initialCutting = [half, full, small, knife8, knife36].map(item => item.id);
+  const savedCutting = [half, small, full, knife8, knife36].map(item => item.id);
+  const { data: master } = await owner.ok('/api/data-refresh?view=master&section=catalog');
+  const prefix = (type, ids) => [...ids, ...master.finishingDisplayOrder[type].filter(id => !ids.includes(id))];
+  await owner.ok('/api/finishings/display-order', 'PUT', { groups: {
+    CUTTING: prefix('CUTTING', initialCutting),
+    LAMINATING: prefix('LAMINATING', [lam1.id, lam2.id]),
+    FINISHING: prefix('FINISHING', [fin1.id, fin2.id, inactive.id])
+  } }, { headers: { 'X-Manna-Record-Version': master.recordVersions['finishings/display-order'] } });
+  const product = (name, sku, finishingIds) => owner.ok('/api/products', 'POST', {
+    name, sku, finishingIds, category: 'Print A3+', saleUnit: 'lbr', price: 10000, machineIds: ['mach-digital'], productEditorVersion: 1
+  });
+  const main = await product('Print Art Paper A3+', 'URUT-P1', [...initialCutting, lam1.id, lam2.id, fin1.id, fin2.id]);
+  const partial = await product('Print Kartu Nama Uji', 'URUT-P2', [full.id, small.id]);
+
+  const browser = await openBrowser(t);
+  const admin = await pageFor(browser, base, owner);
+  const staff = await pageFor(browser, base, cashier, { fastRevision: true });
+  const errors = [];
+  admin.on('pageerror', error => errors.push(error.message));
+  staff.on('pageerror', error => errors.push(error.message));
+  let staffBootstraps = 0, orderRequests = 0;
+  staff.on('request', request => { if (new URL(request.url()).pathname === '/api/bootstrap') staffBootstraps++; });
+  admin.on('request', request => { if (new URL(request.url()).pathname === '/api/finishings/display-order') orderRequests++; });
+  const posBefore = await openProduct(staff, main);
+  assert.deepEqual(await posCards(posBefore, 'Cutting'), initialCutting);
+  await shot(staff, '04-pos-cutting-before');
+  await posBefore.locator(`label:has(input[value="${small.id}"][data-print-finish])`).click();
+  const lineTotal = currency(await posBefore.locator('#item-price').textContent());
+  await posBefore.locator('#add-item').click();
+  const cart = staff.locator('[data-cart-row]');
+  await cart.waitFor();
+  const cartId = await cart.getAttribute('data-cart-row');
+
+  await admin.locator('[data-view=master]').click();
+  await admin.locator('[data-master-tab=finishings]').click();
+  const openOrderForm = admin.getByRole('button', { name: 'Atur Urutan POS', exact: true });
+  await openOrderForm.waitFor();
+  await shot(admin, '01-master-data-finishing');
+  const form = admin.locator('dialog[open]');
+  const row = id => form.locator(`[data-finishing-order-id="${id}"]`);
+  const preview = form.locator('[data-finishing-order-preview]');
+  const previewIds = () => preview.locator('[data-finishing-preview-id]').evaluateAll(cards => cards.map(card => card.dataset.finishingPreviewId));
+  const isInMain = id => initialCutting.includes(id);
+  const dragBefore = async (moving, target) => {
+    await row(moving).locator('[data-finishing-order-grip]').dragTo(row(target), { targetPosition: { x: 10, y: 8 } });
+  };
+  await openOrderForm.click();
+  assert.equal(await form.getByRole('heading', { name: 'Atur Urutan POS' }).count(), 1);
+  await form.getByRole('button', { name: 'Naikkan Cutting 1/2 Putus <3CM', exact: true }).press('Enter');
+  assert.deepEqual((await previewIds()).filter(isInMain), savedCutting);
+  await form.getByRole('button', { name: 'Batal', exact: true }).click();
+  assert.equal(orderRequests, 0);
+  await openOrderForm.click();
+  assert.deepEqual((await previewIds()).filter(isInMain), initialCutting);
+  await dragBefore(small.id, full.id);
+  assert.deepEqual((await previewIds()).filter(isInMain), savedCutting);
+  assert.equal(await preview.locator('.print-finish-option').first().innerText(), 'Tanpa Cutting');
+  await shot(admin, '02-atur-urutan-pos');
+  await shot(form.locator('.finishing-order-preview'), '03-pratinjau-pos');
+  await form.getByRole('tab', { name: 'Laminating', exact: true }).click();
+  await dragBefore(lam2.id, lam1.id);
+  assert.deepEqual((await previewIds()).filter(id => [lam1.id, lam2.id].includes(id)), [lam2.id, lam1.id]);
+  await form.getByRole('tab', { name: 'Finishing', exact: true }).click();
+  await dragBefore(fin2.id, fin1.id);
+  assert.deepEqual((await previewIds()).filter(id => [fin1.id, fin2.id, inactive.id].includes(id)), [fin2.id, fin1.id]);
+  assert.match(await row(inactive.id).innerText(), /Nonaktif/);
+  const [saved] = await Promise.all([
+    admin.waitForResponse(res => new URL(res.url()).pathname === '/api/finishings/display-order'),
+    form.getByRole('button', { name: 'Simpan Urutan', exact: true }).click()
+  ]);
+  assert.equal(saved.status(), 200, await saved.text());
+  await form.waitFor({ state: 'hidden' });
+  assert.equal(orderRequests, 1);
+
+  const snackbar = staff.locator('.toast-card[data-state=refresh]').filter({ hasText: /Pembaruan data|Data finishing|Finishing/i });
+  await snackbar.waitFor();
+  await snackbar.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await snackbar.waitFor({ state: 'hidden' });
+  assert.equal(staffBootstraps, 0);
+  assert.equal(await cart.getAttribute('data-cart-row'), cartId);
+  await cart.getByRole('button', { name: `Edit ${main.name}` }).click();
+  const staffDialog = staff.locator('dialog[open]');
+  await staffDialog.locator('#item-price').waitFor();
+  assert.equal(await staffDialog.locator(`[data-print-finish][value="${small.id}"]`).isChecked(), true);
+  assert.equal(currency(await staffDialog.locator('#item-price').textContent()), lineTotal);
+  assert.deepEqual(await posCards(staffDialog, 'Cutting'), savedCutting);
+  await staffDialog.getByRole('button', { name: 'Tutup konfigurasi' }).click();
+
+  await openProduct(staff, main);
+  const cutting = staffDialog.getByRole('radiogroup', { name: 'Cutting', exact: true });
+  assert.equal(await cutting.getByRole('radio').first().getAttribute('data-print-no-finish'), '');
+  assert.deepEqual(await posCards(staffDialog, 'Cutting'), savedCutting);
+  assert.deepEqual(await posCards(staffDialog, 'Laminating'), [lam2.id, lam1.id]);
+  assert.deepEqual(await posCards(staffDialog, 'Finishing'), [fin2.id, fin1.id]);
+  await shot(staff, '05-pos-cutting-after');
+  await staff.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await posCards(staffDialog, 'Cutting'), savedCutting);
+  const bounds = await staffDialog.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.width <= 390);
+  await shot(staff, '06-pos-cutting-mobile');
+  await staffDialog.getByRole('button', { name: 'Tutup konfigurasi' }).click();
+  await openProduct(staff, partial);
+  assert.deepEqual(await posCards(staffDialog, 'Cutting'), [small.id, full.id]);
+
+  await admin.locator('[data-master-tab=products]').click();
+  await admin.locator(`[data-edit-product="${main.id}"]`).click();
+  await form.getByRole('tab', { name: 'Kebutuhan Produksi' }).click();
+  for (const [type, expected] of [['CUTTING', savedCutting], ['LAMINATING', [lam2.id, lam1.id]], ['FINISHING', [fin2.id, fin1.id]]]) {
+    const chosen = form.locator(`[data-finishing-type="${type}"] input:checked`);
+    assert.deepEqual(await chosen.evaluateAll(inputs => inputs.map(input => input.value)), expected);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('klik ganda Status Order membuka Detail yang sama tanpa mengganti pilihan dan filter', browserTest, async t => {
+  const base = await startStockTestServer(t);
+  const owner = await stockTestLogin(base);
+  const order = (name, phone) => owner.ok('/api/orders', 'POST', { customerName: name, phone,
+    items: [{ productId: 'poster-backlite-film', sizeVariantId: 'a3', quantity: 1 }] });
+  const first = await order('Pelanggan Uji Detail Satu', '081200000042');
+  const other = await order('Pelanggan Uji Detail Dua', '081200000043');
+  const browser = await openBrowser(t);
+  const page = await pageFor(browser, base, owner);
+  await page.locator('[data-view=order-history]').click();
+  const selected = id => page.locator(`[data-history-order="${id}"]`);
+  const row = selected(first.id);
+  const detailButton = page.getByRole('button', { name: 'Detail', exact: true });
+  const detail = page.locator(`dialog[open] .invoice-detail[data-order-id="${first.id}"]`);
+  await row.locator('[data-label="Pelanggan"]').click();
+  await page.locator('#history-selection-status').getByText(first.code, { exact: false }).waitFor();
+  assert.equal(await row.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await detailButton.click();
+  await detail.waitFor();
+  await detail.locator('.invoice-detail-close').click();
+
+  const nested = selected(other.id).locator('[data-label="Pelanggan"]');
+  await nested.evaluate(cell => { const button = document.createElement('button'); button.textContent = 'Aksi uji'; cell.append(button); });
+  await nested.getByRole('button', { name: 'Aksi uji' }).dblclick();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.equal(await row.getAttribute('aria-selected'), 'true');
+
+  const search = page.locator('#history-filters [name=q]');
+  await search.fill(first.code);
+  await selected(other.id).waitFor({ state: 'hidden' });
+  const firstCell = row.locator('[data-label="Status pesanan"]');
+  let requests = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname === `/api/order-history/${first.id}`) requests++; });
+  await firstCell.dblclick();
+  await detail.waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 1);
+  assert.equal(requests, 2);
+  assert.equal(await search.inputValue(), first.code);
+  assert.equal(await row.getAttribute('aria-selected'), 'true');
+  await shot(page, '07-status-order-double-click');
+  await detail.locator('.invoice-detail-close').click();
+  await page.locator('#account-menu summary').click();
+  await page.locator('#refresh-btn').click();
+  await page.locator('#history-selection-status').getByText(first.code, { exact: false }).waitFor();
+  await firstCell.dblclick();
+  await detail.waitFor();
+  await detail.locator('.invoice-detail-close').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await detailButton.click();
+  await detail.waitFor();
+  assert.equal(await search.inputValue(), first.code);
+});
