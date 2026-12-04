@@ -50,7 +50,7 @@ test("Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, 
   const stock = await desktop.newPage();
   await stock.goto(base + "/#stock");
   await stock.getByRole("link", { name: "Stock Scan", exact: true }).waitFor();
-  await stock.getByText("Belum ada mutasi pada tanggal ini.").waitFor();
+  await stock.getByText("Tidak ada mutasi stok yang sesuai.").waitFor();
   await page.bringToFront();
   const read = async (value, view = page) => {
     const input = view.locator("#barcode-input");

@@ -37,7 +37,7 @@ import { registerOrderHistoryRoutes } from "./lib/order-history-routes.js";
 import { initializeOrderItems, refreshOrderWorkflow, initialProductionStatus, isDesignStage, PRODUCTION_STATUSES } from "./public/item-workflow.js";
 import { assertProjectExpectation, registerItemWorkflowRoutes, commitOrderStock } from "./lib/item-workflow-routes.js";
 import { normalizedStockUnit, stockSetupNeedsCount } from "./public/stock-methods.js";
-import { PRINT_STOCK_VERSION, initializeStockState, updateStockMethod, recordPhysicalStockCount, adjustPhysicalStock, confirmRetailStock, syncRetailProductStock, stockSources, listStockMovements, STOCK_SCHEMA_VERSION } from "./lib/physical-stock.js";
+import { PRINT_STOCK_VERSION, initializeStockState, updateStockMethod, recordPhysicalStockCount, adjustPhysicalStock, confirmRetailStock, syncRetailProductStock, stockSources, listStockMovements, filterStockMovements, STOCK_SCHEMA_VERSION } from "./lib/physical-stock.js";
 import { LF_ROLL_VERSION } from "./lib/lf-rolls.js";
 import { registerAssetRoutes } from "./lib/asset-routes.js";
 import { registerAssistanceRoutes } from "./lib/assistance-routes.js";
@@ -49,7 +49,7 @@ import { normalizeFinishingTiers, validateFinishingSource } from "./public/finis
 import { registerPayrollRoutes } from "./lib/payroll-routes.js";
 import crypto from "node:crypto";
 import express from "express";
-import { addCategory, renameCategory, deleteCategory, reorderCategories, categoryKey, savePic, deletePic } from "./lib/catalog-settings.js";
+import { addCategory, renameCategory, deleteCategory, reorderCategories, categoryKey, materialCategoryLabels, savePic, deletePic } from "./lib/catalog-settings.js";
 import { allowedNextStatus, STATUS, STATUS_LABEL } from "./lib/domain.js";
 import { Store, stockScanStaffRows } from "./lib/store.js";
 import { registerInventoryCycle } from "./lib/inventory-cycle-routes.js";
@@ -1138,22 +1138,27 @@ app.get("/api/stock-balances", requirePermission("stock.view"), async (_req, res
 
 app.get("/api/stock-movements", requirePermission("stock.view"), async (req, res, next) => {
   try {
-    const { date } = req.query;
+    const { date, category = "", search = "" } = req.query;
     const start = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00+08:00`) : NaN;
     if (date !== undefined && (!Number.isFinite(start) || witaDay(start) !== date)) {
       return res.status(400).json({ error: "Pilih satu tanggal mutasi yang valid" });
     }
-    const state = await store.read();
+    if (typeof category !== "string" || typeof search !== "string") {
+      return res.status(400).json({ error: "Pilih satu kategori dan masukkan satu pencarian" });
+    }
+    const canViewOrders = hasPermission(req.user, "orders.view");
+    const keys = ["materials", "inventory", "stockMovements", "catalogOptions"];
+    if (canViewOrders) keys.push("orders");
+    const { data } = await store.readRevisionSnapshot(keys);
     const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 15));
-    const end = start + 24 * 60 * 60 * 1000;
-    const stockMovements = date === undefined ? state.stockMovements : state.stockMovements.filter(move => {
-      const timestamp = Date.parse(move.createdAt);
-      return timestamp >= start && timestamp < end;
-    });
+    const stockMovements = filterStockMovements(data, { start: date === undefined ? undefined : start, category, search });
+    const movements = listStockMovements({ stockMovements, orders: data.orders }, offset, limit, canViewOrders);
+    initializeStockState({ materials: data.materials, inventory: data.inventory, stockMovements: movements });
     res.json({
-      movements: listStockMovements({ stockMovements, orders: state.orders }, offset, limit, hasPermission(req.user, "orders.view")),
-      hasMore: stockMovements.length > offset + limit
+      movements,
+      hasMore: stockMovements.length > offset + limit,
+      materialCategories: materialCategoryLabels(data)
     });
   } catch (error) { next(error); }
 });

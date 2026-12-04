@@ -1,5 +1,5 @@
 import { normalizedStockUnit, stockMethodLabel, stockSetupNeedsCount } from "./stock-methods.js";
-import { compareMasterNames } from "./master-filters.js";
+import { compareMasterNames, createMasterFilters } from "./master-filters.js";
 import { witaDay } from "./order-rules.js";
 import { scanMaterialInfo, scanQuantityStep, signalStockUpdate, stockAmount, stockScanAccess, stockUpdatedKey } from "./stock-scan-rules.js";
 import { reportOperationError } from "./toast.js";
@@ -24,6 +24,13 @@ export function createStockUi(c) {
   let refreshPending = false;
   let refreshing = false;
   let listPage = 0;
+  let movementCategories = [];
+  let cancelMovementRequests = () => {};
+  const movementPreferences = createMasterFilters({
+    identity: () => c.state.currentUser?.id,
+    storage: () => globalThis.localStorage,
+    storageKey: "manna-stock-movement-filters-v1"
+  });
   const currentStockView = () => c.state.view === "stock" && c.can("stock.view") && c.root.querySelector(".stock-page");
 
   async function refreshStock() {
@@ -256,7 +263,18 @@ export function createStockUi(c) {
     </article>`;
   }
 
+  function movementCategoryOptions(selected) {
+    const option = category => `<option value="${h(category)}" ${category === selected ? "selected" : ""}>${h(category)}</option>`;
+    const retained = selected && !movementCategories.includes(selected)
+      ? `<option value="${h(selected)}" selected hidden>${h(selected)}</option>` : "";
+    return '<option value="">Semua kategori</option>' + retained + movementCategories.map(option).join("");
+  }
+
   function renderStock({ preservePage = false } = {}) {
+    cancelMovementRequests();
+    const previousMovementSearch = c.root.querySelector("#stock-movement-search");
+    const selection = previousMovementSearch && document.activeElement === previousMovementSearch
+      ? [previousMovementSearch.selectionStart, previousMovementSearch.selectionEnd, previousMovementSearch.selectionDirection] : null;
     const previousCountFilter = preservePage && c.root.querySelector('#stock-count-filter')?.value;
     const { inventory, materials, inventoryCycle } = c.state;
     const isOwner = c.state.currentUser?.role === "OWNER";
@@ -266,7 +284,12 @@ export function createStockUi(c) {
     const legacyIds = new Set(materials.filter(material => material.lfLegacyGroup).map(material => material.id));
     const categories = [...new Set(inventory.map(stock => stock.category || "Lainnya"))].sort(compareMasterNames);
     const sortedStock = [...inventory].sort((a, b) => compareMasterNames(a.productName, b.productName) || compareMasterNames(a.sku, b.sku));
-    const selectedDate = c.state.stockMovementDate || witaDay();
+    const movementFilters = movementPreferences.read("list", { date: "", category: "", search: "" });
+    const savedDate = Date.parse(`${movementFilters.date}T00:00:00+08:00`);
+    if (!Number.isFinite(savedDate) || witaDay(savedDate) !== movementFilters.date) {
+      movementFilters.date = witaDay();
+      movementPreferences.write("list", movementFilters);
+    }
     const allowActions = actualSetup ? isOwner : c.can("stock.adjust");
     const allowSetup = canConfigureStock();
     const scanAccess = stockScanAccess(c.state.currentUser);
@@ -320,12 +343,23 @@ export function createStockUi(c) {
           <div class="stock-page-controls" hidden><span data-stock-page-label></span><button type="button" class="secondary" data-stock-prev>Sebelumnya</button><button type="button" class="secondary" data-stock-next>Berikutnya</button></div>
         </section>
         <aside class="panel stock-movement-panel" aria-labelledby="stock-movement-title">
-          <div class="panel-head stock-movement-head"><h2 id="stock-movement-title">Mutasi Stok</h2>
-            <label class="stock-movement-date">
-              <span aria-hidden="true" data-stock-date-label>${h(stockDateLabel(selectedDate))}</span>
-              <img src="/stock-assets/calendar.svg" width="12" height="12" alt="">
-              <input type="date" id="stock-movement-date" aria-label="Tanggal mutasi stok (WITA)" value="${h(selectedDate)}" required>
-            </label>
+          <div class="panel-head stock-movement-head">
+            <h2 id="stock-movement-title">Mutasi Stok</h2>
+            <div class="stock-movement-filters">
+              <div class="stock-movement-filter-row">
+                <label class="stock-movement-date">
+                  <span aria-hidden="true" data-stock-date-label>${h(stockDateLabel(movementFilters.date))}</span>
+                  <img src="/stock-assets/calendar.svg" width="12" height="12" alt="">
+                  <input type="date" id="stock-movement-date" aria-label="Tanggal mutasi stok (WITA)" value="${h(movementFilters.date)}" required>
+                </label>
+                <select id="stock-movement-category" class="stock-movement-category" aria-label="Kategori mutasi stok">${movementCategoryOptions(movementFilters.category)}</select>
+              </div>
+              <label class="stock-movement-search">
+                <img src="/stock-assets/search.svg" width="16" height="16" alt="">
+                <input type="search" id="stock-movement-search" aria-label="Cari bahan atau SKU pada mutasi stok"
+                  placeholder="Cari bahan atau SKU" autocomplete="off" value="${h(movementFilters.search)}">
+              </label>
+            </div>
           </div>
           <div id="stock-movement-list" aria-busy="true"></div>
           <button type="button" class="secondary" id="stock-more-movements" hidden>Mutasi lainnya</button>
@@ -380,19 +414,34 @@ export function createStockUi(c) {
       catch (error) { if (button.isConnected) c.toast(error.message, "error"); }
       finally { button.disabled = false; }
     };
-    bindStockMovements();
+    bindStockMovements(movementFilters);
+    if (selection) {
+      const movementSearch = c.root.querySelector("#stock-movement-search");
+      movementSearch.focus({ preventScroll: true });
+      movementSearch.setSelectionRange(...selection);
+    }
   }
 
-  function bindStockMovements() {
+  function bindStockMovements(filters) {
     const movementList = c.root.querySelector("#stock-movement-list");
     const datePicker = c.root.querySelector("#stock-movement-date");
     const dateLabel = c.root.querySelector("[data-stock-date-label]");
+    const categoryPicker = c.root.querySelector("#stock-movement-category");
+    const search = c.root.querySelector("#stock-movement-search");
     const more = c.root.querySelector("#stock-more-movements");
+    const userId = c.state.currentUser?.id;
+    const current = () => movementList.isConnected && c.state.view === "stock" && c.state.currentUser?.id === userId;
     const status = message => `<p class="stock-movement-status" role="status">${h(message)}</p>`;
-    let selectedDate = datePicker.value;
     let offset = 0;
-    let requestVersion = 0;
+    let request;
+    let searchTimer;
     let openingOrder = false;
+    const cancel = () => {
+      clearTimeout(searchTimer);
+      request?.abort();
+      request = undefined;
+    };
+    cancelMovementRequests = cancel;
 
     movementList.onclick = async event => {
       const correct = event.target.closest("[data-stock-correct]");
@@ -422,9 +471,11 @@ export function createStockUi(c) {
     };
 
     async function loadPage() {
-      const version = ++requestVersion;
+      if (request || !current()) return;
+      const controller = new AbortController();
+      request = controller;
       const pageOffset = offset;
-      const active = () => version === requestVersion && movementList.isConnected && c.state.view === "stock";
+      const active = () => request === controller && current();
       more.disabled = true;
       movementList.setAttribute("aria-busy", "true");
       if (!pageOffset) {
@@ -432,11 +483,17 @@ export function createStockUi(c) {
         movementList.innerHTML = status("Memuat mutasi stok…");
       }
       try {
-        const { movements, hasMore } = await c.api(`/api/stock-movements?date=${encodeURIComponent(selectedDate)}&offset=${pageOffset}&limit=15`);
+        const query = new URLSearchParams({ ...filters, offset: String(pageOffset), limit: "15" });
+        const { movements, hasMore, materialCategories } = await c.api(`/api/stock-movements?${query}`, { signal: controller.signal });
         if (!active()) return;
+        const categories = [...new Set(materialCategories || [])].sort(compareMasterNames);
+        if (categories.length !== movementCategories.length || categories.some((category, index) => category !== movementCategories[index])) {
+          movementCategories = categories;
+          categoryPicker.innerHTML = movementCategoryOptions(filters.category);
+        }
         const html = movements.map(movementHtml).join("");
         if (pageOffset) movementList.insertAdjacentHTML("beforeend", html);
-        else movementList.innerHTML = html || status("Belum ada mutasi pada tanggal ini.");
+        else movementList.innerHTML = html || status("Tidak ada mutasi stok yang sesuai.");
         const knownIds = new Set(c.state.stockMovements.map(move => move.id));
         c.state.stockMovements.push(...movements.filter(move => !knownIds.has(move.id)));
         offset = pageOffset + movements.length;
@@ -450,21 +507,31 @@ export function createStockUi(c) {
         more.hidden = false;
       } finally {
         if (active()) {
+          request = undefined;
           more.disabled = false;
           movementList.removeAttribute("aria-busy");
         }
       }
     }
 
-    datePicker.onchange = () => {
-      if (!datePicker.value) datePicker.value = selectedDate;
-      if (datePicker.value === selectedDate) return;
-      selectedDate = datePicker.value;
-      c.state.stockMovementDate = selectedDate;
-      dateLabel.textContent = stockDateLabel(selectedDate);
+    const changeFilter = (field, value) => {
+      if (!current() || filters[field] === value) return;
+      filters[field] = value;
+      movementPreferences.write("list", filters);
+      cancel();
       offset = 0;
-      loadPage();
+      more.hidden = true;
+      movementList.setAttribute("aria-busy", "true");
+      if (field === "search") searchTimer = setTimeout(loadPage, 300);
+      else loadPage();
     };
+    datePicker.onchange = () => {
+      if (!datePicker.value) datePicker.value = filters.date;
+      dateLabel.textContent = stockDateLabel(datePicker.value);
+      changeFilter("date", datePicker.value);
+    };
+    categoryPicker.onchange = () => changeFilter("category", categoryPicker.value);
+    search.oninput = () => changeFilter("search", search.value);
     more.onclick = loadPage;
     loadPage();
   }
