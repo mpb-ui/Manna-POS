@@ -1,14 +1,14 @@
 import { bindDisplayOrderDrag } from './display-order-drag.js';
+import { isA3CatalogProduct } from './a3-selection.js';
 import {
-  duplicateProductIds, manualProductOrderCategories, productDisplayGroups, productDisplayOrderKey,
-  PRODUCT_ORDER_PAPER_TABS, sortProductsByDisplayOrder
+  duplicateProductIds, manualProductOrderCategories, productDisplayGroups, sortProductsByDisplayOrder
 } from './product-display-order.js';
 
 export function openProductDisplayOrder({
-  products, catalogOptions, order, selectedCategoryId, dialog, showDialog, saveOrder, renderCards, escapeHtml: escape, money, toast
+  products, catalogOptions, order, selectedCategoryId, dialog, showDialog, saveOrder, renderCards, renderA3, escapeHtml: escape, money, toast
 }) {
   const categories = manualProductOrderCategories(catalogOptions);
-  if (!categories.length) return toast('Belum ada kategori yang memakai kartu produk.', 'error');
+  if (!categories.length) return toast('Belum ada kategori yang bisa diatur urutannya.', 'error');
 
   const groups = productDisplayGroups(products, catalogOptions, categories);
   const original = new Map([...groups].map(([key, rows]) => [key, sortProductsByDisplayOrder(rows, order[key])]));
@@ -17,23 +17,22 @@ export function openProductDisplayOrder({
   let category = categories.find(item => item.id === selectedCategoryId) || categories[0];
   let saving = false;
   const categoryOptions = categories.map(({ id, label }) => `<option value="${escape(id)}">${escape(label)}</option>`).join('');
-  const paperOptions = PRODUCT_ORDER_PAPER_TABS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('');
   const detail = showDialog('Atur Urutan POS', `
     <form id="product-order-form" class="master-form">
       <div class="product-order-filters">
         <label class="field"><span>Kategori produk</span><select data-product-order-category>${categoryOptions}</select></label>
-        <label class="field" data-product-order-paper hidden><span>Sub-tab Produk Kertas</span><select data-product-order-tab>${paperOptions}</select></label>
         <span class="finishing-order-count" data-product-order-count></span>
       </div>
       <div class="finishing-order-layout">
         <div>
           <p class="finishing-order-help">Seret pegangan atau gunakan tombol naik dan turun.</p>
-          <p class="form-error" data-product-order-duplicate role="alert" hidden>Kategori atau tab ini memiliki ID produk duplikat. Periksa ID dan SKU sebelum menyimpan urutan.</p>
+          <p class="form-error" data-product-order-duplicate role="alert" hidden>Kategori ini memiliki ID produk duplikat. Periksa ID dan SKU sebelum menyimpan urutan.</p>
           <ol class="finishing-order-rows" aria-label="Urutan produk"></ol>
         </div>
         <section class="finishing-order-preview product-order-preview" aria-label="Pratinjau POS">
           <div class="finishing-order-preview-heading"><h3>Pratinjau POS</h3><span class="finishing-order-count" data-product-order-preview-count></span></div>
-          <div class="product-grid" data-product-order-preview></div>
+          <p class="finishing-order-help" data-product-order-a3-help hidden>Posisi keluarga di dropdown mengikuti varian aktif teratas.</p>
+          <div data-product-order-preview></div>
         </section>
       </div>
       <p class="visually-hidden" role="status" data-product-order-status></p>
@@ -45,7 +44,6 @@ export function openProductDisplayOrder({
     </form>`);
   const form = detail.querySelector('#product-order-form');
   const categoryInput = form.querySelector('[data-product-order-category]');
-  const tabInput = form.querySelector('[data-product-order-tab]');
   const list = form.querySelector('.finishing-order-rows');
   const preview = form.querySelector('[data-product-order-preview]');
   const status = form.querySelector('[data-product-order-status]');
@@ -53,20 +51,16 @@ export function openProductDisplayOrder({
   const save = form.querySelector('[type=submit]');
   const cancel = form.querySelector('[data-product-order-cancel]');
   categoryInput.value = category.id;
-  let key = currentKey();
-
-  function currentKey() {
-    return productDisplayOrderKey(category.id, category.mode === 'paper-tabs' ? tabInput.value : null);
-  }
-  const rowsForCurrentGroup = () => drafts.get(key) || original.get(key);
+  const rowsForCurrentGroup = () => drafts.get(category.id) || original.get(category.id);
   const ambiguous = () => rowsForCurrentGroup().some(product => duplicateIds.has(product.id));
   const editable = () => !saving && !ambiguous();
 
   function draw() {
     const rows = rowsForCurrentGroup();
-    const active = rows.filter(product => product.active !== false);
+    const isA3 = category.mode === 'a3';
+    const active = isA3 ? groups.get(category.id).filter(isA3CatalogProduct) : rows.filter(product => product.active !== false);
     const locked = !editable();
-    form.querySelector('[data-product-order-paper]').hidden = category.mode !== 'paper-tabs';
+    form.querySelector('[data-product-order-a3-help]').hidden = !isA3;
     form.querySelector('[data-product-order-duplicate]').hidden = !ambiguous();
     form.querySelector('[data-product-order-count]').textContent = `${rows.length.toLocaleString('id-ID')} produk`;
     form.querySelector('[data-product-order-preview-count]').textContent = `${active.length.toLocaleString('id-ID')} aktif`;
@@ -84,9 +78,12 @@ export function openProductDisplayOrder({
         </div>
       </li>`;
     }).join('') || '<li class="empty-inline">Belum ada produk pada pilihan ini.</li>';
-    preview.innerHTML = active.length ? renderCards(active) : '<p class="empty-inline">Belum ada produk aktif untuk ditampilkan.</p>';
+    preview.classList.toggle('product-grid', !isA3);
+    const rank = drafts.has(category.id) ? rows.map(product => product.id) : order[category.id];
+    preview.innerHTML = isA3 ? renderA3(active, category.id, rank)
+      : active.length ? renderCards(active) : '<p class="empty-inline">Belum ada produk aktif untuk ditampilkan.</p>';
     save.disabled = saving || !drafts.size;
-    categoryInput.disabled = tabInput.disabled = cancel.disabled = saving;
+    categoryInput.disabled = cancel.disabled = saving;
   }
 
   function move(id, index, direction) {
@@ -97,8 +94,8 @@ export function openProductDisplayOrder({
     const next = [...rows];
     const [product] = next.splice(from, 1);
     next.splice(index, 0, product);
-    if (next.every((row, position) => row === original.get(key)[position])) drafts.delete(key);
-    else drafts.set(key, next);
+    if (next.every((row, position) => row === original.get(category.id)[position])) drafts.delete(category.id);
+    else drafts.set(category.id, next);
     draw();
     status.textContent = `${product.name} dipindahkan ke urutan ${index + 1}.`;
     if (direction) {
@@ -118,17 +115,12 @@ export function openProductDisplayOrder({
       move(id, target - Number(from < target));
     }
   });
-  function switchGroup() {
+  categoryInput.onchange = () => {
     resetDrag();
-    key = currentKey();
+    category = categories.find(item => item.id === categoryInput.value);
     draw();
     list.scrollTop = preview.scrollTop = 0;
-  }
-  categoryInput.onchange = () => {
-    category = categories.find(item => item.id === categoryInput.value);
-    switchGroup();
   };
-  tabInput.onchange = switchGroup;
   list.onclick = event => {
     const button = event.target.closest('[data-product-order-move]');
     if (!button) return;

@@ -29,17 +29,13 @@ test('A3 products use separate categories and quick picks, and category changes 
   const fullSticker=await request('/api/products','POST',{...config('sticker'),category:'Sticker A3+'});
   assert.equal(fullSticker.status,409);assert.equal(fullSticker.body.code,'A3_QUICK_LIMIT');
   await ok('/api/categories/products','POST',{name:'Produk Kertas'});
-  const voucher=await ok('/api/products','POST',{...config('voucher'),category:'Produk Kertas',paperProductTab:'voucher'});
-  assert.equal(voucher.paperProductTab,'voucher');assert.equal(voucher.a3Kind,null);
-  assert.equal((await ok('/api/bootstrap?view=pos')).products.find(p=>p.id===voucher.id).paperProductTab,'voucher');
-  assert.equal((await request('/api/products/'+voucher.id,'PUT',{...voucher,paperProductTab:'karcis'})).status,400);
-  const reassigned=await ok('/api/products/'+voucher.id,'PUT',{...voucher,paperProductTab:'nota'});
-  assert.equal(reassigned.paperProductTab,'nota');
-  assert.equal((await ok('/api/bootstrap?view=pos')).products.find(p=>p.id===voucher.id).paperProductTab,'nota');
-  const automatic=await ok('/api/products/'+voucher.id,'PUT',{...reassigned,paperProductTab:''});
-  assert.equal(automatic.paperProductTab,null);
-  const transferred=await ok('/api/products/'+voucher.id,'PUT',{...reassigned,category:'Merchandise'});
-  assert.equal(transferred.paperProductTab,null);
+  const voucher=await ok('/api/products','POST',{...config('voucher'),category:'Produk Kertas',minimumEnabled:true,minimumQuantity:4,purchaseMultiple:2});
+  assert.equal(voucher.paperProductTab,undefined);assert.equal(voucher.a3Kind,null);
+  const edited=await ok('/api/products/'+voucher.id,'PUT',{...voucher,name:'Voucher Diperbarui',paperProductTab:'karcis'});
+  assert.equal(edited.id,voucher.id);assert.equal(edited.paperProductTab,undefined);
+  const posVoucher=(await ok('/api/bootstrap?view=pos')).products.find(p=>p.id===voucher.id);
+  assert.equal(posVoucher.minimumQuantity,4);assert.equal(posVoucher.purchaseMultiple,2);
+  assert.equal((await ok('/api/orders/check','POST',{items:[{productId:voucher.id,quantity:6}]})).total,60000);
   await ok('/api/products/'+added.id,'DELETE');assert.equal((await request('/api/products','POST',config('after-delete'))).status,201);
   const after=await ok('/api/bootstrap?view=master');assert.deepEqual(after.inventory,before.inventory);assert.equal(after.products.filter(p=>p.a3Kind==='paper'&&p.a3Popular&&!p.deletedAt).length,4);
  }finally{child.kill();if(child.exitCode===null)await new Promise(r=>child.once('exit',r));}

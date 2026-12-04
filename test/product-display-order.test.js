@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 import { databaseConfig } from '../lib/database-config.js';
-import { saveProductDisplayOrder } from '../lib/product-display-order.js';
+import { editableVersion } from '../lib/data-revisions.js';
+import { migratePaperDisplayOrder, retainProductDisplayOrder, saveProductDisplayOrder } from '../lib/product-display-order.js';
 import {
   duplicateProductIds, manualProductOrderCategories, productCatalogMode, productDisplayOrder,
   PRODUCT_DISPLAY_ORDER_VERSION_KEY, sortProductsByDisplayOrder
@@ -22,7 +23,7 @@ test('urutan produk memakai mode katalog dan mempertahankan setiap record legacy
     categoryKeys: { 'Barang Kantor': 'atk', 'Display & Banner': 'display-banner', 'Cetak Kertas': 'produk-kertas', 'LF Baru': 'cat-qa', 'Cetak Sticker': 'sticker-a3' }
   };
   assert.deepEqual(manualProductOrderCategories(catalogOptions).map(({ id, mode }) => [id, mode]), [
-    ['display-banner', 'cards'], ['produk-kertas', 'paper-tabs'], ['cat-qa', 'cards']
+    ['display-banner', 'cards'], ['produk-kertas', 'cards'], ['cat-qa', 'cards'], ['sticker-a3', 'a3']
   ]);
   for (const id of ['atk', 'akrilik', 'stempel']) assert.equal(productCatalogMode(id, 'Label yang diubah'), 'list');
   assert.equal(productCatalogMode('print-a3', 'Label yang diubah'), 'a3');
@@ -47,6 +48,57 @@ test('urutan produk memakai mode katalog dan mempertahankan setiap record legacy
   assert.equal(products.length, 6);
 });
 
+test('migrasi Produk Kertas menggabungkan urutan setiap tab tanpa menulis ulang produk atau histori', () => {
+  const category = 'Cetak Kertas';
+  const paper = 'cat-uji-kertas';
+  const state = {
+    catalogOptions: { categories: [category, 'Display & Banner'], categoryKeys: { [category]: paper }, paperProductCategoryId: paper },
+    products: [
+      { id: 'b1', name: 'Brosur Lipat', paperProductTab: 'brosur' },
+      { id: 'k1', name: 'Kartu Nama AP260' },
+      { id: 'v1', name: 'Voucher' },
+      { id: 'k2', name: 'Kartu Nama AP150', active: false },
+      { id: 'k3', name: 'Kartu Nama Hapus', deletedAt: '2026-01-01' },
+      { id: 'n1', name: '[RIM] Buku Nota NCR' },
+      { id: 'mf', name: 'Map Folder A4' },
+      { id: 'u1', name: 'Brosur tanpa tab', paperProductTab: 'unassigned' },
+      { id: 'tc', name: 'Tent Card AP310' },
+      { id: 'b2', name: 'Brosur RIM' },
+      { id: 'b2', name: 'Brosur ID Ganda' }
+    ].map(row => ({ category, ...row })),
+    orders: [{ id: 'historic', items: [{ productId: 'k1', category: 'Produk Kertas', paperProductTab: 'kartu-nama' }] }],
+    productDisplayOrder: { [paper + '/kartu-nama']: ['k2', 'k3', 'k1', 'hilang'],
+      [paper + '/brosur']: ['b2', 'b1', 'b2'], 'display-banner': ['baris-lain'] }
+  };
+  const before = structuredClone(state);
+  assert.equal(migratePaperDisplayOrder(state), true);
+  assert.deepEqual(state.productDisplayOrder, {
+    [paper]: ['k2', 'k1', 'b2', 'b1', 'n1', 'tc', 'mf', 'v1', 'u1'], 'display-banner': ['baris-lain']
+  });
+  assert.deepEqual(state.products, before.products);
+  assert.deepEqual(state.orders, before.orders);
+  state.productDisplayOrder[paper].reverse();
+  const manuallyOrdered = structuredClone(state);
+  assert.equal(migratePaperDisplayOrder(state), false);
+  assert.deepEqual(state, manuallyOrdered);
+});
+
+test('perubahan produk belum mengaktifkan urutan manual A3 dan simpan pertama mengganti versi', () => {
+  const state = {
+    catalogOptions: { categories: ['Cetak A3'], categoryKeys: { 'Cetak A3': 'print-a3' } },
+    products: [{ id: 'z', category: 'Cetak A3' }],
+    productDisplayOrder: {}
+  };
+  retainProductDisplayOrder(state, () => state.products.push({ id: 'a', category: 'Cetak A3' }));
+  assert.deepEqual(state.productDisplayOrder, {});
+  const record = { collection: 'products', id: 'display-order' };
+  const before = editableVersion(state, record);
+  saveProductDisplayOrder(state, { 'print-a3': ['z', 'a'] });
+  assert.notEqual(editableVersion(state, record), before);
+  retainProductDisplayOrder(state, () => state.products.push({ id: 'b', category: 'Cetak A3' }));
+  assert.deepEqual(state.productDisplayOrder, { 'print-a3': ['z', 'a', 'b'] });
+});
+
 async function verifyOrder(t, databaseUrl = '') {
   const base = await startStockTestServer(t, { databaseUrl });
   const owner = await stockTestLogin(base);
@@ -66,9 +118,9 @@ async function verifyOrder(t, databaseUrl = '') {
   const b = await create('QA_URUT_1', 'Uji Banner Besar', 'Display & Banner', { active: false });
   assert.notEqual(a.id, b.id);
   const k1 = await create('QA-KERTAS-1', 'Kartu Nama Uji Urut', 'Produk Kertas');
-  const k2 = await create('QA-KERTAS-2', 'Kartu Nama Uji Urut Dua', 'Produk Kertas', { paperProductTab: 'kartu-nama' });
-  const k3 = await create('QA-KERTAS-3', 'Brosur Uji Urut', 'Produk Kertas', { paperProductTab: 'brosur' });
-  const k4 = await create('QA-KERTAS-4', 'Kertas Uji Lepas', 'Produk Kertas');
+  const k2 = await create('QA-KERTAS-2', 'Kartu Nama Uji Urut Dua', 'Produk Kertas');
+  const k3 = await create('QA-KERTAS-3', 'Brosur Uji Urut', 'Produk Kertas');
+  const k4 = await create('QA-KERTAS-4', 'Kertas Uji Lepas', 'Produk Kertas', { active: false });
   const c = await create('QA-TUJUAN-1', 'Uji Produk Tujuan', 'Produk Uji Kartu');
   const d = await create('QA-TUJUAN-2', 'Uji Produk Tujuan Dua', 'Produk Uji Kartu');
   const items = [{ productId: a.id, quantity: 3 }];
@@ -83,22 +135,24 @@ async function verifyOrder(t, databaseUrl = '') {
   const original = effectiveOrder(initial.data);
   assert.deepEqual(initial.data.productDisplayOrder, {});
   assert.deepEqual(original['display-banner'], initial.data.allProducts.filter(p => p.category === 'Display & Banner').map(p => p.id));
-  assert.deepEqual(original[`${paper}/kartu-nama`], [k1.id, k2.id]);
+  assert.deepEqual(original[paper], [k1.id, k2.id, k3.id, k4.id]);
   const proposal = {
     'display-banner': [...original['display-banner']].reverse(),
     'lf-poster': [...original['lf-poster']].reverse(),
-    [`${paper}/kartu-nama`]: [k2.id, k1.id]
+    'print-a3': [...original['print-a3']].reverse(),
+    'sticker-a3': [...original['sticker-a3']].reverse(),
+    [paper]: [k3.id, k2.id, k4.id, k1.id]
   };
   const save = (groups, expected = version(initial.data), user = owner) => user.request(orderUrl, 'PUT', { groups }, headers(expected));
   assert.equal((await owner.request(orderUrl, 'PUT', { groups: proposal })).status, 428);
   assert.equal((await save(proposal, version(initial.data), cashier)).status, 403);
   const invalidGroups = [
     null, [], {},
-    { ...proposal, 'print-a3': [] }, { ...proposal, atk: [] },
-    { ...proposal, [`${paper}/kartu-nama`]: [k1.id, k3.id] },
-    { ...proposal, [`${paper}/kartu-nama`]: [k1.id, k1.id] },
-    { ...proposal, [`${paper}/kartu-nama`]: [k1.id] },
-    { ...proposal, [`${paper}/kartu-nama`]: [k1.id, 0] }
+    { ...proposal, 'print-a3': [...original['print-a3'].slice(1), original['sticker-a3'][0]] }, { ...proposal, atk: [] },
+    { ...proposal, [`${paper}/kartu-nama`]: [k1.id, k2.id] },
+    { ...proposal, [paper]: [k1.id, k2.id, k3.id, k1.id] },
+    { ...proposal, [paper]: [k1.id] },
+    { ...proposal, [paper]: [k1.id, k2.id, k3.id, 0] }
   ];
   for (const groups of invalidGroups) assert.equal((await save(groups)).status, 422, JSON.stringify(groups));
   assert.deepEqual((await owner.ok(masterUrl)).data.productDisplayOrder, {});
@@ -132,24 +186,22 @@ async function verifyOrder(t, databaseUrl = '') {
     initial.data.recordVersions[`products/${a.id}`]);
   assert.equal(edited.id, a.id);
   const revived = await update(b, { active: true });
-  const fixedPaper = await update(k1, { name: 'Brosur Nama Uji Tanpa Pindah Tab' });
-  const fixedUnassigned = await update(k4, { name: 'Brosur Kertas Lepas Uji' });
-  assert.equal(fixedPaper.paperProductTab, 'kartu-nama');
-  assert.equal(fixedUnassigned.paperProductTab, 'unassigned');
+  await update(k1, { name: 'Brosur Nama Uji Tanpa Pindah Urutan' });
+  const revivedPaper = await update(k4, { name: 'Brosur Kertas Lepas Uji', active: true });
+  assert.equal(revivedPaper.paperProductTab, undefined);
   const metadata = await owner.ok(masterUrl);
   assert.deepEqual(metadata.data.productDisplayOrder, winner.productDisplayOrder);
   assert.equal(version(metadata.data), winner.version);
-  assert.ok((await cashier.ok('/api/data-refresh?view=pos&section=catalog')).data.products.some(product => product.id === revived.id));
+  const revivedIds = (await cashier.ok('/api/data-refresh?view=pos&section=catalog')).data.products.map(product => product.id);
+  assert.ok([revived.id, revivedPaper.id].every(id => revivedIds.includes(id)));
 
   const appended = await create('QA-URUT-3', 'Uji Produk Terakhir', 'Display & Banner');
   assert.deepEqual(effectiveOrder((await owner.ok(masterUrl)).data)['display-banner'], [...winner.productDisplayOrder['display-banner'], appended.id]);
+  const appendedPaper = await create('QA-KERTAS-5', 'Kartu Nama Uji Terakhir', 'Produk Kertas');
   await update(edited, { category: 'Produk Uji Kartu' });
-  await update(k2, { paperProductTab: 'brosur' });
   const moved = effectiveOrder((await owner.ok(masterUrl)).data);
   assert.deepEqual(moved[target], [c.id, d.id, a.id]);
-  assert.deepEqual(moved[`${paper}/kartu-nama`], [k1.id]);
-  assert.deepEqual(moved[`${paper}/brosur`], [k3.id, k2.id]);
-  assert.deepEqual(moved[`${paper}/unassigned`], [k4.id]);
+  assert.deepEqual(moved[paper], [...proposal[paper], appendedPaper.id]);
   assert.ok(!moved['display-banner'].includes(a.id));
   await owner.ok('/api/products/' + revived.id, 'DELETE');
   const archived = (await owner.ok(masterUrl)).data;
@@ -159,7 +211,7 @@ async function verifyOrder(t, databaseUrl = '') {
   await owner.ok('/api/categories/products/' + encodeURIComponent('Produk Kertas'), 'PUT', { name: 'Cetak Kertas Uji' });
   const final = (await owner.ok(masterUrl)).data;
   assert.deepEqual(effectiveOrder(final)[target], [c.id, d.id, a.id]);
-  assert.deepEqual(effectiveOrder(final)[`${paper}/brosur`], [k3.id, k2.id]);
+  assert.deepEqual(effectiveOrder(final)[paper], moved[paper]);
   assert.deepEqual((await owner.ok('/api/order-history/' + invoice.id)).items, invoice.items);
   if (databaseUrl) {
     const nextBase = await startStockTestServer(t, { databaseUrl });

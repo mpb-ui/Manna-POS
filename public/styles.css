@@ -333,12 +333,6 @@ body{font-size:15.5px}
 @media(max-width:620px){.project-category-tabs{overflow-x:auto}.project-category-tabs button{white-space:nowrap;padding:11px 12px}.project-table th{font-size:11px}.project-table td{font-size:13px}}
 
 /* Print A3+ quick picks and dropdown share one selected family. */
-.a3-kind-tabs{display:flex;gap:5px;background:#f3f6fa;border-radius:10px;padding:4px;width:max-content;max-width:100%;margin-bottom:14px}
-.a3-kind-tabs button{border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);padding:9px 17px;font-size:12px;font-weight:700}
-.a3-kind-tabs button.active{background:#fff;border-color:var(--blue);color:var(--blue)}
-.a3-kind-tabs:has([data-paper-product-tab]){overflow-x:auto;scrollbar-width:thin}
-.a3-kind-tabs [data-paper-product-tab]{flex:1 0 auto;white-space:nowrap}
-.paper-products-unassigned{margin-top:16px}
 .a3-quick{margin-bottom:18px}.a3-quick>span{display:block;color:var(--ink);font-size:12px;font-weight:700;margin-bottom:9px}
 .a3-quick-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;max-width:760px}
 .a3-quick-card{min-width:0;text-align:left;border:1px solid var(--line);background:#fff;border-radius:11px;padding:14px;color:var(--ink)}
@@ -351,7 +345,7 @@ body{font-size:15.5px}
 .a3-option.active{border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
 .a3-option:disabled{opacity:.45;cursor:not-allowed}
 .a3-sticker-price{font-size:12px;color:var(--muted);margin-bottom:12px}
-@media(max-width:620px){.a3-kind-tabs{width:100%}.a3-kind-tabs button{flex:1;padding:9px 5px}.a3-quick-list{gap:6px}.a3-quick-card{padding:10px}.a3-quick-card strong{font-size:11px}.a3-quick-card small{font-size:9px}.a3-option{flex:1 1 auto}}
+@media(max-width:620px){.a3-quick-list{gap:6px}.a3-quick-card{padding:10px}.a3-quick-card strong{font-size:11px}.a3-quick-card small{font-size:9px}.a3-option{flex:1 1 auto}}
 
 /* Material usage for product variants in the product editor. */
 .variant-material-group{border-top:1px solid var(--line);padding:14px 0}.variant-material-group:first-of-type{border-top:0}.variant-material-group .builder-head{margin-bottom:10px}.variant-material-group .builder-head strong{font-size:12px}
