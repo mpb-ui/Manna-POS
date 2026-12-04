@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { databaseConfig } from '../../lib/database-config.js';
 import { Store } from '../../lib/store.js';
@@ -58,7 +59,7 @@ export async function startLegacyFinishingStage(t, databaseUrl = '') {
         seedLegacyFinishings(this.memory);
       };
     `);
-    return { base: await startStockTestServer(t, { modules: [module] }) };
+    return { base: await startStockTestServer(t, { modules: [pathToFileURL(module).href] }) };
   }
 
   const url = new URL(databaseUrl);
