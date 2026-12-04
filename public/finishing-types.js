@@ -23,6 +23,24 @@ export const exclusiveFinishingType = type => type === 'CUTTING' || type === 'LA
 export function groupFinishingTypes(finishings) {
   return FINISHING_TYPES.map(type => ({...type,items:finishings.filter(item=>finishingType(item)===type.id)})).filter(group=>group.items.length);
 }
+
+export function finishingDisplayOrder(finishings, saved = {}) {
+  return Object.fromEntries(FINISHING_TYPES.map(({ id }) => {
+    const remaining = new Set(finishings.filter(item => !item.deletedAt && finishingType(item) === id).map(item => item.id));
+    const preferred = Array.isArray(saved?.[id]) ? saved[id] : [];
+    return [id, [...preferred.filter(finishingId => remaining.delete(finishingId)), ...remaining]];
+  }));
+}
+
+export function groupFinishingDisplay(finishings, masterFinishings, saved) {
+  const order = finishingDisplayOrder(masterFinishings, saved);
+  return groupFinishingTypes(finishings).map(group => {
+    const positions = new Map(order[group.id].map((id, index) => [id, index]));
+    const position = item => positions.get(item.id) ?? positions.size;
+    return { ...group, items: group.items.sort((a, b) => position(a) - position(b)) };
+  });
+}
+
 export function initializeFinishingTypes(state) {
   for (const finishing of state.finishings || []) finishing.type = finishingType(finishing);
   for (const product of state.products || []) for (const finishing of product.finishing || []) finishing.type = finishingType(finishing);

@@ -7,6 +7,7 @@ import { purchaseMultiple } from './product-pricing.js';
 import { usesPrintRollRules } from './outdoor-sizing.js';
 import { PAPER_PRODUCT_TABS, isPaperProductCategory } from './paper-product-tabs.js';
 import { isMerchandise, PRODUCT_KIND, supportsProductKind } from './product-kind.js';
+import { groupFinishingTypes } from './finishing-types.js';
 
 const productKinds = [
   { value: PRODUCT_KIND.PRODUCTION, label: 'Jasa produksi' },
@@ -429,10 +430,13 @@ export function openProductEditor(ctx, product = null) {
           combinations
         };
       }) : [];
+      const checkedFinishings = new Set([...form.querySelectorAll('[name=finishingId]:checked')].map(input => input.value));
+      const finishingIds = groupFinishingTypes(state.finishings.filter(item => checkedFinishings.has(item.id)))
+        .flatMap(group => group.items.map(item => item.id));
       const payload={productEditorVersion:1,productKind:selectedKind(),sku:el('sku').value.trim(),name:el('name').value.trim(),category:el('category').value,paperProductTab:el('paperProductTab').disabled?null:el('paperProductTab').value,a3Popular:!el('a3Popular').disabled&&el('a3Popular').checked,saleUnit:normalizeSaleUnit(el('saleUnit').value),widths:el('widths').disabled?[]:readWidths(),machineIds:el('machineId').value?[el('machineId').value]:[],note:el('note').value,
         active:el('active').checked,featured:el('featured').checked,minimumEnabled:el('minimumEnabled').checked,minimumQuantity:Number(el('minimumQuantity').value),purchaseMultiple:multipleActive?multipleValue:1,sheetCalculatorEnabled:el('sheetCalculatorEnabled').checked,sheetProfileId:el('sheetProfileId')?.value || '',retailAtK:el('retailAtK').value==='true',atkGroup:el('atkGroup').value,
         price:Number(first.price),baseCost:Number(first.baseCost || 0),materialSources:variantMode?[]:first.materialSources,wholesaleEnabled:!variantMode && first.priceTiers.length>0,wholesaleBasis:el('wholesaleBasis').value,priceTiers:variantMode?[]:normalizedCard(first).priceTiers,
-        hasMaterialVariants:variantMode,variantType:el('variantType').value,optionType:hasOptions()?el('optionType').value:'',subVariantLabel:hasOptions()?el('optionType').value:'',materialVariants,subVariants:hasOptions()?options.map(o=>({id:o.id,label:o.label.trim()})):[],finishingIds:[...form.querySelectorAll('[name=finishingId]:checked')].map(i=>i.value),
+        hasMaterialVariants:variantMode,variantType:el('variantType').value,optionType:hasOptions()?el('optionType').value:'',subVariantLabel:hasOptions()?el('optionType').value:'',materialVariants,subVariants:hasOptions()?options.map(o=>({id:o.id,label:o.label.trim()})):[],finishingIds,
         discount:{enabled:el('discountEnabled').checked,type:el('discountType').value,value:el('discountType').value==='nominal'?ctx.parseMoney(el('discountValue').value):Number(el('discountValue').value),startDate:el('startDate').value,endDate:el('endDate').value}};
       if(payload.discount.enabled && (!payload.discount.startDate || !payload.discount.endDate))fail('Lengkapi tanggal mulai dan akhir promo',el('startDate'));
       if(product?.fixedSizeVariants?.length)payload.fixedSizeVariants=[...form.querySelectorAll('[data-variant-kind="fixed"]')].map(group=>({id:group.dataset.variantId,materialSources:readMaterialRows(group)}));

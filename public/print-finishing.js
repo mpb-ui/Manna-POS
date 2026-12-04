@@ -1,4 +1,4 @@
-import { exclusiveFinishingType, groupFinishingTypes } from './finishing-types.js';
+import { exclusiveFinishingType, groupFinishingDisplay, groupFinishingTypes } from './finishing-types.js';
 import { activeFinishing } from './finishing-availability.js';
 import { calculateFinishingQuantity, finishingQuantitySource, finishingRateForUnits, finishingUnit } from './finishing-pricing.js';
 import { purchaseUnit } from './product-pricing.js';
@@ -62,13 +62,18 @@ function finishingDetails(finish, product, h, legacyLine) {
   </div>`;
 }
 
-export function printFinishingSections(product, section, h, {outdoor = false, legacyLine = false, previous = []} = {}) {
-  const finishes = (product.finishing || []).filter(activeFinishing);
+// Keep the existing position of Laminating above Cutting on the print cards.
+const laminatingFirst = (a, b) => Number(b.id === 'LAMINATING') - Number(a.id === 'LAMINATING');
+
+export function printFinishingSections(product, section, h, {
+  outdoor = false, legacyLine = false, previous = [], masterFinishings = product.finishing || [], displayOrder
+} = {}) {
+  const master = new Map(masterFinishings.map(finish => [finish.id, finish]));
+  const finishes = (product.finishing || []).filter(finish => activeFinishing(finish) && activeFinishing(master.get(finish.id) ?? finish));
   const missing = previous.filter(saved => !finishes.some(finish => finish.id === saved.id));
   if (!finishes.length && !missing.length) return '';
   const allowance = outdoor && finishes.find(isAllowance);
-  // Keep the existing position of Laminating above Cutting on the print cards.
-  const groups = groupFinishingTypes(finishes).sort((a, b) => Number(b.id === 'LAMINATING') - Number(a.id === 'LAMINATING'));
+  const groups = groupFinishingDisplay(finishes, masterFinishings, displayOrder).sort(laminatingFirst);
   const sections = groups.map(group => {
     const exclusive = exclusiveFinishingType(group.id);
     const name = `name="finish-${group.id}"`;
@@ -118,9 +123,16 @@ function renderTierState(row, finish, tier) {
   });
 }
 
+function printFinishingChoices(grid, product) {
+  const choices = new Map([...(grid?.querySelectorAll('[data-print-finish]') || [])].map(choice => [choice.value, choice]));
+  // Pricing and saved draft comparisons continue to use the product's own order.
+  return groupFinishingTypes(product.finishing || []).sort(laminatingFirst)
+    .flatMap(group => group.items.map(finish => choices.get(finish.id)).filter(Boolean));
+}
+
 // Compare the selected controls with a saved draft before choosing its placement.
-export function printFinishingInputs(grid) {
-  return [...(grid?.querySelectorAll('[data-print-finish]') || [])].filter(choiceSelected).map(choice => {
+export function printFinishingInputs(grid, product) {
+  return printFinishingChoices(grid, product).filter(choiceSelected).map(choice => {
     const input = grid.querySelector(`[data-print-finish-detail="${CSS.escape(choice.value)}"] [data-finish-qty]`);
     const key = input?.hasAttribute('data-finish-total') ? 'units' : 'unitsPerProduct';
     return {id:choice.value, ...(input ? {[key]:input.value} : {})};
@@ -131,7 +143,7 @@ export function readPrintFinishings(grid, product, dimensions, quantity, preserv
   const finishing = [];
   let total = 0;
   let error = grid.querySelector('[data-print-unavailable]') ? 'Tinjau finishing yang sudah tidak tersedia.' : '';
-  for (const choice of grid.querySelectorAll('[data-print-finish]')) {
+  for (const choice of printFinishingChoices(grid, product)) {
     const finish = product.finishing.find(item => item.id === choice.value);
     const row = grid.querySelector(`[data-print-finish-detail="${CSS.escape(finish.id)}"]`);
     const input = row.querySelector('[data-finish-qty]');

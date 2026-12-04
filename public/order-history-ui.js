@@ -7,16 +7,18 @@ import { PARTIAL_PICKUP_FILTER, PARTIAL_PICKUP_LABEL } from "./order-pickup.js";
 const timestampFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Makassar" });
 const timestamp = value => value && Number.isFinite(Date.parse(value)) ? timestampFormat.format(new Date(value)).replace(/(\d{2})\.(\d{2})$/, "$1:$2") : "—";
 const methodLabels = { TUNAI: "Tunai", QRIS: "QRIS", TRANSFER: "Transfer", DEPOSIT: "Deposit" };
+const rowControls = 'button, a, input, select, textarea, summary, label, [contenteditable], [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="combobox"], [role="menuitem"], [tabindex]';
 
 export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, openOrder, toast, onAction }) {
   const defaults = { q: "", from: "", to: "", status: "", payment: "", method: "", page: 1 };
   const filters = { ...defaults };
   let generation = 0, timer, selectionGeneration = 0, selectedId = null, selectedOrder = null, actionBusy = false;
+  let selectionRequest = null;
   const active = () => state.view === "order-history" && state.permissions.includes("orders.view");
-  function reset() { generation++; selectionGeneration++; selectedId = selectedOrder = null; clearTimeout(timer); Object.assign(filters, defaults); }
+  function reset() { generation++; selectionGeneration++; selectedId = selectedOrder = selectionRequest = null; clearTimeout(timer); Object.assign(filters, defaults); }
   function mount() {
     if (!active()) return;
-    generation++; selectionGeneration++; selectedOrder = null; actionBusy = false;
+    generation++; selectionGeneration++; selectedOrder = selectionRequest = null; actionBusy = false;
     const money = state.permissions.includes("projects.money");
     root.innerHTML = `<section class="order-history"><div class="history-toolbar"><div class="history-heading"><h2>Status Order</h2><span id="history-count" aria-live="polite"></span></div>
       <form class="history-filters" id="history-filters">
@@ -53,7 +55,7 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
     root.querySelectorAll('[data-history-action]').forEach(button=>{button.disabled=actionBusy || !allowed[button.dataset.historyAction];});
   }
   function clearSelection() {
-    selectionGeneration++; selectedId=selectedOrder=null; actionBusy=false;
+    selectionGeneration++; selectedId=selectedOrder=selectionRequest=null; actionBusy=false;
     root.querySelectorAll('[data-history-order]').forEach(row=>row.setAttribute('aria-selected','false'));
     root.querySelector('#history-selected-products')?.replaceChildren();
     const status=root.querySelector('#history-selection-status');if(status)status.textContent='Pilih pesanan untuk melihat rincian.';
@@ -68,18 +70,18 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
     root.querySelector('#history-selection-status').textContent=`${order.code} · ${order.customerName}`;
     controls();
   }
-  async function selectOrder(id) {
+  function selectOrder(id) {
     const token=++selectionGeneration, rowsToken=generation, identity=state.currentUser?.id;
     const valid=()=>token===selectionGeneration && rowsToken===generation && active() && identity===state.currentUser?.id;
     selectedId=id;selectedOrder=null;actionBusy=false;
     root.querySelectorAll('[data-history-order]').forEach(row=>row.setAttribute('aria-selected',String(row.dataset.historyOrder===id)));
     root.querySelector('#history-selected-products').replaceChildren();
     root.querySelector('#history-selection-status').textContent='Memuat rincian pesanan…';controls();
-    try {
-      const order=await api(`/api/order-history/${encodeURIComponent(id)}`);
+    selectionRequest = api(`/api/order-history/${encodeURIComponent(id)}`).then(order => {
       if(!valid())return;
       selectedOrder=order;saveOrder(order);drawSelection(order);
-    } catch(error) {if(valid()){root.querySelector('#history-selection-status').textContent=error.message;controls();}}
+    }).catch(error => { if(valid()){root.querySelector('#history-selection-status').textContent=error.message;controls();} });
+    return selectionRequest;
   }
   async function runAction(action) {
     if(actionBusy || !selectedOrder || !historyActions(selectedOrder,state.permissions)[action])return;
@@ -129,9 +131,19 @@ export function createOrderHistory({ state, root, api, escapeHtml: e, rupiah, op
       root.querySelector("#history-results").removeAttribute("aria-busy");
       root.querySelectorAll("[data-history-order]").forEach(row => {
         row.setAttribute("aria-selected",String(row.dataset.historyOrder===selectedId));
-        const select=()=>{if(valid())selectOrder(row.dataset.historyOrder);};
-        row.onclick = select;
-        row.onkeydown = event => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); select(); } };
+        const id = row.dataset.historyOrder;
+        const onRow = event => event.target.closest?.(rowControls) === row;
+        const select = () => { if (valid()) selectOrder(id); };
+        row.onclick = event => { if (event.detail < 2 && onRow(event)) select(); };
+        row.ondblclick = async event => {
+          if (!valid() || !onRow(event)) return;
+          event.preventDefault();
+          const request = id === selectedId && selectionRequest ? selectionRequest : selectOrder(id);
+          const selectionToken = selectionGeneration;
+          await request;
+          if (valid() && selectionToken === selectionGeneration && id === selectedId) void runAction('detail');
+        };
+        row.onkeydown = event => { if (event.target === row && ["Enter", " "].includes(event.key)) { event.preventDefault(); select(); } };
       });
       if (selectedId && data.orders.some(order=>order.id===selectedId)) selectOrder(selectedId);
       else clearSelection();

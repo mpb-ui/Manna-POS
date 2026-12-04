@@ -1,0 +1,46 @@
+name: Finishing display and Status Order browser checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/finishing-order-browser.yml'
+      - 'public/app.js'
+      - 'public/finishing-*.js'
+      - 'public/order-history-ui.js'
+      - 'public/print-finishing.js'
+      - 'public/product-configurator.css'
+      - 'public/product-editor.js'
+      - 'lib/data-revisions.js'
+      - 'lib/data-sync-routes.js'
+      - 'server.js'
+      - 'test/finishing-order-shortcut-browser.test.js'
+      - 'test/helpers/stock-scan-server.js'
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: ${{ matrix.os }} / ${{ matrix.engine }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            engine: chromium
+          - os: macos-latest
+            engine: webkit
+    env:
+      TEST_FINISHING_FEATURE_BROWSER: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.65.2
+      - run: npx playwright install ${{ matrix.engine }}
+      - run: node --test test/finishing-order-shortcut-browser.test.js
