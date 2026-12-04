@@ -20,6 +20,7 @@
 .sheet-calculator .input-with-unit input{width:100%;padding-right:0}
 .sheet-calculator .input-with-unit b{font-size:11px}
 .sheet-dimensions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sheet-calculator .field.sheet-gap{margin:12px 0 8px}
 .sheet-rotation{display:flex;align-items:center;gap:8px;font-size:12px;margin:0 0 14px;min-height:32px}
 .sheet-rotation input{width:16px;min-height:16px;margin:0;accent-color:#1769e8}
 .sheet-result{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#fff;border:1px solid #dee6f0;border-radius:8px;padding:13px;margin-bottom:12px}
@@ -39,6 +40,10 @@
 .sheet-print-area{fill:#fff;stroke:#1769e8;stroke-width:1;stroke-dasharray:4 3}
 .sheet-image-filled{fill:#dceaff;stroke:#1769e8;stroke-width:.6}
 .sheet-image-empty{fill:#f6f9fc;stroke:#d5deeb;stroke-width:.6}
+.sheet-sticker-corner{fill:#ef869b;fill-opacity:.38}
+.sheet-sticker-mark{fill:#111}
+.sheet-sticker-rotated{fill:#e8ddfb;stroke:#7b4caf;stroke-width:.6}
+.sheet-sticker-number{fill:#283a53;font-size:16px;text-anchor:middle;dominant-baseline:central}
 .sheet-profiles-list>button{margin:8px 0 18px}
 .sheet-profiles-list table small{display:block;color:#64748b;font-size:11px}
 #product-sheet-settings .builder-head{flex-wrap:wrap;gap:12px}

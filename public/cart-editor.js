@@ -25,11 +25,12 @@ export function restoreCartEditor(scope, line) {
   if(line.sheetCalculation) {
     set('#sheet-width',line.sheetCalculation.widthCm);
     set('#sheet-length',line.sheetCalculation.lengthCm);
+    set('#sheet-gap',line.sheetCalculation.gapMm ?? 3);
     const rotation=scope.querySelector('#sheet-rotation');if(rotation) rotation.checked=line.sheetCalculation.allowRotation!==false;
   }
 }
 
 export function cartSheetDraft(line) {
   return line.sheetCalculation ? {active:true,open:false,profile:line.sheetCalculation.profile,
-    productId:line.productId,variantId:line.materialVariantId || ''} : null;
+    snapshot:line.sheetCalculation,productId:line.productId,variantId:line.materialVariantId || ''} : null;
 }

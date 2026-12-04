@@ -754,6 +754,7 @@ const usesPrintConfiguration = product => !product.dtfShirt && !product.template
 );
 const designFollowsProductQuantity = product => usesPrintConfiguration(product)
   && !(configurationEditingLine?.fileServicePrice && configurationEditingLine.fileServiceQuantityPerProduct == null);
+const sheetCalculatorKind = product => product.sheetCalculatorEnabled ? a3CategoryKind(categoryId(product.category)) : null;
 
 function configurationOptionsHtml(product, section, printConfig) {
   const material = materialVariantOptionsHtml(product) + subVariantOptionsHtml(product);
@@ -771,7 +772,8 @@ function configurationOptionsHtml(product, section, printConfig) {
   const productNote = displayNote && !printConfig ? `<p class="product-note" id="product-note">${escapeHtml(displayNote)}</p>` : "";
   const wholesale = printConfig && (options || product.finishing?.length)
     ? '<div data-print-wholesale></div>' : '<div data-product-wholesale></div>';
-  const calculator = product.sheetCalculatorEnabled ? sheetCalculatorHtml(product) : "";
+  const calculatorKind = sheetCalculatorKind(product);
+  const calculator = calculatorKind ? sheetCalculatorHtml(product, calculatorKind) : "";
   const extra = stickerPrice + productNote + wholesale + calculator;
   if (!options) return extra;
 
@@ -1469,7 +1471,7 @@ function bindProductConfiguration(onAdd, sheetSaved = null) {
   }));
   syncFixedSizeUi();
   syncMaterialVariantUi(scope);
-  sheetController = bindSheetCalculator({ scope: document.querySelector("#order-detail"), product: selectedProduct(), profiles: state.catalogOptions.sheetCalculatorProfiles, update: updatePreview, saved: sheetSaved });
+  sheetController = bindSheetCalculator({ scope, product, kind: sheetCalculatorKind(product), profiles: state.catalogOptions.sheetCalculatorProfiles, update: updatePreview, saved: sheetSaved });
   const syncDesignControls = () => {
     const toggle = document.querySelector("#design-enabled");
     const active = Boolean(toggle?.checked);
@@ -1555,7 +1557,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   });
   const fixedSizePrices = (product.sizeVariants || []).map(size => spandukTemplatePrintPrice(product, size.width, size.length)).filter(price => price !== null);
   const unitLabel = product.id === 'fl-280-glossy' && printConfig ? '/m lari' : product.unitLabel;
-  detail.innerHTML = `<div class="detail-head configurator-head"><div class="configurator-title"><span class="product-category">${escapeHtml(product.category)}</span><h2>${escapeHtml(product.name)}</h2><p>${fixedSizePrices.length ? `Mulai dari ${rupiah.format(Math.min(...fixedSizePrices))}` : !printConfig && discountActive(product) ? `<span class="discount-badge">DISKON</span> ${escapeHtml(discountLabel(product))}` : `${rupiah.format(product.price)} ${escapeHtml(unitLabel)}`}</p></div>${stickyQuantity && product.sheetCalculatorEnabled ? '<div data-sheet-entry></div>' : ''}<button type="button" class="detail-close" aria-label="Tutup konfigurasi">×</button></div>
+  detail.innerHTML = `<div class="detail-head configurator-head"><div class="configurator-title"><span class="product-category">${escapeHtml(product.category)}</span><h2>${escapeHtml(product.name)}</h2><p>${fixedSizePrices.length ? `Mulai dari ${rupiah.format(Math.min(...fixedSizePrices))}` : !printConfig && discountActive(product) ? `<span class="discount-badge">DISKON</span> ${escapeHtml(discountLabel(product))}` : `${rupiah.format(product.price)} ${escapeHtml(unitLabel)}`}</p></div>${stickyQuantity && sheetCalculatorKind(product) ? '<div data-sheet-entry></div>' : ''}<button type="button" class="detail-close" aria-label="Tutup konfigurasi">×</button></div>
     <div class="detail-body configurator-body">${productConfigurationHtml(product)}</div>${stickyQuantity ? configurationActions(quantitySelectorHtml(product)) : ''}`;
   const saved = carryDraft || (editingLine ? {line:editingLine,fields:[],sheetDraft:cartSheetDraft(editingLine)} : configurationDrafts.get(product.id));
   if (saved) {
@@ -2638,7 +2640,7 @@ function renderSettingsMaster() {
   const names = categories ? [...state.catalogOptions[kind === "products" ? "categories" : "materialCategories"]].sort(compareMasterNames) : [];
   const rows = categories ? names.map((name) => {
     const count = (kind === "products" ? state.allProducts : state.materials).filter((item) => item.category === name).length;
-    return `<tr><td><strong>${escapeHtml(name)}</strong></td><td>${count} ${kind === "products" ? "produk" : "bahan"}</td><td><button class="secondary" data-edit-category-name="${escapeHtml(name)}">Edit</button>${kind === "products" && a3CategoryKind(categoryId(name)) && canManageSettings() ? ' <button class="secondary" data-sheet-profiles>Profil Kalkulator</button>' : ""}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(name)}</strong></td><td>${count} ${kind === "products" ? "produk" : "bahan"}</td><td><button class="secondary" data-edit-category-name="${escapeHtml(name)}">Edit</button>${kind === "products" && a3CategoryKind(categoryId(name)) === "paper" && canManageSettings() ? ' <button class="secondary" data-sheet-profiles>Profil Kalkulator</button>' : ""}</td></tr>`;
   }).join("") : [...activePics()].sort((a,b)=>compareMasterNames(a.name,b.name)).map((pic) => `<tr><td><strong>${escapeHtml(pic.name)}</strong></td><td>${projectJobs(state.orders).filter(job => job.designPicId === pic.id && !["SELESAI", "DIAMBIL"].includes(job.status)).length} produk berjalan</td><td><button class="secondary" data-edit-pic="${escapeHtml(pic.id)}">Edit</button></td></tr>`).join("");
   const title = categories ? kind === "products" ? "Kategori Produk" : "Kategori Bahan" : "Daftar PIC";
   const searchName = categories ? "kategori" : "PIC";

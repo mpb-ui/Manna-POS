@@ -1,3 +1,5 @@
+import { STICKER_A3_CALCULATOR, STICKER_A3_MEDIA_LABEL } from './sticker-a3-calculator.js';
+
 export const DEFAULT_SHEET_PROFILES = [
   { id: 'a3', name: 'A3', paperWidthCm: 29.7, paperLengthCm: 42, areaWidthCm: 28.5, areaLengthCm: 41, cuttingWidthCm: 27, cuttingLengthCm: 39.5, gapMm: 2 },
   { id: 'a3-plus', name: 'A3+', paperWidthCm: 32, paperLengthCm: 48, areaWidthCm: 31, areaLengthCm: 47, cuttingWidthCm: 30, cuttingLengthCm: 45, gapMm: 3 }
@@ -53,6 +55,10 @@ export function calculateSheetLayout(profile, input, mode = 'none') {
 export function sheetSpecification(snapshot) {
   if (!snapshot) return '';
   const n = value => Number(value).toLocaleString('id-ID');
+  if (snapshot.calculator === STICKER_A3_CALCULATOR) {
+    const cm = value => Number(value).toLocaleString('id-ID', { maximumFractionDigits: 9 });
+    return `${cm(snapshot.widthCm)} × ${cm(snapshot.lengthCm)} cm · ${n(snapshot.capacity)} pcs/lembar · ${STICKER_A3_MEDIA_LABEL} · Jarak ${snapshot.gapMm} mm`;
+  }
   const size = snapshot.shape === 'circle' ? `Ø ${n(snapshot.lengthCm)} cm` : `${n(snapshot.widthCm)} × ${n(snapshot.lengthCm)} cm`;
   if (snapshot.mode === 'capacity') return `${size} · ${n(snapshot.capacity)} pcs/lembar · ${snapshot.profile.name} · Area ${n(snapshot.areaWidthCm)} × ${n(snapshot.areaLengthCm)} cm · Jarak ${n(snapshot.profile.gapMm)} mm`;
   return `${size} · ${n(snapshot.requestedQuantity)} pcs · ${n(snapshot.capacity)} pcs/lembar · ${snapshot.profile.name} · ${cuttingLabel(snapshot.cuttingMode)} · Area ${n(snapshot.areaWidthCm)} × ${n(snapshot.areaLengthCm)} cm · Jarak ${n(snapshot.profile.gapMm)} mm`;

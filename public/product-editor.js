@@ -216,7 +216,8 @@ export function openProductEditor(ctx, product = null) {
   }
   function syncBasics() {
     const mode=saleUnitBasis(el('saleUnit').value), label=el('category').value, category=ctx.categoryId(label);
-    const a3=Boolean(a3CategoryKind(category));
+    const sheetKind=a3CategoryKind(category);
+    const a3=Boolean(sheetKind);
     const allowed=a3 && mode==='unit' && /^(lbr|lembar)$/i.test(el('saleUnit').value);
     const kindAvailable = supportsProductKind(category, el('category').value);
     form.querySelector('[data-product-kind-field]').hidden = !kindAvailable;
@@ -231,7 +232,7 @@ export function openProductEditor(ctx, product = null) {
     el('a3Popular').disabled=!shortcuts||(!el('a3Popular').checked&&count>=A3_QUICK_LIMIT);
     form.querySelector('[data-a3-quick-help]').textContent=`Maksimal ${A3_QUICK_LIMIT} produk per kategori. ${count+(el('a3Popular').checked?1:0)} produk dipilih.`;
     const sheet=el('sheetCalculatorEnabled');sheet.disabled=!allowed;sheet.title=allowed?'':'Tersedia untuk Print A3+ dan Sticker A3+ dengan satuan lbr';if(!allowed)sheet.checked=false;
-    form.querySelector('[data-profile-options]').hidden=!sheet.checked;
+    form.querySelector('[data-profile-options]').hidden=!sheet.checked || sheetKind==='sticker';
     form.querySelector('[data-wholesale-basis-field]').hidden=mode==='unit';
     const perSheet = product && usesPrintRollRules({...product,priceBasis:mode});
     for (const option of el('wholesaleBasis').options) {
@@ -434,7 +435,7 @@ export function openProductEditor(ctx, product = null) {
       const finishingIds = groupFinishingTypes([...finishingReferences(state.finishings).values()].filter(item => checkedFinishings.has(item.id)))
         .flatMap(group => group.items.map(item => item.id));
       const payload={productEditorVersion:1,productKind:selectedKind(),sku:el('sku').value.trim(),name:el('name').value.trim(),category:el('category').value,paperProductTab:el('paperProductTab').disabled?null:el('paperProductTab').value,a3Popular:!el('a3Popular').disabled&&el('a3Popular').checked,saleUnit:normalizeSaleUnit(el('saleUnit').value),widths:el('widths').disabled?[]:readWidths(),machineIds:el('machineId').value?[el('machineId').value]:[],note:el('note').value,
-        active:el('active').checked,featured:el('featured').checked,minimumEnabled:el('minimumEnabled').checked,minimumQuantity:Number(el('minimumQuantity').value),purchaseMultiple:multipleActive?multipleValue:1,sheetCalculatorEnabled:el('sheetCalculatorEnabled').checked,sheetProfileId:el('sheetProfileId')?.value || '',retailAtK:el('retailAtK').value==='true',atkGroup:el('atkGroup').value,
+        active:el('active').checked,featured:el('featured').checked,minimumEnabled:el('minimumEnabled').checked,minimumQuantity:Number(el('minimumQuantity').value),purchaseMultiple:multipleActive?multipleValue:1,sheetCalculatorEnabled:el('sheetCalculatorEnabled').checked,sheetProfileId:a3CategoryKind(ctx.categoryId(el('category').value))==='sticker'?undefined:el('sheetProfileId')?.value || '',retailAtK:el('retailAtK').value==='true',atkGroup:el('atkGroup').value,
         price:Number(first.price),baseCost:Number(first.baseCost || 0),materialSources:variantMode?[]:first.materialSources,wholesaleEnabled:!variantMode && first.priceTiers.length>0,wholesaleBasis:el('wholesaleBasis').value,priceTiers:variantMode?[]:normalizedCard(first).priceTiers,
         hasMaterialVariants:variantMode,variantType:el('variantType').value,optionType:hasOptions()?el('optionType').value:'',subVariantLabel:hasOptions()?el('optionType').value:'',materialVariants,subVariants:hasOptions()?options.map(o=>({id:o.id,label:o.label.trim()})):[],finishingIds,
         discount:{enabled:el('discountEnabled').checked,type:el('discountType').value,value:el('discountType').value==='nominal'?ctx.parseMoney(el('discountValue').value):Number(el('discountValue').value),startDate:el('startDate').value,endDate:el('endDate').value}};
