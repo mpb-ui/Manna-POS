@@ -4,6 +4,7 @@ import {a3Choices,a3QuickProducts,a3QuickCount} from '../public/a3-selection.js'
 import {initializeA3Presentation,productA3Settings} from '../lib/a3-presentation.js';
 import {Store} from '../lib/store.js';
 import {PAPER_PRODUCT_TABS,paperProductTab} from '../public/paper-product-tabs.js';
+import {sortProductsByDisplayOrder} from '../public/product-display-order.js';
 
 test('A3 choices group families within a category and omit archived, inactive and ready products',()=>{
  const products=[{id:'legacy1',name:'Art Paper 1',a3Kind:'paper',a3Family:'Art Paper'},{id:'legacy2',name:'Art Paper 2',a3Kind:'paper',a3Family:'Art Paper'},
@@ -14,6 +15,27 @@ test('A3 choices group families within a category and omit archived, inactive an
  assert.equal(a3QuickProducts(products).length,4);
  assert.equal(a3QuickCount(products,'Print A3+','new'),4);
  assert.equal(a3QuickCount(products,'Sticker A3+'),0);
+});
+
+test('manual A3 order ranks each family once and reorders only the existing four quick picks', () => {
+  const products = [
+    { id: 'glossy-one', name: 'Glossy 1 Sisi', a3Family: 'Glossy' },
+    { id: 'albatros', name: 'Albatros' },
+    { id: 'glossy-two', name: 'Glossy 2 Sisi', a3Family: 'Glossy' },
+    { id: 'matte', name: 'Matte', a3Family: 'Matte' },
+    { id: 'fifth', name: 'Fifth' },
+    { id: 'inactive', name: 'Tidak Aktif', a3Family: 'Matte', active: false },
+    { id: 'ready', name: 'Brosur', a3Kind: 'ready' },
+    { id: 'new', name: 'A Baru', a3Popular: false }
+  ].map(product => ({ a3Popular: true, ...product }));
+  const order = ['inactive', 'ready', 'fifth', 'glossy-two', 'albatros', 'matte', 'glossy-one'];
+  assert.deepEqual(a3Choices(products).map(row => row.value), ['product:new', 'product:albatros', 'product:fifth', 'family:Glossy', 'family:Matte']);
+  const ranked = a3Choices(products, order);
+  assert.deepEqual(ranked.map(row => row.value), ['product:fifth', 'family:Glossy', 'product:albatros', 'family:Matte', 'product:new']);
+  assert.strictEqual(ranked[1].product, products[0]);
+  const quick = a3QuickProducts(products);
+  assert.deepEqual(quick.map(row => row.id), ['glossy-one', 'albatros', 'glossy-two', 'matte']);
+  assert.deepEqual(sortProductsByDisplayOrder(quick, order).map(row => row.id), ['glossy-two', 'albatros', 'matte', 'glossy-one']);
 });
 test('editable shortcut defaults initialize once and leave prices, old classification, orders and stock untouched',async()=>{
  const store=new Store();const state=await store.read();delete state.a3QuickPicksVersion;for(const p of state.products)delete p.a3Popular;const prior=structuredClone(state);initializeA3Presentation(state);
@@ -98,7 +120,7 @@ test('the catalog split reuses the existing sticker category and migrates legacy
 });
 
 
-test('Produk Kertas has six tabs and classifies existing products without overwriting manual choices',()=>{
+test('legacy Produk Kertas metadata still resolves the original tab during migration',()=>{
  const category='Produk Kertas';
  assert.deepEqual(PAPER_PRODUCT_TABS.map(([,label])=>label),['Kartu Nama','Brosur','Buku Nota','Tent Card','Map Folder','Voucher']);
  for(const [name, tab] of [

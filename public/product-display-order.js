@@ -1,47 +1,34 @@
 import { a3CategoryKind } from './a3-selection.js';
-import { isPaperProductCategory, PAPER_PRODUCT_TABS, paperProductTab, UNASSIGNED_PAPER_PRODUCT_TAB } from './paper-product-tabs.js';
 
 export const PRODUCT_DISPLAY_ORDER_VERSION_KEY = 'products/display-order';
-export const PRODUCT_ORDER_PAPER_TABS = [...PAPER_PRODUCT_TABS, [UNASSIGNED_PAPER_PRODUCT_TAB, 'Belum masuk tab']];
 
 export function productCategoryId(options, label) {
   return options?.categoryKeys?.[label] || String(label || '').toLowerCase().normalize('NFKD')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
-export function productCatalogMode(categoryId, label, paperCategoryId) {
+export function productCatalogMode(categoryId) {
   if (categoryId === 'all') return 'home';
   if (a3CategoryKind(categoryId)) return 'a3';
   if (['atk', 'akrilik', 'stempel'].includes(categoryId)) return 'list';
-  if (isPaperProductCategory(label, categoryId, paperCategoryId)) return 'paper-tabs';
   return 'cards';
 }
 
 export function manualProductOrderCategories(options) {
   return (options?.categories || []).map(label => {
     const id = productCategoryId(options, label);
-    return { id, label, mode: productCatalogMode(id, label, options.paperProductCategoryId) };
-  }).filter(category => category.mode === 'cards' || category.mode === 'paper-tabs');
-}
-
-export function productDisplayOrderKey(categoryId, tab) {
-  return tab ? `${categoryId}/${tab}` : categoryId;
+    return { id, label, mode: productCatalogMode(id) };
+  }).filter(category => category.mode === 'cards' || category.mode === 'a3');
 }
 
 export function productDisplayGroup(product, options) {
   const id = productCategoryId(options, product.category);
-  const paperCategoryId = options?.paperProductCategoryId;
-  const mode = productCatalogMode(id, product.category, paperCategoryId);
-  if (mode === 'paper-tabs') return productDisplayOrderKey(id, paperProductTab(product, id, paperCategoryId) ?? UNASSIGNED_PAPER_PRODUCT_TAB);
-  return mode === 'cards' ? id : null;
+  const mode = productCatalogMode(id);
+  return mode === 'cards' || mode === 'a3' ? id : null;
 }
 
 export function productDisplayGroups(products, options, categories = manualProductOrderCategories(options)) {
-  const groups = new Map();
-  for (const { id, mode } of categories) {
-    const tabs = mode === 'paper-tabs' ? PRODUCT_ORDER_PAPER_TABS : [[null]];
-    for (const [tab] of tabs) groups.set(productDisplayOrderKey(id, tab), []);
-  }
+  const groups = new Map(categories.map(({ id }) => [id, []]));
   for (const product of products) {
     if (!product.deletedAt) groups.get(productDisplayGroup(product, options))?.push(product);
   }

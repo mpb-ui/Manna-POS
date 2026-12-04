@@ -16,6 +16,7 @@ export const isPaperProductCategory = (category, categoryId, savedCategoryId) =>
 
 const isPaperTab = value => PAPER_PRODUCT_TABS.some(([id]) => id === value);
 
+// Resolve legacy membership only when migrating the previous paper catalog.
 export function paperProductTab(product, categoryId, savedCategoryId) {
   if (!product || !isPaperProductCategory(product.category, categoryId, savedCategoryId)) return null;
   if (product.paperProductTab === UNASSIGNED_PAPER_PRODUCT_TAB) return null;
@@ -25,11 +26,4 @@ export function paperProductTab(product, categoryId, savedCategoryId) {
     .replace(/^(?:\[[^\]]+\]\s*|paket\s+)+/, '').replace(/[^a-z0-9]+/g, '-')
     .replace(/^buku-nota(?=-|$)/, 'nota');
   return PAPER_PRODUCT_TABS.find(([id]) => name === id || name.startsWith(id + '-'))?.[0] ?? null;
-}
-
-export function normalizePaperProductTab(category, value, categoryId, savedCategoryId) {
-  if (!isPaperProductCategory(category, categoryId, savedCategoryId) || value == null || value === '') return null;
-  if (value === UNASSIGNED_PAPER_PRODUCT_TAB) return value;
-  if (!isPaperTab(value)) throw new Error('Pilih tab Produk Kertas yang tersedia');
-  return value;
 }

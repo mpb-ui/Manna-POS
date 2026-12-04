@@ -7,12 +7,14 @@ import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-serve
 const executablePath = process.env.TEST_STOCK_SCAN_CHROME;
 const engine = process.env.TEST_PRODUCT_ORDER_BROWSER || (executablePath ? 'chromium' : '');
 const screens = process.env.TEST_PRODUCT_ORDER_SCREENSHOTS;
+const a3Screens = process.env.TEST_A3_ORDER_SCREENSHOTS;
 const catalog = page => page.locator('.category-content');
 const dataIds = (node, attribute) => node.locator(`[${attribute}]`).evaluateAll((elements, name) => elements.map(el => el.getAttribute(name)), attribute);
 const cards = page => dataIds(catalog(page), 'data-select-product');
 const dialogFor = page => page.locator('dialog[open]');
 
 async function selectCategory(page, id) {
+  await page.locator('#product-search').waitFor();
   const tab = page.locator(`[data-category="${id}"]`);
   if (!(await tab.isVisible())) await page.locator('.pos-category-toggle').click();
   await tab.click();
@@ -94,11 +96,11 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   await create('KARTU-PROMO-QA', 'Kertas Promo Uji', 'Merchandise', {
     featured: true, discount: { enabled: true, type: 'nominal', value: 2000, startDate: '2020-01-01', endDate: '2035-01-01' }
   });
-  const firstPaper = await create('KN-ORDER-QA-1', 'Kartu Nama Uji Satu', 'Produk Kertas', { paperProductTab: 'kartu-nama' });
-  const secondPaper = await create('KN-ORDER-QA-2', 'Kartu Nama Uji Dua', 'Produk Kertas', { paperProductTab: 'kartu-nama' });
-  const firstBrochure = await create('BR-ORDER-QA-1', 'Brosur Uji Satu', 'Produk Kertas', { paperProductTab: 'brosur' });
-  const secondBrochure = await create('BR-ORDER-QA-2', 'Brosur Uji Dua', 'Produk Kertas', { paperProductTab: 'brosur' });
-  const inactive = await create('KN-ORDER-QA-3', 'Kartu Nama Uji Nonaktif', 'Produk Kertas', { paperProductTab: 'kartu-nama', active: false });
+  const firstPaper = await create('KN-ORDER-QA-1', 'Kartu Nama Uji Satu', 'Produk Kertas');
+  const secondPaper = await create('KN-ORDER-QA-2', 'Kartu Nama Uji Dua', 'Produk Kertas');
+  const firstBrochure = await create('BR-ORDER-QA-1', 'Brosur Uji Satu', 'Produk Kertas');
+  const secondBrochure = await create('BR-ORDER-QA-2', 'Brosur Uji Dua', 'Produk Kertas');
+  const inactive = await create('KN-ORDER-QA-3', 'Kartu Nama Uji Nonaktif', 'Produk Kertas', { active: false });
   const loose = await create('KN-ORDER-QA-4', 'Lembar Lepas Uji', 'Produk Kertas');
 
   const engines = await import(process.env.TEST_STOCK_SCAN_PLAYWRIGHT || 'playwright');
@@ -144,8 +146,8 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   let form = await openOrder(admin);
   let categories = form.locator('[data-product-order-category]');
   const groupOptions = await categories.locator('option').allTextContents();
-  assert.ok(['Outdoor', 'LF Poster', 'LF Sticker', 'Display & Banner', 'Merchandise', 'Produk Kertas', 'DTF', 'Kategori Kartu Baru'].every(label => groupOptions.includes(label)));
-  assert.ok(['Print A3+', 'Sticker A3+', 'ATK', 'Akrilik', 'Stempel'].every(label => !groupOptions.includes(label)));
+  assert.ok(['Outdoor', 'LF Poster', 'LF Sticker', 'Display & Banner', 'Merchandise', 'Produk Kertas', 'DTF', 'Kategori Kartu Baru', 'Print A3+', 'Sticker A3+'].every(label => groupOptions.includes(label)));
+  assert.ok(['ATK', 'Akrilik', 'Stempel'].every(label => !groupOptions.includes(label)));
   const previousReads = categoryRequests;
   await categories.selectOption(latest.categoryKeys['Kategori Kartu Baru']);
   assert.equal(await form.locator('[data-product-order-count]').textContent(), '0 produk');
@@ -173,16 +175,15 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   assert.deepEqual(await cards(staff), baselineDisplay);
 
   await categories.selectOption(paper);
-  const tabs = form.locator('[data-product-order-tab]');
-  await tabs.selectOption('kartu-nama');
-  assert.deepEqual(await listed(form), [firstPaper.id, secondPaper.id, inactive.id]);
-  assert.deepEqual(await preview(form), [firstPaper.id, secondPaper.id]);
+  assert.equal(await form.locator('[data-product-order-tab]').count(), 0);
+  assert.deepEqual(await listed(form), [firstPaper.id, secondPaper.id, firstBrochure.id, secondBrochure.id, inactive.id, loose.id]);
+  assert.deepEqual(await preview(form), [firstPaper.id, secondPaper.id, firstBrochure.id, secondBrochure.id, loose.id]);
   assert.match(await row(form, inactive.id).innerText(), /Nonaktif/);
   await row(form, secondPaper.id).locator('[data-product-order-move="-1"]').press('Enter');
-  await tabs.selectOption('brosur');
   await row(form, secondBrochure.id).locator('[data-product-order-move="-1"]').click();
-  await tabs.selectOption('unassigned');
-  assert.deepEqual(await listed(form), [loose.id]);
+  await row(form, secondBrochure.id).locator('[data-product-order-move="-1"]').click();
+  const expectedPaper = [secondPaper.id, secondBrochure.id, firstPaper.id, firstBrochure.id, inactive.id, loose.id];
+  assert.deepEqual(await listed(form), expectedPaper);
   await categories.selectOption('display-banner');
   assert.deepEqual(await preview(form), expectedDisplay);
   assert.equal(categoryRequests, previousReads);
@@ -193,8 +194,7 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   ]);
   assert.equal(saved.status(), 200, await saved.text());
   assert.deepEqual((await saved.json()).productDisplayOrder, {
-    'display-banner': expectedDisplay, [`${paper}/kartu-nama`]: [secondPaper.id, firstPaper.id, inactive.id],
-    [`${paper}/brosur`]: [secondBrochure.id, firstBrochure.id]
+    'display-banner': expectedDisplay, [paper]: expectedPaper
   });
   assert.equal(saveRequests, 1);
   await form.waitFor({ state: 'hidden' });
@@ -220,10 +220,9 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   await admin.reload();
   await admin.locator('#product-search').waitFor();
   await selectCategory(admin, paper);
-  await admin.locator('[data-paper-product-tab="kartu-nama"]').click();
-  assert.deepEqual(await cards(admin), [secondPaper.id, firstPaper.id, loose.id]);
-  await admin.locator('[data-paper-product-tab="brosur"]').click();
-  assert.deepEqual(await cards(admin), [secondBrochure.id, firstBrochure.id, loose.id]);
+  assert.equal(await catalog(admin).locator('[data-paper-product-tab]').count(), 0);
+  assert.equal(await catalog(admin).locator('.product-grid').count(), 1);
+  assert.deepEqual(await cards(admin), expectedPaper.filter(id => id !== inactive.id));
   assert.deepEqual(errors, []);
 
   const mobile = await pageFor(browser, base, owner, { width: 390, height: 844, mobile: true });
@@ -260,6 +259,99 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   await mobileForm.getByRole('button', { name: 'Batal', exact: true }).click();
   const persisted = await owner.ok('/api/data-refresh?view=master&section=catalog');
   assert.deepEqual(persisted.data.productDisplayOrder['display-banner'], expectedDisplay);
+});
+
+test('urutan A3 mengatur dropdown dan Sering Dipilih dengan anggota dan varian yang sama', {
+  skip: !engine, timeout: 90000
+}, async t => {
+  const base = await startStockTestServer(t);
+  const owner = await stockTestLogin(base);
+  const engines = await import(process.env.TEST_STOCK_SCAN_PLAYWRIGHT || 'playwright');
+  const browser = await engines[engine].launch(executablePath && engine === 'chromium' ? {
+    executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage']
+  } : {});
+  t.after(() => browser.close());
+  if (a3Screens) await mkdir(a3Screens, { recursive: true });
+  const admin = await pageFor(browser, base, owner);
+  const { data } = await owner.ok('/api/data-refresh?view=master&section=catalog');
+  const categories = [['print-a3', 'HVS'], ['sticker-a3', 'White Matte']].map(([id, family]) => {
+    const product = data.allProducts.find(row => row.category === (id === 'print-a3' ? 'Print A3+' : 'Sticker A3+')
+      && row.a3Family === family && row.a3Popular);
+    assert.ok(product);
+    return [id, 'family:' + family, product.id];
+  });
+  const options = (root, selector) => root.locator(selector + ' option').evaluateAll(nodes => nodes.map(node => node.value));
+  const pos = async (page, id) => {
+    await selectCategory(page, id);
+    return {
+      options: await options(catalog(page), '#a3-product-select'),
+      quick: await dataIds(catalog(page).locator('.a3-quick-list'), 'data-config-product')
+    };
+  };
+  const initial = new Map();
+  for (const [id] of categories) initial.set(id, await pos(admin, id));
+  await admin.locator('[data-view=master]').click();
+  const form = await openOrder(admin);
+  const selector = form.locator('[data-product-order-category]');
+  const preview = form.locator('[data-product-order-preview]');
+  const getPreview = async () => ({
+    options: await options(preview, '#a3-order-preview-select'),
+    quick: await dataIds(preview, 'data-product-preview-id')
+  });
+  const expected = new Map();
+  for (const [id, family, productId] of categories) {
+    await selector.selectOption(id);
+    const before = initial.get(id);
+    assert.deepEqual(await getPreview(), before);
+    assert.ok(before.quick.includes(productId));
+    assert.notEqual(before.quick[0], productId);
+    const rows = await dataIds(form, 'data-product-order-id');
+    const index = rows.indexOf(productId);
+    assert.ok(index > 0);
+    const up = form.locator(`[data-product-order-id="${productId}"] [data-product-order-move="-1"]`);
+    for (let step = 0; step < index; step++) await up.press('Enter');
+    const after = await getPreview();
+    assert.equal(after.options[1], family);
+    assert.deepEqual(new Set(after.options), new Set(before.options));
+    assert.equal(after.options.length, new Set(after.options).size);
+    assert.equal(after.quick[0], productId);
+    assert.deepEqual(new Set(after.quick), new Set(before.quick));
+    assert.ok(after.quick.length <= 4);
+    expected.set(id, after);
+    if (a3Screens) await dialogFor(admin).screenshot({ path: join(a3Screens, 'atur-urutan-' + id + '-plus.png'), animations: 'disabled' });
+  }
+  await selector.selectOption('print-a3');
+  assert.deepEqual(await getPreview(), expected.get('print-a3'));
+  const [response] = await Promise.all([
+    admin.waitForResponse(res => new URL(res.url()).pathname === '/api/products/display-order' && res.request().method() === 'PUT'),
+    form.getByRole('button', { name: 'Simpan Urutan', exact: true }).click()
+  ]);
+  assert.equal(response.status(), 200, await response.text());
+  assert.deepEqual(Object.keys((await response.json()).productDisplayOrder).sort(), ['print-a3', 'sticker-a3']);
+  await form.waitFor({ state: 'hidden' });
+  await admin.locator('[data-view=pos]').click();
+  for (const [id] of categories) assert.deepEqual(await pos(admin, id), expected.get(id));
+
+  const mobile = await pageFor(browser, base, owner, { width: 390, height: 844, mobile: true });
+  for (const [id] of categories) {
+    assert.deepEqual(await pos(mobile, id), expected.get(id));
+    assert.ok(await catalog(mobile).evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  }
+  await selectCategory(mobile, 'print-a3');
+  await catalog(mobile).locator('#a3-product-select').selectOption('family:HVS');
+  const configurator = dialogFor(mobile);
+  await configurator.locator('[data-a3-print-mode="Warna"]').click();
+  const sides = configurator.locator('[data-a3-side]:enabled');
+  assert.ok(await sides.count() > 0);
+  assert.equal(await configurator.locator('[data-a3-print-mode="Warna"]').getAttribute('aria-pressed'), 'true');
+  await configurator.getByRole('button', { name: 'Tutup konfigurasi' }).click();
+  await mobile.locator('#nav-toggle').click();
+  await mobile.locator('[data-view=master]').click();
+  const mobileForm = await openOrder(mobile);
+  await mobileForm.locator('[data-product-order-category]').selectOption('sticker-a3');
+  assert.ok(await dialogFor(mobile).evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  await mobileForm.locator('#a3-order-preview-select').scrollIntoViewIfNeeded();
+  if (a3Screens) await mobile.screenshot({ path: join(a3Screens, 'atur-urutan-sticker-a3-plus-mobile.png'), animations: 'disabled' });
 });
 
 test('dua kartu dengan ID legacy yang sama tetap terlihat dan pengurutan ambigu ditolak', {
