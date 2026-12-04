@@ -13,7 +13,8 @@ import { BackupManager, registerBackupRoutes } from './lib/backups.js';
 import { prepareImage } from './lib/media.js';
 import { registerPrintHelper } from './lib/print-helper-routes.js';
 import { DEFAULT_VARIANT_TYPES, DEFAULT_OPTION_TYPES, promoDateBoundary } from './public/product-variants.js';
-import { FINISHING_TYPES, finishingDisplayOrder, finishingType, validateFinishingType } from './public/finishing-types.js';
+import { FINISHING_TYPES, finishingDisplayOrder, finishingRecords, finishingType, validateFinishingType } from './public/finishing-types.js';
+import { newFinishingId } from './lib/finishing-identity.js';
 import { assertEditableVersion, editableVersion } from './lib/data-revisions.js';
 import { canUseProductFinishing } from './public/finishing-availability.js';
 import { SALE_UNIT_PRICING_VERSION, normalizeSaleUnit, saleUnitBasis, PRICE_BASIS_LABELS, defaultWholesaleBasis } from './public/sale-units.js';
@@ -162,8 +163,9 @@ function identifier(prefix, value) {
   const slug = text(value).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return `${prefix}-${slug || crypto.randomUUID().slice(0, 8)}`;
 }
-function unique(state, collection, field, value, currentId) {
-  if (state[collection].some((item) => item.id !== currentId && text(item[field]).toLowerCase() === text(value).toLowerCase())) {
+function unique(state, collection, field, value, current) {
+  if (state[collection].some(item => item !== current && item.id !== current
+    && text(item[field]).toLowerCase() === text(value).toLowerCase())) {
     throw new Error(`${field === "sku" || field === "code" ? "Kode" : "Nama"} sudah digunakan`);
   }
 }
@@ -494,7 +496,7 @@ app.post("/api/finishings", requirePermission("master.finishings"), async (req, 
       if (!name || !code || !categories.length) throw new Error("Nama, kode, dan minimal satu kategori finishing wajib diisi");
       if (categories.some((category) => !state.catalogOptions.categories.includes(category))) throw new Error("Kategori finishing tidak tersedia");
       unique(state, "finishings", "code", code); unique(state, "finishings", "name", name);
-      const finishing = { id: identifier("fin", code), type:validateFinishingType(req.body.type,finishingType({name})), code, name, categories, price: Math.max(0, Number(req.body.price || 0)), rule: text(req.body.rule) || "free", active: req.body.active !== false };
+      const finishing = { id: newFinishingId(state.finishings), type:validateFinishingType(req.body.type,finishingType({name})), code, name, categories, price: Math.max(0, Number(req.body.price || 0)), rule: text(req.body.rule) || "free", active: req.body.active !== false };
       const quantitySource = validateFinishingSource(req.body.quantitySource, finishing.rule);
       if (quantitySource) finishing.quantitySource = quantitySource;
       finishing.priceTiers = normalizeFinishingTiers(req.body.priceTiers ?? []);
@@ -538,14 +540,21 @@ app.put("/api/finishings/display-order", requirePermission("master.finishings"),
 
 app.put("/api/finishings/:id", requirePermission("master.finishings"), async (req, res, next) => {
   try {
+    const originalCode = req.query.originalFinishingCode;
+    const expected = req.get('X-Manna-Record-Version');
+    if (originalCode !== undefined && typeof originalCode !== 'string') return res.status(400).json({ error: 'Kode awal finishing tidak valid.' });
+    if (originalCode !== undefined && !expected) return res.status(428).json({ error: 'Buka kembali Edit Finishing untuk memuat versi record.' });
+    const selector = { collection: 'finishings', id: req.params.id, code: originalCode };
     const result = await store.mutate((state) => {
-      const finishing = state.finishings.find((item) => item.id === req.params.id && !item.deletedAt);
+      const matches = finishingRecords(state.finishings, selector);
+      if (matches.length > 1) throw Object.assign(new Error('ID finishing dipakai lebih dari satu record. Pilih record berdasarkan kode dari Master Data.'), { status: 409, code: 'AMBIGUOUS_FINISHING_ID' });
+      const [finishing] = matches;
       if (!finishing) throw new Error("Finishing tidak ditemukan");
       const name = text(req.body.name); const code = text(req.body.code).toUpperCase();
       const categories = [...new Set(req.body.categories || [])].map(text).filter(Boolean);
       if (!name || !code || !categories.length) throw new Error("Nama, kode, dan minimal satu kategori finishing wajib diisi");
       if (categories.some((category) => !state.catalogOptions.categories.includes(category))) throw new Error("Kategori finishing tidak tersedia");
-      unique(state, "finishings", "code", code, finishing.id); unique(state, "finishings", "name", name, finishing.id);
+      unique(state, "finishings", "code", code, finishing); unique(state, "finishings", "name", name, finishing);
       const priceTiers = normalizeFinishingTiers(req.body.priceTiers ?? finishing.priceTiers ?? []);
       const rule = text(req.body.rule ?? finishing.rule) || "free";
       const quantitySource = validateFinishingSource(req.body.quantitySource ?? finishing.quantitySource, rule);
@@ -553,8 +562,10 @@ app.put("/api/finishings/:id", requirePermission("master.finishings"), async (re
       const type = validateFinishingType(req.body.type, previousType);
       if (type !== previousType) {
         const order = finishingDisplayOrder(state.finishings, state.finishingDisplayOrder);
-        order[previousType] = order[previousType].filter(id => id !== finishing.id);
-        order[type].push(finishing.id);
+        const sharedOldSlot = finishingRecords(state.finishings, { id: finishing.id })
+          .some(row => row !== finishing && finishingType(row) === previousType);
+        if (!sharedOldSlot) order[previousType] = order[previousType].filter(id => id !== finishing.id);
+        if (!order[type].includes(finishing.id)) order[type].push(finishing.id);
         state.finishingDisplayOrder = order;
       }
       Object.assign(finishing, { type, priceTiers, code, name, categories, price: Math.max(0, Number(req.body.price || 0)), rule, active: req.body.active !== false });
@@ -1297,7 +1308,14 @@ app.delete("/api/materials/:id", requirePermission("master.materials"), async (r
 });
 
 app.delete("/api/finishings/:id", requirePermission("master.finishings"), async (req, res, next) => {
-  try { res.json(await store.mutate((state) => archiveRecord(state, "finishings", req.params.id, req.user, "FINISHING_DELETE", "Finishing"))); }
+  try {
+    res.json(await store.mutate(state => {
+      if (finishingRecords(state.finishings, { id: req.params.id }).length > 1) {
+        throw Object.assign(new Error('Selesaikan pemetaan ID finishing sebelum mengarsipkan record ini.'), { status: 409, code: 'AMBIGUOUS_FINISHING_ID' });
+      }
+      return archiveRecord(state, "finishings", req.params.id, req.user, "FINISHING_DELETE", "Finishing");
+    }));
+  }
   catch (error) { next(error); }
 });
 
