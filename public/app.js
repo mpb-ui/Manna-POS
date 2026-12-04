@@ -123,7 +123,7 @@ const state = {
   posBarcodeEnabled: false, posBarcodeCodes: [],
   cart: [], view: location.hash === "#stock" ? "stock" : "pos", selectedProduct: null, selectedCategory: "all", paperProductTab: PAPER_PRODUCT_TABS[0][0], atkGroup: "Semua", editingOrderId: null,
   masterTab: "products", categorySettingsKind: "products", projectView: "list", projectSearch: "", projectStatus: "all", projectDeadlineSort: "nearest",
-  stockSearch: "", stockCategory: "", stockMovementDate: "",
+  stockSearch: "", stockCategory: "",
   projectCollapsed: new Set(["DIAMBIL"]),
   draft: { customerName: "", phone: "", deadline: "", fileStatus: "SIAP_CETAK", fileReadiness: "UNCONFIRMED" }
 };
@@ -434,7 +434,6 @@ function showLogin() {
   unmountCartTotal();
   masterFilters.clear();
   savedTemplateItems.clear();
-  state.stockMovementDate = "";
   securityUI.reset();csrfToken='';loadSequence++;
   state.cart=[];state.editingOrderId=null;state.draft={customerName:'',phone:'',deadline:'',fileStatus:'SIAP_CETAK',fileReadiness:'UNCONFIRMED'};
   for(const name of ['products','allProducts','orders','materials','finishings','machines','users','auditLogs','inventory','stockMovements','shirtStock'])state[name]=[];

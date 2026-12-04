@@ -124,7 +124,9 @@ test("API stok: roll/opname, ATK, DP/PO, produksi, retry, retur dan izin",async(
   assert.deepEqual(secondDatePage.movements.map(move => move.id), [backdated.movement.id]);
   assert.equal(secondDatePage.hasMore, false);
   assert.deepEqual((await ok('/api/stock-movements?date=2026-09-13')).movements.map(move => move.id), [otherDay.movement.id]);
-  assert.deepEqual(await ok('/api/stock-movements?date=2026-09-14'), { movements: [], hasMore: false });
+  assert.deepEqual(await ok('/api/stock-movements?date=2026-09-14'), {
+    movements: [], hasMore: false, materialCategories: master.catalogOptions.materialCategories
+  });
   assert.equal((await req('/api/stock-movements?date=2026-02-30')).status, 400);
   assert.equal((await req('/api/stock-movements?date=2026-09-12&date=2026-09-13')).status, 400);
  }finally{child.kill();await new Promise(r=>child.once('exit',r));}

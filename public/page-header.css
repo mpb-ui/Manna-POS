@@ -36,7 +36,7 @@
 .stock-list-head,.stock-movement-head{gap:12px 20px;flex-wrap:wrap;padding:15px 16px;border-color:#dfe5ed}
 .stock-list-head h2,.stock-movement-head h2{color:#020203;font-size:18px;font-weight:700;line-height:22px}
 .stock-list-head .stock-filters{flex:1 1 415px;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px;width:auto;min-width:0;margin:0}
-.stock-list-head .stock-filters :is(.search,select),.stock-movement-date{
+.stock-list-head .stock-filters :is(.search,select),.stock-movement-filters :is(.stock-movement-date,.stock-movement-category,.stock-movement-search){
   min-height:36px;max-width:100%;min-width:0;border:1px solid #dfe5ed;border-radius:9px;
   background-color:#fff;color:#17263c;font-size:12px;font-weight:400;line-height:16px;padding:8px 12px;
 }
@@ -72,16 +72,31 @@
 .stock-table .stock-actions .primary:hover{background:var(--blue-dark)}
 .stock-table .stock-actions .secondary{min-width:94px;background:#ebeff3;color:#17263c}
 .stock-table .stock-actions .secondary:hover{background:#dfe6ee}
-.stock-list :is(button,input,select):focus-visible,.stock-movement-date:focus-within,.movement-order-link:focus-visible{outline:2px solid var(--stock-accent);outline-offset:2px}
-.stock-movement-head{gap:12px}
+.stock-list :is(button,input,select):focus-visible,.stock-movement-date:focus-within,.stock-movement-category:focus-visible,.stock-movement-search:focus-within,.movement-order-link:focus-visible{outline:2px solid var(--stock-accent);outline-offset:2px}
+.stock-movement-head{flex-direction:column;align-items:stretch;gap:12px;padding:15px 15px 16px;border-color:#dce1e7}
+.stock-movement-filters{display:grid;gap:8px;min-width:0}
+.stock-movement-filter-row{display:grid;grid-template-columns:minmax(0,50%) minmax(0,1fr);gap:8px}
+.stock-movement-filters :is(.stock-movement-date,.stock-movement-category,.stock-movement-search){height:36px;padding-block:0}
 .stock-movement-date{
-  display:flex;position:relative;width:140px;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap;
+  display:flex;position:relative;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap;
 }
+.stock-movement-filters :is(.stock-movement-date,.stock-movement-search){padding-inline:11px}
 .stock-movement-date img{flex:none}
 .stock-movement-date input{
   position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;opacity:0;cursor:pointer;font:inherit;
 }
 .stock-movement-date input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}
+.stock-movement-filters .stock-movement-category{
+  appearance:none;width:100%;padding-inline:8px 28px;
+  background:#fff url('/stock-assets/chevron.svg') no-repeat right 8px center;
+  text-overflow:ellipsis;
+}
+.stock-movement-category:has(option[value=""]:checked),.stock-movement-search input::placeholder{color:#737373;opacity:1}
+.stock-movement-search{display:flex;align-items:center;gap:8px}
+.stock-movement-search img{flex:none}
+.stock-movement-search input{
+  width:100%;min-width:0;border:0;padding:0;background:transparent;outline:0;font:inherit;color:inherit;
+}
 .stock-movement{display:grid;gap:8px;padding:12px 16px;color:#17263c}
 .stock-movement+.stock-movement{border-top:1px solid #dce1e7}
 .stock-movement:last-child{border-radius:0 0 11px 11px}
@@ -113,13 +128,13 @@
 #stock-entry-form [hidden],#stock-count-form [hidden]{display:none}
 @media(max-width:1280px){.stock-page>.stock-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:700px){
-  .stock-list-head,.stock-movement-head{padding:12px}
+  .stock-list-head{padding:12px}
   .stock-list-head .stock-filters{flex:1 1 100%;justify-content:flex-start}
   .stock-list-head .stock-filters .search{flex:1 1 190px}
   .stock-list-head .stock-filters select{flex:1 1 145px}
   .stock-list-head .stock-filters :is(.search,select){height:40px;font-size:16px}
 }
-@media(pointer:coarse){.stock-list-head .stock-filters :is(.search,select),.stock-table .stock-actions button,.stock-movement-date{min-height:44px}}
+@media(pointer:coarse){.stock-list-head .stock-filters :is(.search,select),.stock-table .stock-actions button{min-height:44px}}
 
 /* Keep the title, tabs and active toolbar together as the toolbar wraps. */
 .master-data-page>.master-sticky-header{

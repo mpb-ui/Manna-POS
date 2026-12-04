@@ -2,8 +2,8 @@ const masterNames = new Intl.Collator('id-ID', { numeric: true, sensitivity: 'ba
 export const compareMasterNames = masterNames.compare;
 
 /** Per-account list preferences. Only filter controls are stored, never editor drafts. */
-export function createMasterFilters({identity,storage=()=>globalThis.sessionStorage}){
-  const memory=new Map(),key=id=>'manna-master-filters-v1:'+id;
+export function createMasterFilters({identity,storage=()=>globalThis.sessionStorage,storageKey='manna-master-filters-v1'}){
+  const memory=new Map(),key=id=>storageKey+':'+id;
   function data(){
     const id=identity();if(!id)return {};
     if(!memory.has(id)){
