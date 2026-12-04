@@ -172,6 +172,7 @@ test('Mutasi Stok memuat hasil dan mempertahankan ketiga filter tanpa menimpa Da
   assert.equal(await search.evaluate(node => node === document.activeElement && node.selectionStart === 3), true);
 
   await page.locator('[data-view=pos]').click();
+  await page.locator('#product-search').waitFor();
   await openStock();
   assert.deepEqual(await values(), [nextMovementDay, posterCategory, 'qa-alb']);
   await page.reload();
