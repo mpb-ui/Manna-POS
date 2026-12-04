@@ -1,4 +1,4 @@
-import { exclusiveFinishingType, groupFinishingDisplay, groupFinishingTypes } from './finishing-types.js';
+import { exclusiveFinishingType, finishingReferences, groupFinishingDisplay, groupFinishingTypes } from './finishing-types.js';
 import { activeFinishing } from './finishing-availability.js';
 import { calculateFinishingQuantity, finishingQuantitySource, finishingRateForUnits, finishingUnit } from './finishing-pricing.js';
 import { purchaseUnit } from './product-pricing.js';
@@ -68,7 +68,7 @@ const laminatingFirst = (a, b) => Number(b.id === 'LAMINATING') - Number(a.id ==
 export function printFinishingSections(product, section, h, {
   outdoor = false, legacyLine = false, previous = [], masterFinishings = product.finishing || [], displayOrder
 } = {}) {
-  const master = new Map(masterFinishings.map(finish => [finish.id, finish]));
+  const master = finishingReferences(masterFinishings);
   const finishes = (product.finishing || []).filter(finish => activeFinishing(finish) && activeFinishing(master.get(finish.id) ?? finish));
   const missing = previous.filter(saved => !finishes.some(finish => finish.id === saved.id));
   if (!finishes.length && !missing.length) return '';

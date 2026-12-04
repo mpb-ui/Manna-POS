@@ -20,6 +20,22 @@ export function validateFinishingType(value, fallback = 'FINISHING') {
 }
 export const finishingTypeLabel = finishing => FINISHING_TYPES.find(type => type.id === finishingType(finishing)).label;
 export const exclusiveFinishingType = type => type === 'CUTTING' || type === 'LAMINATING';
+
+export function finishingRecords(finishings, { id, code }) {
+  return finishings.filter(item => !item.deletedAt && item.id === id && (code === undefined || (item.code ?? '') === code));
+}
+
+export function finishingRecordVersionKey({ id, code }) {
+  return `finishings/${encodeURIComponent(id)}/${encodeURIComponent(code ?? '')}`;
+}
+
+// Existing product IDs resolve to the first Master Data record with that ID.
+export function finishingReferences(finishings) {
+  const byId = new Map();
+  for (const item of finishings) if (!byId.has(item.id)) byId.set(item.id, item);
+  return byId;
+}
+
 export function groupFinishingTypes(finishings) {
   return FINISHING_TYPES.map(type => ({...type,items:finishings.filter(item=>finishingType(item)===type.id)})).filter(group=>group.items.length);
 }

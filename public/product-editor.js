@@ -7,7 +7,7 @@ import { purchaseMultiple } from './product-pricing.js';
 import { usesPrintRollRules } from './outdoor-sizing.js';
 import { PAPER_PRODUCT_TABS, isPaperProductCategory } from './paper-product-tabs.js';
 import { isMerchandise, PRODUCT_KIND, supportsProductKind } from './product-kind.js';
-import { groupFinishingTypes } from './finishing-types.js';
+import { finishingReferences, groupFinishingTypes } from './finishing-types.js';
 
 const productKinds = [
   { value: PRODUCT_KIND.PRODUCTION, label: 'Jasa produksi' },
@@ -431,7 +431,7 @@ export function openProductEditor(ctx, product = null) {
         };
       }) : [];
       const checkedFinishings = new Set([...form.querySelectorAll('[name=finishingId]:checked')].map(input => input.value));
-      const finishingIds = groupFinishingTypes(state.finishings.filter(item => checkedFinishings.has(item.id)))
+      const finishingIds = groupFinishingTypes([...finishingReferences(state.finishings).values()].filter(item => checkedFinishings.has(item.id)))
         .flatMap(group => group.items.map(item => item.id));
       const payload={productEditorVersion:1,productKind:selectedKind(),sku:el('sku').value.trim(),name:el('name').value.trim(),category:el('category').value,paperProductTab:el('paperProductTab').disabled?null:el('paperProductTab').value,a3Popular:!el('a3Popular').disabled&&el('a3Popular').checked,saleUnit:normalizeSaleUnit(el('saleUnit').value),widths:el('widths').disabled?[]:readWidths(),machineIds:el('machineId').value?[el('machineId').value]:[],note:el('note').value,
         active:el('active').checked,featured:el('featured').checked,minimumEnabled:el('minimumEnabled').checked,minimumQuantity:Number(el('minimumQuantity').value),purchaseMultiple:multipleActive?multipleValue:1,sheetCalculatorEnabled:el('sheetCalculatorEnabled').checked,sheetProfileId:el('sheetProfileId')?.value || '',retailAtK:el('retailAtK').value==='true',atkGroup:el('atkGroup').value,

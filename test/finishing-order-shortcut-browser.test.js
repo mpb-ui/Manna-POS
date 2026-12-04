@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import { finishingRecordVersionKey, FINISHING_TYPES } from '../public/finishing-types.js';
+import { repairFinishingIdentity } from '../scripts/repair-finishing-identity.js';
+import {
+  cuttingCode, cuttingName, fixtureMapping, sharedFinishingId, smallCuttingCode, smallCuttingName, startLegacyFinishingStage, stickerProductId
+} from './helpers/legacy-finishing.js';
 import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-server.js';
 
 const executablePath = process.env.TEST_STOCK_SCAN_CHROME;
@@ -182,6 +187,189 @@ test('Master Data mengurutkan tiga tipe, pratinjau langsung, dan katalog Kasir m
     const chosen = form.locator(`[data-finishing-type="${type}"] input:checked`);
     assert.deepEqual(await chosen.evaluateAll(inputs => inputs.map(input => input.value)), expected);
   }
+  assert.deepEqual(errors, []);
+});
+
+test('katalog legacy menampilkan kedua record dan menyimpan kode dari versi saat form dibuka', browserTest, async t => {
+  const { base, pool } = await startLegacyFinishingStage(t, process.env.TEST_SECURITY_DATABASE_URL);
+  const owner = await stockTestLogin(base);
+  const other = await stockTestLogin(base);
+  const getCatalog = async () => (await owner.ok('/api/data-refresh?view=master&section=catalog')).data;
+  const initial = await getCatalog();
+  const product = initial.allProducts.find(row => row.id === stickerProductId);
+  const browser = await openBrowser(t);
+  const page = await pageFor(browser, base, owner, { fastRevision: true });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const dialog = page.locator('dialog[open]');
+  const verifyPos = async () => {
+    const pos = await openProduct(page, product);
+    const cutting = pos.getByRole('radiogroup', { name: 'Cutting', exact: true });
+    assert.equal(await cutting.getByText(cuttingName, { exact: true }).count(), 1);
+    assert.equal(await cutting.getByText(smallCuttingName, { exact: true }).count(), 0);
+    const card = cutting.locator(`label:has(input[value="${sharedFinishingId}"])`);
+    assert.match(await card.innerText(), /5[.\s]200/);
+    await pos.getByRole('button', { name: 'Tutup konfigurasi' }).click();
+  };
+  await verifyPos();
+
+  await page.locator('[data-view=master]').click();
+  const editProduct = async () => {
+    await page.locator('[data-master-tab=products]').click();
+    await page.locator(`[data-edit-product="${product.id}"]`).click();
+    await dialog.getByRole('tab', { name: 'Kebutuhan Produksi' }).click();
+    const main = dialog.locator('.finishing-master-option').filter({ has: page.getByText(cuttingName, { exact: true }) });
+    const smaller = dialog.locator('.finishing-master-option').filter({ has: page.getByText(smallCuttingName, { exact: true }) });
+    assert.ok(await main.locator('input').isChecked());
+    assert.equal(await smaller.locator('input').isChecked(), false);
+    return smaller.locator('input');
+  };
+  assert.ok(await (await editProduct()).isDisabled());
+  await dialog.locator('.detail-close').click();
+  await page.locator('[data-master-tab=finishings]').click();
+  const openOrder = () => page.getByRole('button', { name: 'Atur Urutan POS', exact: true }).click();
+  const list = dialog.locator('.finishing-order-rows');
+  const preview = dialog.locator('[data-finishing-order-preview]');
+  const byCode = code => list.locator(`[data-finishing-order-code="${code}"]`);
+  const previewCards = preview.locator('[data-finishing-preview-code]');
+  const visibleCodes = () => previewCards.evaluateAll(cards => cards.map(card => card.dataset.finishingPreviewCode));
+  const correctPreview = async data => {
+    for (const { id, label } of FINISHING_TYPES) {
+      const rows = data.finishings.filter(row => row.type === id);
+      const tab = dialog.getByRole('tab', { name: label, exact: true });
+      await tab.click();
+      assert.equal(await tab.locator('[data-finishing-tab-count]').textContent(), String(rows.length));
+      assert.equal(await list.locator('[data-finishing-order-id]').count(), rows.length);
+      const active = rows.filter(row => row.active !== false).map(row => row.code).sort();
+      assert.deepEqual((await visibleCodes()).sort(), active);
+      assert.equal(await dialog.locator('[data-finishing-preview-count]').textContent(), `${active.length} aktif`);
+      assert.equal(await preview.locator('.print-finish-option').first().innerText(), 'Tanpa ' + label);
+    }
+    await dialog.getByRole('tab', { name: 'Cutting', exact: true }).click();
+  };
+  await openOrder();
+  await correctPreview(initial);
+  assert.match(await byCode(cuttingCode).innerText(), /ID duplikat/);
+  assert.match(await byCode(smallCuttingCode).innerText(), /ID duplikat/);
+  assert.match(await byCode('QA-CUT-INACTIVE').innerText(), /Nonaktif/);
+  assert.equal(await byCode('QA-CUT-ARCHIVED').count(), 0);
+  await shot(dialog, '08-identitas-finishing-legacy');
+  await byCode(cuttingCode).getByRole('button', { name: 'Naikkan ' + cuttingName, exact: true }).click();
+  assert.deepEqual((await visibleCodes()).slice(0, 2), [cuttingCode, smallCuttingCode]);
+  const [orderSaved] = await Promise.all([
+    page.waitForResponse(res => new URL(res.url()).pathname === '/api/finishings/display-order'),
+    dialog.getByRole('button', { name: 'Simpan Urutan', exact: true }).click()
+  ]);
+  assert.equal(orderSaved.status(), 200);
+  await dialog.waitFor({ state: 'hidden' });
+
+  const openEdit = async code => {
+    await page.locator(`[data-finishing-edit-code="${code}"]`).click();
+    assert.equal(await dialog.locator('input[name=code]').inputValue(), code);
+  };
+  const submit = code => Promise.all([
+    page.waitForResponse(res => res.request().method() === 'PUT' && new URL(res.url()).searchParams.get('originalFinishingCode') === code),
+    dialog.getByRole('button', { name: 'Simpan Finishing', exact: true }).click()
+  ]).then(([response]) => response);
+  await openEdit(smallCuttingCode);
+  assert.equal(currency(await dialog.locator('input[name=price]').inputValue()), 7100);
+  await dialog.locator('.detail-close').click();
+  await openEdit(cuttingCode);
+  assert.equal(currency(await dialog.locator('input[name=price]').inputValue()), 5200);
+  const renamedCode = cuttingCode + '-EDIT';
+  await dialog.locator('input[name=code]').fill(renamedCode);
+  const edited = await submit(cuttingCode);
+  assert.equal(edited.status(), 200, await edited.text());
+  const editedBody = await edited.json();
+  assert.equal(editedBody.id, sharedFinishingId);
+  assert.equal(editedBody.code, renamedCode);
+  await page.locator(`[data-finishing-edit-code="${renamedCode}"]`).waitFor();
+  await page.locator('#toast').getByText('Finishing berhasil disimpan', { exact: true }).waitFor();
+  await page.locator('#master-search').fill(renamedCode);
+  await shot(page, '09-edit-kode-berhasil');
+  await page.locator('#master-search').fill('');
+  await openEdit(renamedCode);
+  await dialog.locator('input[name=code]').fill(cuttingCode);
+  assert.equal((await submit(renamedCode)).status(), 200);
+  await page.locator(`[data-finishing-edit-code="${cuttingCode}"]`).waitFor();
+
+  if (pool) {
+    // Persist the restored fixture's product snapshots through the normal catalog transaction.
+    const restored = await getCatalog();
+    await owner.ok('/api/finishings/display-order', 'PUT', { groups: restored.finishingDisplayOrder }, {
+      headers: { 'X-Manna-Record-Version': restored.recordVersions['finishings/display-order'] }
+    });
+    const { status, linkedProducts } = await repairFinishingIdentity(pool, fixtureMapping, { apply: true });
+    assert.deepEqual({ status, linkedProducts }, { status: 'applied', linkedProducts: fixtureMapping.expectedLinkedProducts });
+    const notice = page.locator('.toast-card[data-state=refresh]');
+    await notice.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await notice.waitFor({ state: 'hidden' });
+    const secondary = await editProduct();
+    assert.ok(await secondary.isEnabled());
+    assert.notEqual(await secondary.getAttribute('value'), sharedFinishingId);
+    await dialog.locator('.detail-close').click();
+    await page.locator('[data-master-tab=finishings]').click();
+  }
+  const current = await getCatalog();
+  const currentProduct = current.allProducts.find(row => row.id === product.id);
+  assert.deepEqual(currentProduct.finishingIds, product.finishingIds);
+  await openOrder();
+  await correctPreview(current);
+  assert.deepEqual((await visibleCodes()).slice(0, 2), [cuttingCode, smallCuttingCode]);
+  assert.equal(await byCode(cuttingCode).getAttribute('data-finishing-order-id'), sharedFinishingId);
+  if (pool) assert.doesNotMatch(await byCode(smallCuttingCode).innerText(), /ID duplikat/);
+  for (const width of [1440, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: width > 768 ? 940 : 844 });
+    const bounds = await dialog.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width);
+    for (const region of [list, preview]) {
+      const size = await region.evaluate(el => ({
+        width: el.clientWidth, height: el.clientHeight, scrollWidth: el.scrollWidth, scrollHeight: el.scrollHeight
+      }));
+      const detail = `Viewport ${width} px, ${region === list ? 'daftar' : 'pratinjau'} ${JSON.stringify(size)}`;
+      assert.ok(size.scrollWidth <= size.width + 1, detail);
+      if (region === list || width <= 390) assert.ok(size.scrollHeight > size.height, detail);
+      const last = region.locator(':scope > *').last();
+      await last.scrollIntoViewIfNeeded();
+      assert.ok(await last.evaluate(el => {
+        const row = el.getBoundingClientRect(), container = el.parentElement.getBoundingClientRect();
+        return row.top >= container.top - 1 && row.bottom <= container.bottom + 1;
+      }), detail);
+      await region.evaluate(el => { el.scrollTop = 0; });
+    }
+    if (width === 1440) await shot(dialog, '10-pratinjau-pos-desktop');
+    if (width === 390) {
+      await dialog.locator('.finishing-order-preview-heading').scrollIntoViewIfNeeded();
+      await shot(dialog.locator('.finishing-order-preview'), '11-pratinjau-pos-mobile');
+    }
+  }
+  await dialog.getByRole('button', { name: 'Batal', exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 940 });
+  const currentRow = current.finishings.find(row => row.code === cuttingCode);
+  const openedVersion = current.recordVersions[finishingRecordVersionKey(currentRow)];
+  const beforeRevision = (await owner.ok('/api/data-revisions?view=master')).counters.finishings;
+  await openEdit(cuttingCode);
+  await dialog.locator('input[name=code]').fill(renamedCode);
+  const observed = page.waitForResponse(async res => new URL(res.url()).pathname === '/api/data-revisions'
+    && (await res.json()).counters.finishings > beforeRevision);
+  const changedName = cuttingName + ' Revisi';
+  await other.ok(`/api/finishings/${sharedFinishingId}?originalFinishingCode=${cuttingCode}`, 'PUT', {
+    ...currentRow, name: changedName
+  }, { headers: { 'X-Manna-Record-Version': openedVersion } });
+  await observed;
+  assert.equal(await dialog.locator('input[name=code]').inputValue(), renamedCode);
+  const conflict = await submit(cuttingCode);
+  assert.equal(conflict.status(), 409);
+  assert.equal(conflict.request().headers()['x-manna-record-version'], openedVersion);
+  assert.equal((await conflict.json()).code, 'STALE_MASTER_DATA');
+  await page.locator('#toast').getByText('Data ini telah diperbarui oleh pengguna lain. Periksa perubahan sebelum menyimpan.', { exact: true }).waitFor();
+  assert.equal(await dialog.locator('input[name=code]').inputValue(), renamedCode);
+  await shot(page, '12-proteksi-edit-bersamaan');
+  await dialog.locator('.detail-close').click();
+  const pending = page.locator('.toast-card[data-state=refresh]');
+  await pending.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await pending.waitFor({ state: 'hidden' });
+  await page.getByText(changedName, { exact: true }).waitFor();
   assert.deepEqual(errors, []);
 });
 

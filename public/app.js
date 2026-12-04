@@ -24,7 +24,7 @@ import { createReportsUI } from './reports-ui.js';
 import { masterPanelHeader } from './page-header.js';
 import { openProductEditor } from './product-editor.js';
 import { availableVariants } from './product-variants.js';
-import { FINISHING_TYPES, finishingType, finishingTypeLabel, groupFinishingDisplay } from './finishing-types.js';
+import { FINISHING_TYPES, finishingRecords, finishingRecordVersionKey, finishingReferences, finishingType, finishingTypeLabel, groupFinishingDisplay } from './finishing-types.js';
 import { openFinishingOrder } from './finishing-order-ui.js';
 import { canUseProductFinishing } from './finishing-availability.js';
 import { normalizeSaleUnit, normalizeSaleUnitOptions, saleUnitBasis, productSaleUnit, defaultWholesaleBasis } from './sale-units.js';
@@ -226,7 +226,7 @@ async function api(path, options = {}) {
 
 function masterEditVersion(path, method) {
   if (state.view !== 'master' || !['PUT', 'PATCH', 'DELETE'].includes(method)) return undefined;
-  const match = /^\/api\/(products|materials|finishings|machines|pics)\/([^/]+)/.exec(path);
+  const match = /^\/api\/(products|materials|finishings|machines|pics)\/([^/?]+)/.exec(path);
   return match ? state.recordVersions?.[`${match[1]}/${decodeURIComponent(match[2])}`] : undefined;
 }
 
@@ -2580,7 +2580,7 @@ function renderMaster() {
   const finishingRows = state.finishings.map((finishing) => {
     const categories = finishing.categories || [];
     const categoryChips = categories.map(category => `<span class="mini-chip">${escapeHtml(category)}</span>`).join(" ");
-    return `<tr data-finishing-type="${finishingType(finishing)}" data-categories="${escapeHtml(JSON.stringify(categories))}" data-sort-category="${escapeHtml([...categories].sort((a, b) => a.localeCompare(b, "id"))[0] || "")}"><td><strong>${escapeHtml(finishing.name)}</strong><small>${escapeHtml(finishing.code)}</small></td><td>${finishingTypeLabel(finishing)}</td><td class="compact-cell">${categoryChips}</td><td>${rupiah.format(finishing.price)}</td><td>${escapeHtml({ free: "Per unit", area: "Per m²", point: "Per titik", perimeter: "Keliling", top_bottom: "Atas–bawah", left_right: "Kanan–kiri", length: "Meter lari" }[finishing.rule] || finishing.rule)}</td><td><span class="badge ${finishing.active === false ? "warn" : "ok"}">${finishing.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-finishing="${finishing.id}">Edit</button></td></tr>`;
+    return `<tr data-finishing-type="${finishingType(finishing)}" data-categories="${escapeHtml(JSON.stringify(categories))}" data-sort-category="${escapeHtml([...categories].sort((a, b) => a.localeCompare(b, "id"))[0] || "")}"><td><strong>${escapeHtml(finishing.name)}</strong><small>${escapeHtml(finishing.code)}</small></td><td>${finishingTypeLabel(finishing)}</td><td class="compact-cell">${categoryChips}</td><td>${rupiah.format(finishing.price)}</td><td>${escapeHtml({ free: "Per unit", area: "Per m²", point: "Per titik", perimeter: "Keliling", top_bottom: "Atas–bawah", left_right: "Kanan–kiri", length: "Meter lari" }[finishing.rule] || finishing.rule)}</td><td><span class="badge ${finishing.active === false ? "warn" : "ok"}">${finishing.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-finishing="${escapeHtml(finishing.id)}" data-finishing-edit-code="${escapeHtml(finishing.code)}">Edit</button></td></tr>`;
   }).join("");
   const userRows = state.users.map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong><small>@${escapeHtml(user.username)}</small>${user.pinRecoveryNeeded ? '<small class="badge warn">PIN perlu diatur Owner</small>' : ""}</td><td><span class="role-badge role-${user.role.toLowerCase()}">${escapeHtml(user.roleLabel)}</span></td><td>${user.permissions.length} permission</td><td>${escapeHtml({ all: "Semua periode", today: "Hari ini", own: "Pekerjaan sendiri" }[user.reportScope] || user.reportScope)}</td><td>${user.lastLoginAt ? dateFormat.format(new Date(user.lastLoginAt)) : "Belum pernah"}</td><td><span class="badge ${user.active === false ? "warn" : "ok"}">${user.active === false ? "NONAKTIF" : "AKTIF"}</span></td><td><button class="secondary" data-edit-user="${user.id}">Atur Akses</button></td></tr>`).join("");
   const tables = {
@@ -2607,7 +2607,11 @@ function renderMaster() {
   document.querySelector("#add-master").onclick = () => state.masterTab === "products" ? openProductForm() : state.masterTab === "materials" ? openMaterialForm() : state.masterTab === "finishings" ? openFinishingForm() : state.masterTab === "machines" ? openMachineForm() : openUserForm();
   document.querySelectorAll("[data-edit-product]").forEach((button) => button.onclick = () => openProductForm(state.allProducts.find((item) => item.id === button.dataset.editProduct)));
   document.querySelectorAll("[data-edit-material]").forEach((button) => button.onclick = () => openMaterialForm(state.materials.find((item) => item.id === button.dataset.editMaterial)));
-  document.querySelectorAll("[data-edit-finishing]").forEach((button) => button.onclick = () => openFinishingForm(state.finishings.find((item) => item.id === button.dataset.editFinishing)));
+  document.querySelectorAll("[data-edit-finishing]").forEach(button => button.onclick = () => {
+    const matches = finishingRecords(state.finishings, { id: button.dataset.editFinishing, code: button.dataset.finishingEditCode });
+    if (matches.length !== 1) return toast('Record finishing belum dapat dibedakan. Periksa ID dan kode pada Master Data.', 'error');
+    openFinishingForm(matches[0]);
+  });
   document.querySelectorAll("[data-edit-machine]").forEach((button) => button.onclick = () => openMachineForm(state.machines.find((item) => item.id === button.dataset.editMachine)));
   document.querySelectorAll("[data-edit-user]").forEach((button) => button.onclick = () => openUserForm(state.users.find((item) => item.id === button.dataset.editUser)));
   bindMasterFilters(masterFilters,state.masterTab,root,{query:'#master-search',category:'#filter-category',machine:'#filter-machine',type:'#filter-finishing-type',sortOrder:'#sort-master',promoOnly:{selector:'#filter-promo',toggle:true}},(filters,event)=>{
@@ -2776,6 +2780,10 @@ function finishingTierRowHtml(tier = {}) {
 }
 
 function openFinishingForm(finishing = null) {
+  const version = finishing ? state.recordVersions?.[finishingRecordVersionKey(finishing)] : undefined;
+  if (finishing && !version) return toast('Muat ulang Master Data sebelum mengedit finishing ini.', 'error');
+  const editPath = finishing ? `/api/finishings/${encodeURIComponent(finishing.id)}?originalFinishingCode=${encodeURIComponent(finishing.code ?? '')}` : '/api/finishings';
+  const canArchive = finishing && finishingRecords(state.finishings, { id: finishing.id }).length === 1 ? finishing : null;
   const categories = productCategories().filter(([id]) => id !== "all").map(([, label]) => label);
   const tariffOptions = [['free','Unit'], ['sheet','Lembar'], ['length','Meter lari'], ['area','Meter persegi (m²)'], ['point','Titik']];
   const currentRule = finishing?.rule || 'free';
@@ -2791,8 +2799,8 @@ function openFinishingForm(finishing = null) {
     <label class="field hidden" data-finishing-size-rule><span>Dasar ukuran</span><select name="sizeRule">${options(FINISHING_SIZE_RULES, currentRule)}</select></label>
     <div class="field full"><div class="builder-head"><span>Harga grosir finishing (opsional)</span><button type="button" class="text-button" id="add-finishing-tier">+ Tingkat Grosir</button></div><small>Berdasarkan jumlah finishing per item pesanan, sesuai dasar perhitungan. Di luar rentang grosir, gunakan harga biasa. Maksimal 10 tingkat.</small><div id="finishing-tiers">${(finishing?.priceTiers || []).map(finishingTierRowHtml).join("")}</div></div>
     <div class="field full"><span>Kategori yang sesuai *</span><div class="category-checks">${categories.map(category => `<label><input type="checkbox" name="category" value="${escapeHtml(category)}" ${finishing?.categories?.includes(category) ? "checked" : ""}><span>${escapeHtml(category)}</span></label>`).join("")}</div><small>Finishing tersedia untuk produk dalam kategori yang dipilih.</small></div>
-  </div><div class="form-footer">${switchHtml("active", finishing?.active !== false)}${deleteButtonHtml(finishing, "Finishing")}<button class="primary" type="submit">Simpan Finishing</button></div></form>`);
-  bindDeleteRecord(detail, finishing, "finishings", "Finishing", "finishings");
+  </div><div class="form-footer">${switchHtml("active", finishing?.active !== false)}${deleteButtonHtml(canArchive, "Finishing")}<button class="primary" type="submit">Simpan Finishing</button></div></form>`);
+  bindDeleteRecord(detail, canArchive, "finishings", "Finishing", "finishings");
   const form = detail.querySelector("#finishing-form");
   const syncSizeRule = () => {
     const {quantitySource, tariffRule:tariff, sizeRule} = form.elements;
@@ -2827,7 +2835,11 @@ function openFinishingForm(finishing = null) {
         min: row.querySelector("[data-finishing-min]").value, max: row.querySelector("[data-finishing-max]").value,
         price: row.querySelector("[data-finishing-tier-price]").value.trim() === "" ? "" : parseMoney(row.querySelector("[data-finishing-tier-price]").value)
       })));
-      await api(finishing ? `/api/finishings/${finishing.id}` : "/api/finishings", { method: finishing ? "PUT" : "POST", body: JSON.stringify(payload) });
+      await api(editPath, {
+        method: finishing ? "PUT" : "POST",
+        headers: version ? { 'X-Manna-Record-Version': version } : undefined,
+        body: JSON.stringify(payload)
+      });
       dialog.close(); await load(); state.view = "master"; state.masterTab = "finishings"; render(); toast("Finishing berhasil disimpan");
     } catch (error) { toast(error.message, "error"); }
   };
@@ -2897,7 +2909,22 @@ function finishingRowHtml(item = {}) {
 function finishingOptionsHtml(category, selectedIds, current) {
   const context = { category, categoryId: categoryId(category), current };
   const options = state.finishings.filter(item => canUseProductFinishing(item, context));
-  return options.length ? groupFinishingDisplay(options, state.finishings, state.finishingDisplayOrder).map(group => `<fieldset class="finishing-type-group" data-finishing-type="${group.id}"><legend>${group.label}</legend><div class="finishing-type-grid">${group.items.map((item) => `<label class="finishing-master-option"><input type="checkbox" name="finishingId" value="${escapeHtml(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><span><strong>${escapeHtml(item.name)}</strong><small>${item.price ? rupiah.format(item.price) : "Gratis"} · ${escapeHtml({ free: "per unit", area: "per m²", point: "per titik", perimeter: "keliling", top_bottom: "atas–bawah", left_right: "kanan–kiri", length: "meter lari" }[item.rule] || item.rule)}</small></span></label>`).join("")}</div></fieldset>`).join("") : '<p class="empty-inline">Belum ada finishing aktif yang sesuai. Atur melalui tab Finishing.</p>';
+  if (!options.length) return '<p class="empty-inline">Belum ada finishing aktif yang sesuai. Atur melalui tab Finishing.</p>';
+  const references = finishingReferences(state.finishings);
+  return groupFinishingDisplay(options, state.finishings, state.finishingDisplayOrder).map(group => {
+    const choices = group.items.map(item => {
+      const selectable = references.get(item.id) === item;
+      const checked = selectedIds.has(item.id) ? 'checked' : '';
+      const rule = { free: 'per unit', area: 'per m²', point: 'per titik', perimeter: 'keliling',
+        top_bottom: 'atas–bawah', left_right: 'kanan–kiri', length: 'meter lari' }[item.rule] || item.rule;
+      return `<label class="finishing-master-option">
+        <input type="checkbox" value="${escapeHtml(item.id)}" ${selectable ? `name="finishingId" ${checked}` : 'disabled'}>
+        <span><strong>${escapeHtml(item.name)}</strong>
+          <small>${item.price ? rupiah.format(item.price) : 'Gratis'} · ${escapeHtml(rule)}</small>
+          ${selectable ? '' : '<small>Perlu pemetaan ID di Master Data</small>'}</span></label>`;
+    });
+    return `<fieldset class="finishing-type-group" data-finishing-type="${group.id}"><legend>${group.label}</legend><div class="finishing-type-grid">${choices.join('')}</div></fieldset>`;
+  }).join('');
 }
 
 function minimumSettingsHtml(product) {

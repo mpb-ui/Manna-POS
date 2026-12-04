@@ -246,12 +246,17 @@
 }
 
 .master-dialog:has(#finishing-order-form) { width:min(1040px,calc(100vw - 24px)); max-width:calc(100vw - 24px); }
-.finishing-order-tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:16px; }
+.finishing-order-tabs { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--line); margin-bottom:16px; }
 .finishing-order-tabs button {
-  flex:0 1 auto; padding:10px 14px; border:0; border-bottom:2px solid transparent;
+  display:inline-flex; align-items:center; gap:6px; padding:10px 14px; border:0; border-bottom:2px solid transparent;
   background:transparent; color:var(--muted); font:inherit; font-weight:700;
 }
 .finishing-order-tabs button[aria-selected=true] { color:var(--blue); border-bottom-color:var(--blue); }
+.finishing-order-count {
+  flex:none; padding:2px 6px; background:#E8EEF6; color:#334966; border-radius:999px;
+  font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap;
+}
+.finishing-order-tabs button[aria-selected=true] .finishing-order-count { background:#E9F1FE; color:#085ACF; }
 .finishing-order-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:18px; margin-bottom:16px; }
 .finishing-order-help { margin:0 0 10px; font-size:12px; color:var(--muted); }
 .finishing-order-rows {
@@ -273,12 +278,14 @@
 .finishing-order-move { display:flex; gap:3px; }
 .finishing-order-move .secondary { width:30px; min-width:30px; min-height:32px; padding:0; font-size:16px; }
 .finishing-order-preview { min-width:0; align-self:start; padding:12px; background:#F7F9FC; border:1px solid var(--line); border-radius:10px; }
-.finishing-order-preview h3 { margin:0 0 6px; font-size:14px; }
+.finishing-order-preview-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+.finishing-order-preview h3 { margin:0; font-size:14px; }
 .finishing-order-preview .print-finish-options { max-height:min(48dvh,420px); overflow:auto; }
 .finishing-order-preview .print-finish-option { cursor:default; }
 .finishing-order-preview-default { background:#E9F1FE; color:#0A68F4; border-color:#0A68F4; }
 .finishing-order-preview .empty-inline { grid-column:1 / -1; }
 @media(max-width:780px) {
+  .finishing-order-tabs button { padding:9px 4px; gap:4px; font-size:13px; }
   .finishing-order-layout { grid-template-columns:minmax(0,1fr); gap:10px; }
   .finishing-order-rows { max-height:32dvh; }
   .finishing-order-rows > [data-finishing-order-id] { gap:5px; }
