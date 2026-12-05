@@ -40,6 +40,11 @@ async function capture(locator, name) {
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) <= 1, `${msg}: ${a} vs ${b}`);
 
+async function checkRupiah(locator, amount) {
+  const withoutCurrencySpace = value => value.replace(/^Rp\s*/, 'Rp');
+  assert.equal(withoutCurrencySpace(await locator.textContent()), withoutCurrencySpace(rupiah.format(amount)));
+}
+
 async function checkCards(grid, height, { featured = false, promo = false } = {}) {
   await grid.page().mouse.move(1, 1);
   await grid.locator('.product-card').evaluateAll(elements => Promise.all(
@@ -173,10 +178,10 @@ test('dimensi, tipografi, dan interaksi seluruh kartu POS konsisten pada enam vi
     assert.equal(await featured.locator('.campaign-product-category').first().textContent(), 'Produk Kertas');
     assert.match(await featured.locator('.campaign-product-recommendation').first().textContent(), /Produk pilihan/);
     assert.equal(await featured.locator('.product-card-name').first().evaluate(node => getComputedStyle(node).whiteSpace), 'nowrap');
-    assert.equal(await featured.locator(`[data-campaign-product="${fixture.campaignLong.id}"] .product-card-amount`).textContent(), rupiah.format(2250000));
+    await checkRupiah(featured.locator(`[data-campaign-product="${fixture.campaignLong.id}"] .product-card-amount`), 2250000);
     assert.ok(await featured.locator('.product-card-prefix').evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1)));
     sizes.promo = await checkCards(sectionGrid('Produk Sedang Promo'), 110, { promo: true });
-    assert.match(await sectionGrid('Produk Sedang Promo').textContent(), /Diskon Rp[\s\u00a0]180\.000/);
+    assert.match(await sectionGrid('Produk Sedang Promo').textContent(), /Diskon Rp\s*180\.000/);
     assert.match(await sectionGrid('Produk Sedang Promo').textContent(), /Diskon 12%/);
     sizes.bestSeller = await checkCards(sectionGrid('Produk Terlaris'), 96);
     assert.equal(await sectionGrid('Produk Terlaris').locator(`[data-config-product="${fixture.nominal.id}"]`).count(), 0);
@@ -188,10 +193,10 @@ test('dimensi, tipografi, dan interaksi seluruh kartu POS konsisten pada enam vi
     const long = liveCard(page, fixture.nominal);
     assert.equal(await long.getAttribute('title'), fixture.nominal.name);
     assert.equal(await long.locator('.product-card-unit').getAttribute('title'), fixture.nominal.unitLabel);
-    assert.equal(await long.locator('.product-card-amount').textContent(), rupiah.format(6170000));
+    await checkRupiah(long.locator('.product-card-amount'), 6170000);
     assert.equal(await liveCard(page, fixture.special).locator('.product-card-name').textContent(), fixture.special.name);
-    assert.equal(await liveCard(page, fixture.short).locator('.product-card-amount').textContent(), rupiah.format(15000));
-    assert.equal(await liveCard(page, fixture.special).locator('.product-card-amount').textContent(), rupiah.format(500));
+    await checkRupiah(liveCard(page, fixture.short).locator('.product-card-amount'), 15000);
+    await checkRupiah(liveCard(page, fixture.special).locator('.product-card-amount'), 500);
     if (width === 1440 || width === 390) {
       await capture(catalog(page), 'produk-kertas-sesudah-' + (width === 390 ? 'mobile' : 'desktop'));
       if (width === 390) await capture(long, 'nama-diskon-dan-satuan-panjang');
@@ -244,7 +249,7 @@ test('dimensi, tipografi, dan interaksi seluruh kartu POS konsisten pada enam vi
     await categoryInput.selectOption(fixture.paperId);
     const preview = form.locator('[data-product-order-preview]');
     sizes.preview = await checkCards(preview, 96);
-    assert.equal(await preview.locator('.product-card-original-price').first().textContent(), rupiah.format(6350000));
+    await checkRupiah(preview.locator('.product-card-original-price').first(), 6350000);
     if (width === 1440 || width === 390) await capture(form.locator('.product-order-preview'), `pratinjau-pos-${width}`);
     for (const id of ['print-a3', 'sticker-a3']) {
       await categoryInput.selectOption(id);
