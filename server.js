@@ -25,7 +25,8 @@ import { registerOrderCustomer, CUSTOMER_DIRECTORY_VERSION } from './lib/custome
 import { DTF_MERCHANDISE_VERSION } from './lib/dtf-catalog.js';
 import { productDisplayGroup } from './public/product-display-order.js';
 import { retainProductDisplayOrder, saveProductDisplayOrder } from './lib/product-display-order.js';
-import { PRODUCT_KIND, supportsProductKind } from './public/product-kind.js';
+import { legacyQuickSale, PRODUCT_KIND, supportsProductKind } from './public/product-kind.js';
+import { designServiceAvailable } from './public/product-design-service.js';
 import { normalizeMinimum, normalizePurchaseMultiple, normalizeWholesaleBasis, normalizeProductTiers, minimumError } from './public/product-pricing.js';
 import { registerGoodsReturnRoutes } from "./lib/goods-return-routes.js";
 import { invoiceCode, INVOICE_NUMBER_VERSION } from "./lib/invoice-numbers.js";
@@ -51,7 +52,7 @@ import { registerPayrollRoutes } from "./lib/payroll-routes.js";
 import crypto from "node:crypto";
 import express from "express";
 import { addCategory, renameCategory, deleteCategory, reorderCategories, categoryKey, materialCategoryLabels, savePic, deletePic } from "./lib/catalog-settings.js";
-import { allowedNextStatus, STATUS, STATUS_LABEL } from "./lib/domain.js";
+import { allowedNextStatus, assertDesignServiceSelection, STATUS, STATUS_LABEL } from "./lib/domain.js";
 import { Store, stockScanStaffRows } from "./lib/store.js";
 import { registerInventoryCycle } from "./lib/inventory-cycle-routes.js";
 import { assertStockWritable, inventoryCycleView } from "./lib/inventory-cycle.js";
@@ -125,6 +126,7 @@ function audit(state, user, action, description, metadata = {}) {
 
 function sanitizeProduct(product, user) {
   const copy = structuredClone(product);
+  copy.designServiceEnabled = designServiceAvailable(product);
   if (!hasPermission(user, "reports.cost") && !hasPermission(user, "master.products")) {
     delete copy.baseCost;
     delete copy.dtfShirtCosts;
@@ -636,9 +638,7 @@ function saveProduct(state, body, current = null) {
   if (productKind && !Object.values(PRODUCT_KIND).includes(productKind)) throw new Error("Jenis produk tidak valid");
   const merchandise = productKind === PRODUCT_KIND.MERCHANDISE;
   if (merchandise && priceBasis !== "unit") throw new Error("Barang dagangan harus memakai satuan jual per unit");
-  const legacyQuickSale = ["akrilik", "stempel"].includes(categoryId)
-    || (supportsKind && current?.category === category && current.quickSale === true);
-  const quickSale = !productKind && priceBasis === "unit" && legacyQuickSale;
+  const quickSale = legacyQuickSale(categoryId, category, priceBasis, productKind, current);
   const simpleSale = retailAtK || merchandise || quickSale;
   const atkGroup = categoryId === "atk" ? (ATK_GROUPS.includes(text(body.atkGroup)) ? text(body.atkGroup) : "Peralatan lainnya") : "";
   const barcode = categoryId === "atk" ? text(body.barcode === undefined ? current?.barcode : body.barcode) : "";
@@ -764,6 +764,12 @@ function saveProduct(state, body, current = null) {
   while (!current && state.products.some(row => row.id === productId)) productId = `prd-${crypto.randomUUID()}`;
   const product = { id: productId, sku, name, category, retailAtK, quickSale, atkGroup, barcode, baseCost, price, priceBasis, priceBasisLabel, saleUnit, unitName: saleUnit, unitLabel: unitLabels[saleUnit] || `/${saleUnit}`, ...rollSettings, billingIncrement: ["lf-poster", "lf-sticker"].includes(categoryId) ? 0.1 : Number(current?.billingIncrement || 0.5), areaPerUnit: Number(current?.areaPerUnit || 0), note: text(body.note), featured: Boolean(body.featured), recommendation: text(body.recommendation) || "Produk pilihan", active: body.active !== false, ...minimum, purchaseMultiple, wholesaleBasis, wholesaleEnabled: Boolean(body.wholesaleEnabled), priceTiers: normalizeTiers({...body,wholesaleBasis}, price), discount: normalizeDiscount(body), materialSources, hasMaterialVariants, materialVariants, subVariants, subVariantLabel: subVariants.length ? text(body.subVariantLabel || current?.subVariantLabel || "Sub-varian").slice(0, 80) : "", machineIds, finishingIds, finishing, templateProduct: Boolean(current?.templateProduct), sizeVariants, designTemplates: current?.designTemplates || [], fixedSizeVariants, groupedProduct: Boolean(current?.groupedProduct), choiceGroups, cardPrice: Number(current?.cardPrice || 0), a3Kind, a3Popular, a3ReadyType: null, a3ReadyGroup: null, a3Family: preserveLegacy ? current?.a3Family : null, a3Variant: preserveLegacy ? current?.a3Variant : null, a3Size: preserveLegacy ? current?.a3Size : null, a3Side: preserveLegacy ? current?.a3Side : null, dtfShirt: Boolean(current?.dtfShirt), dtfPackages: current?.dtfPackages || [] };
   product.productKind = productKind;
+  if (body.designServiceEnabled !== undefined && typeof body.designServiceEnabled !== "boolean") {
+    throw new Error("Pengaturan Tersedia Jasa Design harus bernilai aktif atau nonaktif.");
+  }
+  product.designServiceEnabled = designServiceAvailable({
+    ...product, designServiceEnabled: body.designServiceEnabled ?? current?.designServiceEnabled
+  });
   if (modern) {
     product.productEditorVersion = 1;
     product.variantType = hasMaterialVariants ? text(body.variantType ?? current?.variantType ?? "Varian Bahan") : "";
@@ -990,6 +996,7 @@ app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (re
       if(!order.confirmed && !order.paymentConfirmed)for(const item of order.items){
         const product=state.products.find(p=>p.id===item.productId);
         const issue=product && minimumError(product,item.quantity);if(issue)throw new Error(issue);
+        if (product) assertDesignServiceSelection(product, item.fileService?.id);
       }
       if (!Number.isFinite(amount) || amount < 0) throw new Error("Nominal pembayaran tidak valid");
       const outstanding = Math.max(0, order.total - order.paidAmount);
