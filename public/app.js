@@ -21,7 +21,7 @@ import {
   productCatalogMode, productCategoryId, PRODUCT_DISPLAY_ORDER_VERSION_KEY, sortProductsByDisplayOrder
 } from './product-display-order.js';
 import { openProductDisplayOrder } from './product-order-ui.js';
-import { isMerchandise, isQuickSale, PRODUCT_KIND } from './product-kind.js';
+import { isMerchandise, isQuickSale } from './product-kind.js';
 import { createSecurityUI } from './security-ui.js';
 import { createPrintHelperUI } from './print-helper-ui.js';
 import { createReportsUI } from './reports-ui.js';
@@ -59,6 +59,7 @@ import { hasPreviousLfCalculation, retainsLfDraftPrice } from "./lf-draft-pricin
 import { rollConfigurationHtml, syncRollConfigurator, bindRollDetails } from "./roll-configurator.js";
 import { printFinishingInputs, printFinishingSections, readPrintFinishings, restorePrintFinishings, bindPrintFinishings } from "./print-finishing.js";
 import { configurationSections, configurationNotes, configurationActions, bindConfigurationNotes, usesStickyQuantityFooter } from "./product-configurator.js";
+import { designServiceAvailable, designServiceIssue } from './product-design-service.js';
 import { bindShirtStockSelection } from "./dtf-stock-selection.js";
 import { MAX_DTF_VARIANTS, dtfSizeSurcharge, dtfLinePrice, dtfWholesaleTier } from "./dtf-variants.js";
 import { dtfProductEditor } from "./dtf-product-editor.js";
@@ -73,7 +74,7 @@ import { PROJECT_STAGES, sortProjectDeadlines, projectPicTone } from "./project-
 import { holdLabel } from "./hold-label.js";
 import { ensureCartIds, addCartLine, editCartLine, plainRetailLine } from "./cart.js";
 import { mountAnimatedCurrency } from "./animated-currency.js";
-import { restoreCartEditor, cartSheetDraft } from "./cart-editor.js";
+import { restoreCartEditor, restoreCartDesign, cartSheetDraft } from "./cart-editor.js";
 import { requiredPhone } from "./customer-validation.js";
 import { openPurchaseOrder } from "./po-documents.js";
 import { mountAssets, openAssetForm, openAssetDetail } from "./assets-ui.js";
@@ -805,8 +806,7 @@ function productConfigurationHtml(product) {
     previous: configurationEditingLine?.productId === product.id ? configurationEditingLine.finishing : []
   });
   const finishingError = finishing && !rollConfig ? '<p class="roll-error hidden" data-print-error role="status"></p>' : '';
-  const hasDesign = rollConfig || (product.productKind !== PRODUCT_KIND.MERCHANDISE && !product.templateProduct && product.a3Kind !== "ready");
-  return `<div class="product-config">${main}${finishing}${finishingError}${design(hasDesign ? fileServicesHtml(product) : "")}${configurationNotes()}</div>`;
+  return `<div class="product-config">${main}${finishing}${finishingError}${design(designServiceAvailable(product) ? fileServicesHtml(product) : "")}${configurationNotes()}</div>`;
 }
 
 function dtfShirtSizes(product,color) {
@@ -1167,7 +1167,9 @@ function readCurrentLine() {
   let rollPlacement = null, placementError = '';
   const old = configurationEditingLine;
   const quantity = Math.max(1, Number(document.querySelector("#quantity")?.value || 1));
-  const fileService = product.templateProduct || !document.querySelector("#design-enabled")?.checked ? fileServices[0] : fileServices.find((service) => service.id === document.querySelector('input[name="file-service"]:checked')?.value) || fileServices[0];
+  const fileService = designServiceAvailable(product) && document.querySelector("#design-enabled")?.checked
+    ? fileServices.find((service) => service.id === document.querySelector('input[name="file-service"]:checked')?.value) || fileServices[0]
+    : fileServices[0];
   const designCount = fileService.price ? Math.max(1, Math.floor(Number(document.querySelector(`[data-design-qty="${fileService.id}"]`)?.value || 1))) : 1;
   const designPerProduct = fileService.price && designFollowsProductQuantity(product);
   const fileServiceQuantity = designPerProduct ? designCount * quantity : designCount;
@@ -1535,6 +1537,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   if (!dialog.open) syncDraft(document.querySelector("#checkout"));
   configurationEditingLine = editCartId ? state.cart.find(line=>line.cartId===editCartId) : null;
   const editingLine=configurationEditingLine, token={active:true};
+  const designIssue = designServiceIssue(product, editingLine?.fileServiceId);
   state.selectedProduct = product.id;
   sheetController = null;
   shirtStockController = null;
@@ -1558,7 +1561,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   const fixedSizePrices = (product.sizeVariants || []).map(size => spandukTemplatePrintPrice(product, size.width, size.length)).filter(price => price !== null);
   const unitLabel = product.id === 'fl-280-glossy' && printConfig ? '/m lari' : product.unitLabel;
   detail.innerHTML = `<div class="detail-head configurator-head"><div class="configurator-title"><span class="product-category">${escapeHtml(product.category)}</span><h2>${escapeHtml(product.name)}</h2><p>${fixedSizePrices.length ? `Mulai dari ${rupiah.format(Math.min(...fixedSizePrices))}` : !printConfig && discountActive(product) ? `<span class="discount-badge">DISKON</span> ${escapeHtml(discountLabel(product))}` : `${rupiah.format(product.price)} ${escapeHtml(unitLabel)}`}</p></div>${stickyQuantity && sheetCalculatorKind(product) ? '<div data-sheet-entry></div>' : ''}<button type="button" class="detail-close" aria-label="Tutup konfigurasi">×</button></div>
-    <div class="detail-body configurator-body">${productConfigurationHtml(product)}</div>${stickyQuantity ? configurationActions(quantitySelectorHtml(product)) : ''}`;
+    <div class="detail-body configurator-body">${designIssue ? `<p class="operation-error" role="status">${escapeHtml(designIssue)} Pilih Simpan Tanpa Biaya Design untuk memperbarui item ini.</p>` : ''}${productConfigurationHtml(product)}</div>${stickyQuantity ? configurationActions(quantitySelectorHtml(product)) : ''}`;
   const saved = carryDraft || (editingLine ? {line:editingLine,fields:[],sheetDraft:cartSheetDraft(editingLine)} : configurationDrafts.get(product.id));
   if (saved) {
     if (product.dtfShirt) {
@@ -1567,7 +1570,10 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
     } else if (detail.querySelector(".print-finishing-grid")) {
       restorePrintFinishings(detail.querySelector(".print-finishing-grid"), saved.line);
     }
-    if(editingLine && !carryDraft) restoreCartEditor(detail,editingLine);
+    if (editingLine && !carryDraft) restoreCartEditor(detail, editingLine);
+    if (editingLine && carryDraft && !saved.fields?.some(field => field.id === 'design-enabled')) {
+      restoreCartDesign(detail, editingLine);
+    }
     (saved.fields || []).forEach(field => {
       const input = field.id ? document.getElementById(field.id) : detail.querySelector(`[${field.attribute}="${CSS.escape(field.key)}"]`);
       if (input && detail.contains(input)) {
@@ -1605,7 +1611,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
     } catch(error) { if(token.active)toast(error.message,'error'); }
     finally { if(body.isConnected)body.inert=false; if (footer?.isConnected) footer.inert=false; }
   }, saved?.sheetDraft);
-  if(editCartId) detail.querySelector('#add-item').textContent='Simpan Perubahan';
+  if (editCartId) detail.querySelector('#add-item').textContent = designIssue ? 'Simpan Tanpa Biaya Design' : 'Simpan Perubahan';
 
   configurationNotesCleanup = bindConfigurationNotes(detail);
   const switchA3 = next => { if (next) { const draft = capture(); configurationDrafts.set(product.id, draft); openProductConfigurator(next.id, draft, editCartId); } };
@@ -2430,7 +2436,14 @@ function startEditOrder(order) {
   unmountCartTotal();
   savedTemplateItems.clear();
   for (const item of order.items) if (item.templateDesign && item.itemId) savedTemplateItems.set(item.itemId, item);
-  state.cart = order.items.map(cartLineFromPricedItem);
+  state.cart = ensureCartIds(order.items.map(cartLineFromPricedItem));
+  const products = new Map(state.products.map(product => [product.id, product]));
+  for (const line of state.cart) {
+    const product = products.get(line.productId);
+    const issue = product && designServiceIssue(product, line.fileServiceId);
+    if (issue) cartRefreshIssues.set(line.cartId, issue);
+  }
+  cartReviewBlocked = cartRefreshIssues.size > 0;
   state.draft = { customerId:order.customerId || null, customerName: order.customerName || "", phone: order.phone || "", deadline: localDateTimeInput(order.deadline), fileStatus: order.fileStatus || "SIAP_CETAK", fileReadiness: order.fileReadiness || "UNCONFIRMED" };
   if (order.taxGrossUp) {
     state.draft.taxEnabled = true;

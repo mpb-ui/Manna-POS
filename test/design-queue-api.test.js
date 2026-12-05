@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomInt } from 'node:crypto';
 import test from 'node:test';
 import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-server.js';
 
@@ -14,24 +15,24 @@ const databaseUrl = process.env.TEST_DESIGN_QUEUE_DATABASE_URL || '';
 test('routing per item berlaku pada konfirmasi pertama dan menjaga pembayaran, reservasi serta pengambilan', { timeout: 45_000 }, async t => {
   const base = await startStockTestServer(t, { databaseUrl });
   const owner = await stockTestLogin(base);
+  const pin = String(randomInt(100_000, 1_000_000));
   for (const [username, role] of [['design-queue-operator', 'DESIGN'], ['design-queue-cashier', 'CASHIER']]) {
-    await owner.ok('/api/users', 'POST', { username, name: username, role, pin: '5678' });
+    await owner.ok('/api/users', 'POST', { username, name: username, role, pin });
   }
-  const designer = await stockTestLogin(base, 'design-queue-operator', '5678');
-  const cashier = await stockTestLogin(base, 'design-queue-cashier', '5678');
+  const designer = await stockTestLogin(base, 'design-queue-operator', pin);
+  const cashier = await stockTestLogin(base, 'design-queue-cashier', pin);
   assert.equal(designer.user.roleLabel, 'Operator Design');
   await owner.ok('/api/inventory/BHN-BLF', 'PATCH', { change: 40, reason: 'Fixture saldo Design dan Layout' });
   const printStock = async () => (await owner.ok('/api/stock-balances')).inventory.find(row => row.sku === 'BHN-BLF').quantity;
 
-  let invoiceSequence = 0;
-  const orderFor = (label, items, customer) => owner.ok('/api/orders', 'POST', {
-    customerName: customer?.name ?? `Pelanggan Uji ${label}`,
-    phone: customer?.phone ?? `081299257${String(++invoiceSequence).padStart(3, '0')}`,
+  const orderFor = (items, customer) => owner.ok('/api/orders', 'POST', {
+    customerName: customer?.name ?? 'FIXTURE-DESIGN-QUEUE',
+    phone: customer?.phone ?? 'fixture-design-queue-contact',
     ...(customer ? { customerId: customer.id } : {}), items
   });
   const fromBoard = async (order, actor = designer) => (await actor.ok('/api/projects/sync')).orders.find(row => row.id === order.id);
   const before = await printStock();
-  const mixed = await orderFor('DP Campuran', [
+  const mixed = await orderFor([
     { ...outdoor, quantity: 3, fileServiceId: 'READY' },
     { ...outdoor, quantity: 2, fileServiceId: 'DESIGN_A', fileServiceQuantity: 1, fileServiceNote: 'Logo pelanggan' },
     print,
@@ -69,7 +70,9 @@ test('routing per item berlaku pada konfirmasi pertama dan menjaga pembayaran, r
   const transition = { status: 'DESAIN', expectedStatus: 'ANTRIAN_DESAIN' };
   assert.equal((await cashier.request(designPath + '/project-status', 'PATCH', transition)).status, 403);
   assert.match((await designer.request(designPath + '/status', 'PATCH', transition)).body.error, /PIC/);
-  await designer.ok(designPath + '/design-pic', 'PATCH', { designPic: 'Qori' });
+  const { pics, products } = await owner.ok('/api/bootstrap?view=master');
+  const [designPic, layoutPic] = pics.map(pic => pic.name);
+  await designer.ok(designPath + '/design-pic', 'PATCH', { designPic });
   await designer.ok(designPath + '/hold', 'PATCH', { reason: 'Menunggu approval customer', note: 'Cek rancangan' });
   assert.equal((await designer.ok(designPath + '/production-details')).item.status, 'ANTRIAN_DESAIN');
   assert.equal((await designer.request(designPath + '/status', 'PATCH', transition)).body.code, 'ORDER_HELD');
@@ -80,7 +83,7 @@ test('routing per item berlaku pada konfirmasi pertama dan menjaga pembayaran, r
   assert.equal(await printStock(), before);
 
   const readyPath = itemPath(dp, ready);
-  await owner.ok(readyPath + '/design-pic', 'PATCH', { designPic: 'Gema' });
+  await owner.ok(readyPath + '/design-pic', 'PATCH', { designPic: layoutPic });
   const staged = await owner.ok(readyPath + '/project-status', 'PATCH', { expectedStatus: 'DESAIN', status: 'SELESAI' });
   assert.equal(staged.item.status, 'SELESAI');
   const afterCommit = await printStock();
@@ -106,25 +109,27 @@ test('routing per item berlaku pada konfirmasi pertama dan menjaga pembayaran, r
   assert.equal(await printStock(), afterCommit);
 
   const design = { ...print, fileServiceId: 'DESIGN_C' };
-  const paidOrder = await orderFor('Lunas', [design]);
+  const paidOrder = await orderFor([design]);
   assert.equal((await pay(cashier, paidOrder, { amount: paidOrder.total, method: 'TUNAI' })).status, 'ANTRIAN_DESAIN');
-  const po = await orderFor('PO', [template, print]);
+  const po = await orderFor([template, print]);
   const confirmedPo = await pay(cashier, po, { type: 'PO', poNumber: 'PO-DESIGN-UJI' });
   assert.equal(confirmedPo.paidAmount, 0);
   assert.deepEqual(confirmedPo.items.map(item => item.status), ['ANTRIAN_DESAIN', 'DESAIN']);
 
-  const customer = await owner.ok('/api/customers', 'POST', { requestId: 'design-queue-customer', name: 'Pelanggan Deposit Design', phone: '081299257099' });
-  const deposit = await orderFor('Deposit', [design], customer);
+  const customer = await owner.ok('/api/customers', 'POST', {
+    requestId: 'design-queue-customer', name: 'FIXTURE-DEPOSIT', phone: 'fixture-deposit-contact'
+  });
+  const deposit = await orderFor([design], customer);
   await owner.ok(`/api/customers/${customer.id}/deposit`, 'POST', { requestId: 'design-queue-deposit-opening', kind: 'OPENING', note: 'Saldo fixture', amount: deposit.total });
   const paidDeposit = await pay(cashier, deposit, { requestId: 'design-queue-deposit', amount: 0, depositAmount: deposit.total, customerId: customer.id });
   assert.equal(paidDeposit.items[0].status, 'ANTRIAN_DESAIN');
   assert.equal(paidDeposit.paidAmount, deposit.total);
   assert.equal((await owner.ok(`/api/customers/${customer.id}/balance`)).customer.depositBalance, 0);
 
-  const product = (await owner.ok('/api/bootstrap?view=master')).products.find(row => row.retailAtK);
+  const product = products.find(row => row.retailAtK);
   const stock = (await owner.ok('/api/stock-balances')).inventory.find(row => row.productId === product.id);
   await owner.ok(`/api/inventory/${encodeURIComponent(stock.sku)}`, 'PATCH', { change: 5, reason: 'Fixture barang dagangan' });
-  const retail = await orderFor('Retail', [{ productId: product.id, quantity: 1, fileServiceId: 'DESIGN_A' }]);
+  const retail = await orderFor([{ productId: product.id, quantity: 1, fileServiceId: 'READY' }]);
   const paidRetail = await pay(cashier, retail, { amount: retail.total, method: 'TUNAI' });
   assert.equal(paidRetail.items[0].status, 'DIAMBIL');
   assert.equal(await fromBoard(retail), undefined);

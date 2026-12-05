@@ -17,3 +17,10 @@ export function isMerchandise(product) {
 export function isQuickSale(product) {
   return isMerchandise(product) || product?.quickSale === true;
 }
+
+export function legacyQuickSale(categoryId, category, priceBasis, productKind, previous) {
+  return !productKind && priceBasis === 'unit' && (
+    ['akrilik', 'stempel'].includes(categoryId) ||
+    supportsProductKind(categoryId, category) && previous?.category === category && previous.quickSale === true
+  );
+}

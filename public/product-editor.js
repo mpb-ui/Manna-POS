@@ -6,7 +6,8 @@ import {categoryWidthChoices,normalizeProductWidths} from './product-widths.js';
 import { purchaseMultiple } from './product-pricing.js';
 import { usesPrintRollRules } from './outdoor-sizing.js';
 import { isPaperProductCategory } from './paper-product-tabs.js';
-import { isMerchandise, PRODUCT_KIND, supportsProductKind } from './product-kind.js';
+import { isMerchandise, legacyQuickSale, PRODUCT_KIND, supportsProductKind } from './product-kind.js';
+import { designServiceAvailable, supportsDesignService } from './product-design-service.js';
 import { finishingReferences, groupFinishingTypes } from './finishing-types.js';
 
 const productKinds = [
@@ -67,6 +68,7 @@ export function openProductEditor(ctx, product = null) {
   }
   const discount = product?.discount || {};
   const multiple = purchaseMultiple(product);
+  let designPreference = designServiceAvailable(product || {});
   const attrs = (name,value,extra='') => `name="${name}" id="pe-${name}" value="${e(value ?? '')}" ${extra}`;
   const input = (name,value,extra='') => `<input ${attrs(name,value,extra)}>`;
   const select = (name,values,selected,placeholder='') => `<select name="${name}" id="pe-${name}">${placeholder ? `<option value="">${e(placeholder)}</option>` : ''}${values.map(v=>`<option value="${e(typeof v==='string'?v:v.value)}" ${(typeof v==='string'?v:v.value)===selected?'selected':''}>${e(typeof v==='string'?v:v.label)}</option>`).join('')}</select>`;
@@ -103,6 +105,7 @@ export function openProductEditor(ctx, product = null) {
       ${setting('Minimum Pembelian','minimumEnabled',product?.minimumEnabled,`<div data-minimum-fields ${product?.minimumEnabled?'':'hidden'}>${quantitySelector('minimumQuantity',product?.minimumQuantity || 1,1,'minimum pembelian')}</div>`)}
       <div data-purchase-multiple-setting hidden>${setting('Kelipatan Pembelian','purchaseMultipleEnabled',multiple>1,`<div data-purchase-multiple-fields hidden>${quantitySelector('purchaseMultiple',multiple>1?multiple:2,2,'kelipatan pembelian')}</div>`)}</div>
       ${setting('Kalkulator Jumlah Lembar','sheetCalculatorEnabled',product?.sheetCalculatorEnabled,`<div class="pe-profile-options" data-profile-options ${product?.sheetCalculatorEnabled?'':'hidden'}>${profileChoices.map(p=>`<label class="pe-radio"><input type="radio" name="sheetProfileId" value="${e(p.id)}" ${(product?.sheetProfileId || 'a3-plus')===p.id?'checked':''}><span>${e(p.id==='a3-plus'?'A3+':p.id==='a3'?'A3':p.name || p.label || p.id)}</span></label>`).join('')}</div>`)}
+      ${setting('Tersedia Jasa Design','designServiceEnabled',designPreference)}
       ${setting('Tampilkan di Home','featured',product?.featured)}
       <div data-a3-quick-setting>${setting('Tampilkan di Sering Dipilih','a3Popular',product?.a3Popular,'<p class="pe-a3-help" data-a3-quick-help></p>')}</div>
       ${setting('Produk Aktif','active',product?.active !== false)}
@@ -221,7 +224,14 @@ export function openProductEditor(ctx, product = null) {
     const kindAvailable = supportsProductKind(category, el('category').value);
     form.querySelector('[data-product-kind-field]').hidden = !kindAvailable;
     el('productKind').disabled = !kindAvailable;
-    form.classList.toggle('pe-merchandise', selectedKind() === PRODUCT_KIND.MERCHANDISE);
+    const design = el('designServiceEnabled'), productKind = selectedKind();
+    form.classList.toggle('pe-merchandise', productKind === PRODUCT_KIND.MERCHANDISE);
+    design.disabled = !supportsDesignService({
+      productKind, retailAtK: category === 'atk' && el('retailAtK').value === 'true',
+      quickSale: legacyQuickSale(category, label, mode, productKind, product),
+      a3Kind: label === initialCategory ? product?.a3Kind : undefined, templateProduct: product?.templateProduct
+    });
+    design.checked = !design.disabled && designPreference;
     form.querySelector('[data-width-field]').hidden=mode==='unit';syncWidths(mode);
     form.querySelectorAll('[data-atk-field]').forEach(f=>f.hidden=category!=='atk');
     form.querySelector('[data-product-barcodes]').hidden = !(selectedKind() === PRODUCT_KIND.MERCHANDISE || (category === 'atk' && el('retailAtK').value === 'true'));
@@ -313,6 +323,7 @@ export function openProductEditor(ctx, product = null) {
       finishingOptions.innerHTML = finishingOptionsHtml(el('category').value, selectedFinishingIds, product);
       syncBasics();
     }
+    else if(name==='designServiceEnabled') designPreference = event.target.checked;
     else if(name==='a3Popular')syncBasics();
     else if(['minimumEnabled','purchaseMultipleEnabled','sheetCalculatorEnabled','discountEnabled','discountType','productKind','retailAtK'].includes(name)) syncBasics();
   });
@@ -433,6 +444,7 @@ export function openProductEditor(ctx, product = null) {
         .flatMap(group => group.items.map(item => item.id));
       const payload={productEditorVersion:1,productKind:selectedKind(),sku:el('sku').value.trim(),name:el('name').value.trim(),category:el('category').value,a3Popular:!el('a3Popular').disabled&&el('a3Popular').checked,saleUnit:normalizeSaleUnit(el('saleUnit').value),widths:el('widths').disabled?[]:readWidths(),machineIds:el('machineId').value?[el('machineId').value]:[],note:el('note').value,
         active:el('active').checked,featured:el('featured').checked,minimumEnabled:el('minimumEnabled').checked,minimumQuantity:Number(el('minimumQuantity').value),purchaseMultiple:multipleActive?multipleValue:1,sheetCalculatorEnabled:el('sheetCalculatorEnabled').checked,sheetProfileId:a3CategoryKind(ctx.categoryId(el('category').value))==='sticker'?undefined:el('sheetProfileId')?.value || '',retailAtK:el('retailAtK').value==='true',atkGroup:el('atkGroup').value,
+        designServiceEnabled: !el('designServiceEnabled').disabled && el('designServiceEnabled').checked,
         price:Number(first.price),baseCost:Number(first.baseCost || 0),materialSources:variantMode?[]:first.materialSources,wholesaleEnabled:!variantMode && first.priceTiers.length>0,wholesaleBasis:el('wholesaleBasis').value,priceTiers:variantMode?[]:normalizedCard(first).priceTiers,
         hasMaterialVariants:variantMode,variantType:el('variantType').value,optionType:hasOptions()?el('optionType').value:'',subVariantLabel:hasOptions()?el('optionType').value:'',materialVariants,subVariants:hasOptions()?options.map(o=>({id:o.id,label:o.label.trim()})):[],finishingIds,
         discount:{enabled:el('discountEnabled').checked,type:el('discountType').value,value:el('discountType').value==='nominal'?ctx.parseMoney(el('discountValue').value):Number(el('discountValue').value),startDate:el('startDate').value,endDate:el('endDate').value}};

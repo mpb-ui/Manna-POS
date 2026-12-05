@@ -299,7 +299,9 @@ test("spanduk template memakai ukuran dan kode design yang tersedia", () => {
     id: "spanduk-template", name: "Spanduk Template", price: 30000, priceBasis: "sqm", widths: [1.5, 2, 3],
     templateProduct: true, templateDesignPrice: 35000, sizeVariants: [{ width: 2, length: 1.5 }], designTemplates: ["SB-01"], finishing: [], materialSources: []
   };
-  const line = calculateLine(product, { width: 2, length: 1.5, quantity: 1, templateDesign: "SB-01", fileServiceId: "DESIGN_D", finishing: [] });
+  const input = { width: 2, length: 1.5, quantity: 1, templateDesign: "SB-01", finishing: [] };
+  assert.throws(() => calculateLine(product, { ...input, fileServiceId: "DESIGN_D" }), { code: "STALE_PRODUCT_CONFIGURATION" });
+  const line = calculateLine(product, input);
   assert.equal(line.baseTotal, 90000);
   assert.equal(line.templateDesignTotal, 35000);
   assert.equal(line.fileServiceTotal, 0);

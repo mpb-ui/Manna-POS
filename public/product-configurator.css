@@ -191,6 +191,7 @@
 .print-config-dialog .config-section { padding-bottom:16px; border-bottom:1px solid #D7DFE9; }
 .print-config-dialog .config-section-content { margin-top:12px; gap:12px; }
 .print-config-dialog .config-production-note { border:0; padding-top:16px; background:url('./assets/print-config/imgLine83.svg') left top repeat-x; }
+.print-config-dialog .product-config:not(:has(.config-design)) .config-production-note { padding-top:0; background:none; }
 .print-config-dialog .design-toggle input:not(:checked)+.design-switch { background:url('./assets/print-config/imgActionSwitchOff.svg') center no-repeat; }
 .print-config-dialog .design-toggle input:not(:checked)+.design-switch::after { display:none; }
 .print-config-dialog .print-roll-fields { display:grid; gap:8px; }
