@@ -33,7 +33,7 @@ test('featured products appear once on Home and move into promotions for the WIT
     const html = render(at);
     assert.doesNotMatch(html, /Produk Sedang Promo/);
     assert.match(html, /Produk Terlaris.*data-config-product="banner"/s);
-    assert.match(html, /<strong>Rp 30\.000<\/strong>/);
+    assert.match(html, /<strong class="product-card-amount">Rp 30\.000<\/strong>/);
   }
 
   for (const at of [product.discount.startsAt, product.discount.endsAt]) {
@@ -41,8 +41,8 @@ test('featured products appear once on Home and move into promotions for the WIT
     assert.equal(html.match(/data-config-product="banner"/g).length, 1);
     assert.match(html, /Produk Sedang Promo.*data-config-product="banner".*Produk Terlaris.*data-config-product="paper"/s);
     assert.match(html, /Diskon 10%/);
-    assert.match(html, /<s class="catalog-original-price">Rp 30\.000<\/s>/);
-    assert.match(html, /<strong>Rp 27\.000<\/strong>.*\/m lari/s);
+    assert.match(html, /<s class="product-card-original-price">Rp 30\.000<\/s>/);
+    assert.match(html, /<strong class="product-card-amount">Rp 27\.000<\/strong>.*\/m lari/s);
   }
 });
 
@@ -51,7 +51,7 @@ test('Home shows a nominal promotion without requiring a featured flag', () => {
   const rows = [nominal, { ...product, id: 'inactive', active: false }, { ...product, id: 'deleted', deletedAt: product.discount.startsAt }];
   const html = homeProductsHtml(rows, format, new Date(product.discount.startsAt));
 
-  assert.match(html, /Produk Sedang Promo.*Diskon Rp 2\.000.*<strong>Rp 28\.000<\/strong>/s);
+  assert.match(html, /Produk Sedang Promo.*Diskon Rp 2\.000.*<strong class="product-card-amount">Rp 28\.000<\/strong>/s);
   assert.doesNotMatch(html, /Produk Terlaris|data-config-product="(?:inactive|deleted)"/);
 });
 

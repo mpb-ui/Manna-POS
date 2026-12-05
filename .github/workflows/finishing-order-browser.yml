@@ -6,14 +6,21 @@ on:
       - '.github/workflows/finishing-order-browser.yml'
       - 'public/app.js'
       - 'public/finishing-*.js'
+      - 'public/home-campaign*'
       - 'public/order-history-ui.js'
+      - 'public/pos-home.js'
+      - 'public/pos-search.css'
       - 'public/print-finishing.js'
+      - 'public/product-card.*'
       - 'public/product-configurator.css'
       - 'public/product-editor.js'
+      - 'public/styles.css'
       - 'lib/data-revisions.js'
       - 'lib/data-sync-routes.js'
       - 'server.js'
       - 'test/finishing-order-shortcut-browser.test.js'
+      - 'test/product-card-browser.test.js'
+      - 'test/helpers/product-card-fixtures.js'
       - 'test/helpers/stock-scan-server.js'
 
 permissions:
@@ -34,6 +41,7 @@ jobs:
             engine: webkit
     env:
       TEST_FINISHING_FEATURE_BROWSER: ${{ matrix.engine }}
+      TEST_PRODUCT_CARD_BROWSER: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,4 +51,4 @@ jobs:
       - run: npm ci
       - run: npm install --no-save --package-lock=false playwright@1.65.2
       - run: npx playwright install ${{ matrix.engine }}
-      - run: node --test test/finishing-order-shortcut-browser.test.js
+      - run: node --test --test-concurrency=1 test/finishing-order-shortcut-browser.test.js test/product-card-browser.test.js

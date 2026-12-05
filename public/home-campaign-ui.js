@@ -1,6 +1,7 @@
 import { masterPanelHeader } from "./page-header.js";
 import {bindBackdropClose} from './dialog-dismiss.js';
 import {CAMPAIGN_HOME_LIMIT,CAMPAIGN_ITEM_LIMIT,visibleCampaignItems,campaignStartingPrice,campaignUnit} from './campaign-rules.js';
+import { productCardContent } from './product-card.js';
 const arrow='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 8h9M8 3l5 5-5 5"/></svg>';
 export function createHomeCampaignUI({state,root,api,e,money,moneyField,bindMoneyInputs,parseMoney,toast,header,bindHeader,load,onProduct,timeToInput,timeToIso}) {
   let generation=0,homeTimer=null;
@@ -8,8 +9,14 @@ export function createHomeCampaignUI({state,root,api,e,money,moneyField,bindMone
   const currentItems=()=>visibleCampaignItems(state.homeCampaign,state.products || []);
   const thumb=source=>`<span class="campaign-thumbnail"><span ${source?'hidden':''} aria-hidden="true">▧</span>${source?`<img src="${e(source)}" width="66" height="66" alt="" loading="lazy">`:''}</span>`;
   const card = row => {
-    const name = e(row.product.name);
-    return `<button type="button" class="campaign-product-card" data-campaign-product="${e(row.productId)}" title="${name}">${thumb(row.thumbnail)}<span class="campaign-product-copy"><strong>${name}</strong><span>Mulai dari ${money(campaignStartingPrice(row, row.product))} <small>${e(campaignUnit(row.product))}</small></span></span><span class="campaign-arrow">${arrow}</span></button>`;
+    const { product } = row;
+    const category = e(product.category);
+    const recommendation = e(product.recommendation || 'Produk pilihan');
+    const content = productCardContent(product, { e, money }, {
+      price: campaignStartingPrice(row, product), unit: campaignUnit(product), startingFrom: true
+    });
+    const details = `<span class="campaign-product-meta"><small class="campaign-product-category" title="${category}">${category}</small><small class="campaign-product-recommendation" title="${recommendation}">★ ${recommendation}</small></span>`;
+    return `<button type="button" class="product-card product-card--featured campaign-product-card" data-campaign-product="${e(row.productId)}" title="${e(product.name)}">${thumb(row.thumbnail)}<span class="campaign-product-copy">${content}${details}</span><span class="campaign-arrow">${arrow}</span></button>`;
   };
   function homeHtml(){const rows=currentItems(),c=state.homeCampaign;if(!rows.length)return '<div class="home-campaign-slot" data-home-campaign-root></div>';return `<div class="home-campaign-slot" data-home-campaign-root>${section(rows,c)}</div>`;}
   function section(rows,c){return `<section class="home-campaign-section"><div class="campaign-section-heading"><div><h3>${e(c.title || 'Campaign Pilihan')}</h3>${c.subtitle?`<p>${e(c.subtitle)}</p>`:''}</div><button type="button" class="campaign-guide-trigger" data-campaign-guide>Panduan Penawaran</button></div><div class="campaign-product-grid">${rows.slice(0,CAMPAIGN_HOME_LIMIT).map(card).join('')}</div>${rows.length>CAMPAIGN_HOME_LIMIT?`<button type="button" class="campaign-more" data-campaign-more>Lihat Semua (${rows.length})</button>`:''}</section>`;}

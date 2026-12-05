@@ -1,23 +1,22 @@
 import { discountIsActive } from './campaign-rules.js';
+import { productCardContent } from './product-card.js';
 
-function productCardHtml(product, { e, money, promoPrice }, promotionAt) {
-  const name = e(product.name);
-  const unit = e(product.unitLabel || '');
-  const price = promotionAt ? promoPrice(product, product.price, promotionAt) : product.price;
-  const priceHtml = `<span class="catalog-price"><strong>${money(price)}</strong><small title="${unit}">${unit}</small></span>`;
-  const titleHtml = `<span class="catalog-card-title"><strong>${name}</strong></span>`;
-  const buttonAttrs = `type="button" data-config-product="${e(product.id)}" title="${name}"`;
-
-  if (!promotionAt) {
-    return `<button ${buttonAttrs} class="catalog-card">${titleHtml}${priceHtml}</button>`;
+function productCardHtml(product, format, promotionAt) {
+  const { e, money, promoPrice } = format;
+  let content;
+  if (promotionAt) {
+    const { type, value } = product.discount;
+    const label = type === 'nominal' ? money(value) : `${Number(value)}%`;
+    content = productCardContent(product, format, {
+      price: promoPrice(product, product.price, promotionAt),
+      originalPrice: product.price,
+      discountLabel: `Diskon ${label}`,
+      promo: true
+    });
+  } else {
+    content = productCardContent(product, format);
   }
-
-  const { type, value } = product.discount;
-  const label = type === 'nominal' ? money(value) : `${Number(value)}%`;
-  return `<button ${buttonAttrs} class="catalog-card promo-card">
-    <span class="catalog-promo-label">Diskon ${label}</span>
-    <span class="catalog-card-body">${titleHtml}<s class="catalog-original-price">${money(product.price)}</s>${priceHtml}</span>
-  </button>`;
+  return `<button type="button" data-config-product="${e(product.id)}" title="${e(product.name)}" class="product-card${promotionAt ? ' product-card--promo' : ''}">${content}</button>`;
 }
 
 export function homeProductsHtml(products, format, at = new Date()) {

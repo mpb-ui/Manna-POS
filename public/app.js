@@ -38,6 +38,7 @@ import { installFormValidation, setFieldRequired } from './form-validation.js';
 import { paymentDialogHtml } from './payment-dialog.js';
 import { createHomeCampaignUI } from './home-campaign-ui.js';
 import { homeProductsHtml } from './pos-home.js';
+import { productCardContent } from './product-card.js';
 import { minimumQuantity, minimumError, purchaseUnit, purchaseMultiple, firstPurchaseQuantity, roundPurchaseQuantity, purchaseMultipleError, spandukTemplatePrintPrice, templateDesignUnits, wholesaleBasis, wholesaleUnits, wholesaleGroupKey, tierForUnits, usesPrintAreaTier } from './product-pricing.js';
 import { returnableRetailItem } from "./goods-return-rules.js";
 import { openGoodsReturn, mountGoodsReturnHistory, closeGoodsReturns, goodsReturnReportHtml } from "./goods-returns-ui.js";
@@ -624,18 +625,29 @@ function productsForCategory(category) {
     : state.products.filter((product) => categoryKey(product) === category);
 }
 
+const productCardFormat = { e: escapeHtml, money: price => rupiah.format(price), promoPrice };
+
+function catalogCardContent(product, displayedPrice, startingFrom) {
+  const at = new Date();
+  const discounted = discountActive(product, at);
+  return productCardContent(product, productCardFormat, {
+    price: discounted ? promoPrice(product, product.price, at) : displayedPrice,
+    originalPrice: discounted ? product.price : null,
+    discountLabel: discounted ? 'DISKON' : '',
+    startingFrom
+  });
+}
+
 function productCardsHtml(products, { preview = false } = {}) {
-  const recommended = !preview && state.selectedCategory === "all";
-  return products.map((product) => {
+  return products.map(product => {
     const id = escapeHtml(product.id);
-    const copy = `
-      ${recommended ? `<span class="product-category">${escapeHtml(product.category)}</span>` : ""}
-      ${discountActive(product) ? '<span class="discount-badge">DISKON</span>' : ""}<strong>${escapeHtml(product.name)}</strong><small>${product.groupedProduct ? "Mulai dari " : ""}${discountActive(product) ? `<s>${rupiah.format(product.price)}</s> <b>${rupiah.format(promoPrice(product, product.price))}</b>` : rupiah.format(product.cardPrice || product.price)} ${escapeHtml(product.unitLabel)}</small>
-      ${recommended ? `<em>★ ${escapeHtml(product.recommendation || "Produk pilihan")}</em>` : ""}`;
-    return `<div class="choice-card ${recommended ? "recommended-card" : ""}">${preview
-      ? `<div class="product-order-preview-card" data-product-preview-id="${id}">${copy}</div>`
-      : `<input type="radio" id="p-${id}" name="product" value="${id}" ${product.id === state.selectedProduct ? "checked" : ""}>
-        <label for="p-${id}" role="button" tabindex="0" data-select-product="${id}" aria-pressed="${product.id === state.selectedProduct}">${copy}</label>`
+    const title = escapeHtml(product.name);
+    const copy = catalogCardContent(product, product.cardPrice || product.price, product.groupedProduct);
+    const selected = product.id === state.selectedProduct;
+    return `<div class="choice-card">${preview
+      ? `<div class="product-card product-order-preview-card" data-product-preview-id="${id}" title="${title}">${copy}</div>`
+      : `<input type="radio" id="p-${id}" name="product" value="${id}" ${selected ? "checked" : ""}>
+        <label for="p-${id}" class="product-card" role="button" tabindex="0" data-select-product="${id}" aria-pressed="${selected}" title="${title}">${copy}</label>`
     }</div>`;
   }).join("");
 }
@@ -645,10 +657,11 @@ function a3CatalogHtml(products, selected, kind, { order, preview = false } = {}
   // The original catalog still determines membership in Sering Dipilih.
   const quickCards = sortProductsByDisplayOrder(a3QuickProducts(products), order).map(product => {
     const id = escapeHtml(product.id);
-    const content = `<strong>${escapeHtml(product.name)}</strong><small>${rupiah.format(promoPrice(product, product.price))} ${escapeHtml(product.unitLabel || '')}</small>`;
+    const title = escapeHtml(product.name);
+    const content = catalogCardContent(product, product.price);
     return preview
-      ? `<div class="a3-quick-card" data-product-preview-id="${id}">${content}</div>`
-      : `<button type="button" class="a3-quick-card ${selected?.id === product.id ? 'active' : ''}" data-config-product="${id}" aria-pressed="${selected?.id === product.id}">${content}</button>`;
+      ? `<div class="product-card a3-quick-card" data-product-preview-id="${id}" title="${title}">${content}</div>`
+      : `<button type="button" class="product-card a3-quick-card ${selected?.id === product.id ? 'active' : ''}" data-config-product="${id}" aria-pressed="${selected?.id === product.id}" title="${title}">${content}</button>`;
   }).join('');
   const options=choices.map(choice=>`<option value="${escapeHtml(choice.value)}" ${selected&&(choice.family?selected.a3Family===choice.family:selected.id===choice.product.id)?'selected':''}>${escapeHtml(choice.label)}</option>`).join('');
   const placeholder=kind==='paper'?'Pilih bahan kertas…':'Pilih jenis sticker…';
@@ -737,10 +750,9 @@ function mountPosHome() {
   const catalog = root.querySelector('[data-home-products]');
   if (!catalog) return homeCampaignUI.stopHome();
 
-  const format = { e: escapeHtml, money: price => rupiah.format(price), promoPrice };
   let currentHtml = '';
   const refreshProducts = () => {
-    const nextHtml = homeProductsHtml(state.products, format);
+    const nextHtml = homeProductsHtml(state.products, productCardFormat);
     if (nextHtml === currentHtml) return;
     const focusedProduct = catalog.contains(document.activeElement) ? document.activeElement.dataset.configProduct : null;
     catalog.innerHTML = nextHtml;
