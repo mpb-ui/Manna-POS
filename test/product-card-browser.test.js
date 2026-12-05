@@ -136,6 +136,7 @@ async function checkSelection(page, card, fixture) {
   const dimensions = await card.boundingBox();
   await card.hover();
   await page.waitForFunction(id => getComputedStyle(document.querySelector(`[data-select-product="${id}"]`)).borderColor === 'rgb(169, 197, 239)', fixture.id);
+  assert.equal(await card.evaluate(node => getComputedStyle(node).cursor), 'pointer');
   assert.deepEqual(await card.boundingBox(), dimensions);
   await page.keyboard.press('Tab');
   await card.focus();
