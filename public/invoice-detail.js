@@ -29,6 +29,12 @@ export function invoicePaymentHistoryHtml(order,c,cash=[]) {
   return `<h3>Riwayat Pembayaran</h3>${paid.length || refunds.length || pos.length?`<ol class="invoice-history-list">${[...paid,...pos,...refunds].join('')}</ol>`:`<p class="invoice-empty">${empty}</p>`}`;
 }
 
+export function invoiceItemHeading(item, index, status, label, h) {
+  const circle = isDesignStage(status) ? '<img src="/invoice-assets/design.svg" alt="">'
+    : status === 'CETAK' ? '<img src="/invoice-assets/print.svg" alt="">' : '<i aria-hidden="true"></i>';
+  return `<div class="invoice-item-heading"><h3><span class="invoice-item-number">${index + 1}</span>${h(item.productName)}</h3><span class="invoice-item-status status-${h(String(status).toLowerCase())}">${circle}${h(label)}</span></div>`;
+}
+
 export function invoiceDetailHtml(order,c) {
   const h=c.escapeHtml, money=value=>h(c.rupiah.format(Number(value || 0))), actions=historyActions(order,c.user.permissions), isCancelled=cancelled(order), settled=settledOrder(order);
   const source = 'STATUS_ORDER';
@@ -50,13 +56,12 @@ export function invoiceDetailHtml(order,c) {
   const items=(order.items || []).map((item,index)=>{
     const data=productionDetail(order,item).item, status=item.status || order.status;
     const statusName=c.statusLabels[status] || status || '—';
-    const circle=isDesignStage(status)?'<img src="/invoice-assets/design.svg" alt="">':status==='CETAK'?'<img src="/invoice-assets/print.svg" alt="">':'<i aria-hidden="true"></i>';
     const file=data.templateDesign || data.fileService?.name || 'File Siap Cetak';
     const fileQuantity=item.fileService?.id && item.fileService.id!=='READY' && Number(data.fileService?.quantity)>1 ? ` × ${Number(data.fileService.quantity)}` : '';
     const finishing=(data.finishing || []).map(f=>`${f.name}${f.units>1?` × ${f.units}`:''}`).join(', ');
     const pickupDetails = status === 'DIAMBIL' ? `<dl class="invoice-pickup-record"><div><dt>Nama Pengambil</dt><dd>${h(item.pickedUpBy || 'Tidak tercatat')}</dd></div><div><dt>Waktu Pengambilan</dt><dd>${h(item.pickedUpAt ? stamp(item.pickedUpAt,c) : 'Tidak tercatat')}</dd></div><div><dt>Dicatat oleh</dt><dd>${h(item.pickedUpRecordedBy?.name || 'Tidak tercatat')}</dd></div></dl>` : '';
     const pickupButton = mayPickUp && pickupItemReady(order,item,source) ? `<div class="invoice-item-actions"><button type="button" class="primary" data-invoice-pickup="${h(item.itemId)}">Pesanan Diambil</button></div>` : '';
-    return `<article class="invoice-item" data-detail-item="${h(item.itemId || '')}"><div class="invoice-item-heading"><h3><span class="invoice-item-number">${index+1}</span>${h(item.productName)}</h3><span class="invoice-item-status status-${h(String(status).toLowerCase())}">${circle}${h(statusName)}</span></div><div class="invoice-item-specs"><div><strong>${h(data.variantSummary || '—')}</strong><strong>${h(itemQuantityLabel(item))}</strong></div>${data.details.map(line=>`<p>${h(line)}</p>`).join('')}${finishing?`<div><span>Finishing</span><span>${h(finishing)}</span></div>`:''}${item.needsFile===false && !item.fileService && !item.templateDesign?'':`<div><span>File</span><span>${h(file+fileQuantity)}</span></div>`}</div>${pickupDetails}${pickupButton}</article>`;
+    return `<article class="invoice-item" data-detail-item="${h(item.itemId || '')}">${invoiceItemHeading(item, index, status, statusName, h)}<div class="invoice-item-specs"><div><strong>${h(data.variantSummary || '—')}</strong><strong>${h(itemQuantityLabel(item))}</strong></div>${data.details.map(line=>`<p>${h(line)}</p>`).join('')}${finishing?`<div><span>Finishing</span><span>${h(finishing)}</span></div>`:''}${item.needsFile===false && !item.fileService && !item.templateDesign?'':`<div><span>File</span><span>${h(file+fileQuantity)}</span></div>`}</div>${pickupDetails}${pickupButton}</article>`;
   }).join('');
   const events=invoiceWorkHistory(order);
   const work=`<details class="invoice-work-history"><summary><span>Riwayat Pekerjaan</span><img src="/invoice-assets/chevron.svg" alt=""></summary>${events.length?`<ol class="invoice-history-list">${events.map(event=>{

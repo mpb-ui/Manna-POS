@@ -34,10 +34,10 @@
 .pos-layout .sticky-summary .order-form{display:contents}
 .pos-layout .sticky-summary .order-form .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .pos-layout .sticky-summary .order-form .form-grid>.assist-repeat{grid-column:1/-1}
-.pos-layout .sticky-summary .order-form .field{gap:6px}
-.pos-layout .sticky-summary .order-form .field>span{font-size:12px;font-weight:600;line-height:15px;color:#17263C}
-.pos-layout .sticky-summary .order-form input{height:44px;padding:0 14px;border:1px solid #D7DFE9;border-radius:8px;background:#fff;font-size:15px;color:#17263C}
-.pos-layout .sticky-summary .order-form input:focus{border-color:#0A68F4;box-shadow:0 0 0 3px rgba(10,104,244,.1)}
+.pos-layout .sticky-summary .order-form .field,.cancellation-review .field{gap:6px}
+.pos-layout .sticky-summary .order-form .field>span,.cancellation-review .field>span{font-size:12px;font-weight:600;line-height:15px;color:#17263C}
+.pos-layout .sticky-summary .order-form input,.cancellation-review .cancellation-review-input{height:44px;padding:0 14px;border:1px solid #D7DFE9;border-radius:8px;background:#fff;font-size:15px;color:#17263C}
+.pos-layout .sticky-summary .order-form input:focus,.cancellation-review .cancellation-review-input:focus{border-color:#0A68F4;box-shadow:0 0 0 3px rgba(10,104,244,.1)}
 .pos-layout .sticky-summary .order-form input[type="datetime-local"]{font-weight:400;color:#52627A}
 /* Sticky bottom pins only when content exceeds the viewport; no duplicated buttons. */
 .pos-layout .sticky-summary .checkout-actions{position:sticky;bottom:-20px;z-index:2;flex-shrink:0;display:grid;gap:10px;margin:0 -20px -20px;padding:20px 20px calc(20px + env(safe-area-inset-bottom,0px));background:#FAF9F7;border-top:1px solid #D7DFE9;box-shadow:0 -6px 16px rgba(23,38,60,.06)}

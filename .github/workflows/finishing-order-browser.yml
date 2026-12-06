@@ -6,10 +6,14 @@ on:
       - '.github/workflows/finishing-order-browser.yml'
       - 'public/app.js'
       - 'public/assets/icons/**'
+      - 'public/cancellation*.js'
+      - 'public/cancellation.css'
       - 'public/compact-pos.css'
+      - 'public/customer-identity.js'
       - 'public/finishing-*.js'
       - 'public/fonts/inter/**'
       - 'public/home-campaign*'
+      - 'public/invoice-detail.js'
       - 'public/navigation.css'
       - 'public/order-history-ui.js'
       - 'public/order-summary.css'
@@ -24,11 +28,16 @@ on:
       - 'public/styles.css'
       - 'lib/data-revisions.js'
       - 'lib/data-sync-routes.js'
+      - 'lib/cancellation-requests.js'
+      - 'lib/customer-directory.js'
+      - 'lib/customer-routes.js'
       - 'server.js'
+      - 'test/cancellation-review-browser.test.js'
       - 'test/finishing-order-shortcut-browser.test.js'
       - 'test/pos-sidebar-search-browser.test.js'
       - 'test/product-card-browser.test.js'
       - 'test/helpers/product-card-fixtures.js'
+      - 'test/helpers/cancellation-review-fixture.js'
       - 'test/helpers/stock-scan-server.js'
 
 permissions:
@@ -49,6 +58,7 @@ jobs:
             engine: webkit
     env:
       TEST_FINISHING_FEATURE_BROWSER: ${{ matrix.engine }}
+      TEST_CANCELLATION_REVIEW_BROWSER: ${{ matrix.engine }}
       TEST_PRODUCT_CARD_BROWSER: ${{ matrix.engine }}
       TEST_POS_SIDEBAR_BROWSER: ${{ matrix.engine }}
     steps:
@@ -60,4 +70,4 @@ jobs:
       - run: npm ci
       - run: npm install --no-save --package-lock=false playwright@1.65.2
       - run: npx playwright install ${{ matrix.engine }}
-      - run: node --test --test-concurrency=1 test/finishing-order-shortcut-browser.test.js test/product-card-browser.test.js test/pos-sidebar-search-browser.test.js
+      - run: node --test --test-concurrency=1 test/finishing-order-shortcut-browser.test.js test/product-card-browser.test.js test/pos-sidebar-search-browser.test.js test/cancellation-review-browser.test.js

@@ -173,9 +173,18 @@ async function runWorkflow(t, databaseUrl) {
 
   const generic = await start(await draft([product], { name: 'Pelanggan Umum', phone: '081299206923' }));
   const genericRequest = await ask(generic);
-  assert.equal((await owner.request(decisionPath(genericRequest), 'POST', approve(generic.total))).body.code, 'CANCELLATION_CUSTOMER_REQUIRED');
-  await owner.ok(decisionPath(genericRequest), 'POST', { ...approve(generic.total), customerId: person.id });
-  assert.equal((await owner.ok(find(generic.id))).customerName, 'Pelanggan Umum');
+  const beforeGeneric = await balance();
+  for (const selection of [{}, { customerId: person.id }]) {
+    const denied = await owner.request(decisionPath(genericRequest), 'POST', { ...approve(generic.total), ...selection });
+    assert.equal(denied.status, 422);
+    assert.equal(denied.body.code, 'CANCELLATION_CUSTOMER_ANONYMOUS');
+  }
+  const untouched = await owner.ok(find(generic.id));
+  assert.equal(untouched.customerName, 'Pelanggan Umum');
+  assert.equal(untouched.customerId, generic.customerId);
+  assert.equal(untouched.cancellation.latest.status, 'PENDING');
+  assert.equal(await balance(), beforeGeneric);
+  await owner.ok(decisionPath(genericRequest), 'POST', { decision: 'REJECTED', reason: 'Identitas pelanggan perlu diperiksa.' });
 
   const rollbackDraft = await draft();
   const rollbackOrder = await apply(cashier, rollbackDraft, { amount: 100, depositAmount: 10, customerId: person.id });

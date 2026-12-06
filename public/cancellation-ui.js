@@ -1,4 +1,6 @@
 import { CANCELLATION_LABELS, CANCELLATION_REASONS } from './cancellation-rules.js';
+import { cancellationReviewHtml } from './cancellation-review.js';
+import { matchesCustomerIdentity } from './customer-identity.js';
 import { itemDesignLabel, itemQuantityLabel, productionStatusLabel } from './item-workflow.js';
 import { productionSpecification } from './project-item.js';
 
@@ -260,7 +262,9 @@ export function createCancellationUI({ api, toast, escapeHtml: h, rupiah, curren
     if (!validId(id) || !canStream() && !canReview()) return;
     if (review?.dialog.open && review.dialog.dataset.busy) return;
     review?.dialog.close();
-    const dialog = track(cancellationDialog('Review Pembatalan Pesanan', '<div class="cancellation-body" data-review-body><p>Memuat pengajuan…</p></div>'));
+    const dialog = track(cancellationDialog('Review Pembatalan Pesanan',
+      '<div class="cancellation-body" data-review-body><p>Memuat pengajuan…</p></div>', '<footer data-review-buttons hidden></footer>'));
+    dialog.classList.add('cancellation-review');
     const model = review = { id, dialog, current: 0 };
     await renderReview(model);
   }
@@ -269,24 +273,16 @@ export function createCancellationUI({ api, toast, escapeHtml: h, rupiah, curren
     const { id, dialog } = model, sequence = ++model.current;
     const body = dialog.querySelector('[data-review-body]');
     try {
-      const { order, request, financial, canApprove, canReject, canWithdraw } = await api('/api/cancellations/' + id);
+      const data = await api('/api/cancellations/' + id);
       if (sequence !== model.current || !dialog.open) return;
-      const pending = request.status === 'PENDING';
-      body.innerHTML = `<dl class="cancellation-facts">${fact('Invoice', order.code)}${fact('Customer', order.customerName)}${fact('Tanggal invoice', stamp(order.createdAt))}
-        ${fact('Pengaju', request.requestedByName)}${fact('Waktu pengajuan', stamp(request.requestedAt))}${fact('Status', CANCELLATION_LABELS[request.status])}</dl>
-        <p><strong>${h(CANCELLATION_REASONS[request.reasonCategory])}</strong> · ${h(request.reason)}</p>
-        ${request.decidedAt ? '<p>' + h(request.decidedByName) + ' · ' + h(stamp(request.decidedAt)) + (request.decisionReason ? ' · ' + h(request.decisionReason) : '') + '</p>' : ''}
-        <dl class="cancellation-facts">${fact('Total invoice', amount(order.total))}${fact('Diskon', amount(order.invoiceDiscount?.amount))}
-        ${fact('Pembayaran diterima', amount(financial.cash))}${fact('Deposit digunakan', amount(financial.deposit))}
-        ${fact('Potongan pajak aktual', amount(financial.withheld))}${fact('Sisa tagihan', amount(request.status === 'APPROVED' ? 0 : Math.max(0, order.total - order.paidAmount)))}
-        ${fact(pending ? 'Estimasi kredit Deposit' : 'Deposit dikreditkan', amount(pending ? request.estimatedDeposit : request.depositCreditAmount))}</dl>
-        ${request.depositMovementIds?.length ? '<p class="cancellation-muted">Mutasi Deposit ' + request.depositMovementIds.map(h).join(', ') + '</p>' : ''}
-        ${itemsHtml(order.items)}
-        <details><summary>Riwayat Pesanan</summary><ul>${order.timeline.map(row => '<li>' + h(stamp(row.createdAt)) + ' · ' + h(row.message) + '</li>').join('')}</ul></details>
-        ${pending && canApprove ? '<p>Dana yang telah dibayarkan akan dialihkan ke Deposit pelanggan. Invoice lama tetap tersimpan sebagai histori.</p>' : ''}
-        <div data-review-customer></div><div data-review-buttons></div><p class="cancellation-feedback" role="alert"></p>`;
-      const buttons = body.querySelector('[data-review-buttons]');
-      if (!pending) return;
+      const { order, request, canApprove, canReject, canWithdraw } = data;
+      body.innerHTML = cancellationReviewHtml(data, { h, money, stamp });
+      body.scrollTop = 0;
+      const buttons = dialog.querySelector('[data-review-buttons]');
+      buttons.hidden = request.status !== 'PENDING' || !(canApprove || canReject || canWithdraw);
+      if (buttons.hidden) return;
+      const holder = body.querySelector('[data-review-customer]');
+      if (holder && !order.customerId) chooseCustomer(holder, order);
       const redo = () => renderReview(model);
       buttons.innerHTML = '<div class="notification-center-actions">' +
         (canReject ? '<button type="button" class="secondary" data-decision="REJECTED">Tolak Pengajuan</button>' : '') +
@@ -300,33 +296,50 @@ export function createCancellationUI({ api, toast, escapeHtml: h, rupiah, curren
     } catch (error) { if (dialog.open && sequence === model.current) body.textContent = error.message; }
   }
 
-  async function chooseCustomer(holder, order) {
-    holder.innerHTML = '<label>Cari profil pelanggan (nama atau WhatsApp)<input type="search" data-customer-search autocomplete="off"></label><div data-customer-options></div>';
+  function chooseCustomer(holder, order) {
+    holder.innerHTML = `<label class="field"><span>Cari profil pelanggan (nama atau WhatsApp)</span>
+      <input class="cancellation-review-input" type="search" data-customer-search autocomplete="off" maxlength="200"></label>
+      <div data-customer-options role="group" aria-label="Profil pelanggan"></div><p class="cancellation-feedback" data-customer-search-error role="alert"></p>`;
     const search = holder.querySelector('input'), options = holder.querySelector('[data-customer-options]');
-    function selectRow(row, checked = false) {
-      return '<label class="notification-setting"><input type="radio" name="approval-customer" value="' +
-        h(row.id) + '"' + (checked ? ' checked' : '') + '> ' + h(row.name) + ' · ' + h(row.phone) + '</label>';
-    }
-    let query = 0;
-    const update = async () => {
-      const current = ++query;
-      const value = search.value.trim();
-      if (value.length < 2) { options.replaceChildren(); return; }
-      try {
-      const filter = /^[+\d(). -]+$/.test(value) ? 'phone=' : 'name=';
-      const result = await api('/api/customers/suggestions?' + filter + encodeURIComponent(value));
-        if (current !== query || !holder.isConnected) return;
-        const matches = Array.isArray(result) ? result : result.rows || result.suggestions || result.customers || [];
-        options.innerHTML = matches.slice(0, 12).map(row => selectRow(row)).join('') ||
-          '<p class="cancellation-muted">Profil pelanggan belum ditemukan.</p>';
-      } catch (error) { if (current === query) options.textContent = error.message; }
+    const searchError = holder.querySelector('[data-customer-search-error]');
+    let query = 0, timer, selection, displayed = [];
+    const draw = (rows, empty = '') => {
+      displayed = selection && !rows.some(row => row.id === selection.id) ? [selection, ...rows] : rows;
+      options.innerHTML = displayed.map(row => `<label class="cancellation-review-option">
+        <input type="radio" name="approval-customer" value="${h(row.id)}"${selection?.id === row.id ? ' checked' : ''}>
+        <span><strong>${h(row.name)}</strong><small>${h(row.phone)}</small></span></label>`).join('') || empty;
     };
-    let timer;
-    search.oninput = () => { clearTimeout(timer); timer = setTimeout(update, 250); };
+    options.onchange = event => {
+      if (event.target.name === 'approval-customer') {
+        selection = displayed.find(row => row.id === event.target.value);
+        holder.parentElement.querySelector('[data-review-customer-feedback]').textContent = '';
+      }
+    };
+    const update = async current => {
+      const value = search.value.trim();
+      searchError.textContent = '';
+      if (!value) { draw([]); return; }
+      try {
+        const filter = /^[+\d(). -]+$/.test(value) ? 'phone' : 'name';
+        const params = new URLSearchParams({ [filter]: value, exactIdentifier: value });
+        const result = await api('/api/customers/suggestions?' + params);
+        if (current === query && holder.isConnected) draw(result.rows || [], '<p class="cancellation-muted">Profil pelanggan belum ditemukan.</p>');
+      } catch (error) { if (current === query && holder.isConnected) searchError.textContent = error.message; }
+    };
+    search.oninput = () => {
+      clearTimeout(timer);
+      const current = ++query;
+      timer = setTimeout(() => void update(current), 250);
+    };
     if (can('customers.create')) {
       const create = document.createElement('details');
-      create.innerHTML = '<summary>Buat profil pelanggan</summary><form><label>Nama<input name="name" required maxlength="200"></label>' +
-        '<label>WhatsApp<input name="phone" type="tel" required maxlength="30"></label><button type="submit" class="secondary">Simpan Profil</button><p class="cancellation-feedback" role="alert"></p></form>';
+      create.className = 'cancellation-review-details';
+      create.innerHTML = `<summary><img src="/invoice-assets/chevron.svg" alt="">Buat profil pelanggan</summary>
+        <form class="cancellation-review-profile">
+          <label class="field"><span>Nama</span><input class="cancellation-review-input" name="name" autocomplete="name" required maxlength="200"></label>
+          <label class="field"><span>WhatsApp</span><input class="cancellation-review-input" name="phone" type="tel" autocomplete="tel" required maxlength="30"></label>
+          <button type="submit" class="secondary">Simpan Profil</button><p class="cancellation-feedback" role="alert"></p>
+        </form>`;
       holder.append(create);
       const form = create.querySelector('form');
       let requestId = crypto.randomUUID();
@@ -334,53 +347,90 @@ export function createCancellationUI({ api, toast, escapeHtml: h, rupiah, curren
         event.preventDefault();
         const submit = form.querySelector('button'), feedback = form.querySelector('[role=alert]');
         if (submit.disabled) return;
+        const values = Object.fromEntries(new FormData(form));
+        if (!matchesCustomerIdentity(order.customerName, order.phone, values)) {
+          feedback.textContent = 'Isi nama dan WhatsApp sesuai dengan identitas invoice.';
+          return;
+        }
         submit.disabled = true;
+        feedback.textContent = '';
         try {
-          const created = await api('/api/customers', post({ ...Object.fromEntries(new FormData(form)), requestId }));
-          options.innerHTML = selectRow(created, true);
+          const created = await api('/api/customers', post({ ...values, requestId }));
+          if (!holder.isConnected) return;
+          clearTimeout(timer);
+          query++;
+          selection = created;
+          draw([created]);
+          holder.parentElement.querySelector('[data-review-customer-feedback]').textContent = '';
           create.open = false;
           form.reset();
           requestId = crypto.randomUUID();
-          feedback.textContent = '';
-        } catch (error) { feedback.textContent = error.message; }
+        } catch (error) {
+          if (error.code === 'CUSTOMER_MATCH_REQUIRED' || /pelanggan dengan nama dan WhatsApp yang sama sudah tersedia/i.test(error.message)) {
+            clearTimeout(timer);
+            search.value = values.name;
+            if (error.matches?.length) { query++; draw(error.matches); }
+            else void update(++query);
+            feedback.textContent = 'Profil pelanggan sudah tersedia atau mirip. Periksa dan pilih profil yang sesuai dari hasil pencarian.';
+          } else feedback.textContent = error.message;
+        }
         finally { submit.disabled = false; }
       };
     }
     search.value = order.phone || order.customerName || '';
-    await update();
+    void update(++query);
   }
 
   function showDecision({ model, body, buttons, decision, order, request, redo }) {
     const { dialog, id } = model, approved = decision === 'APPROVED';
     const holder = body.querySelector('[data-review-customer]');
-    if (approved && !order.customerId && request.estimatedDeposit > 0) void chooseCustomer(holder, order);
+    const customerFeedback = body.querySelector('[data-review-customer-feedback]');
+    const action = approved ? 'Konfirmasi Pembatalan' : decision === 'REJECTED' ? 'Konfirmasi Penolakan' : 'Konfirmasi Penarikan';
     buttons.innerHTML = `<form data-decision-form>${approved
-      ? '<p>Konfirmasi kredit Deposit <strong>' + money(request.estimatedDeposit) + '</strong>.</p>'
-      : '<label>Alasan ' + (decision === 'REJECTED' ? 'penolakan' : 'penarikan') + ' <textarea name="reason" required rows="3" maxlength="1000"></textarea></label>'}
-      <div class="notification-center-actions"><button type="button" class="secondary" data-back> Kembali </button>
-        <button type="submit" class="secondary cancellation-danger">${approved ? 'Konfirmasi Pembatalan' : decision === 'REJECTED' ? 'Konfirmasi Penolakan' : 'Konfirmasi Penarikan'}</button></div></form>`;
-    buttons.querySelector('[data-back]').onclick = redo;
+      ? '<div class="cancellation-review-confirm"><strong>Konfirmasi kredit Deposit</strong><strong>' + money(request.estimatedDeposit) + '</strong></div>'
+      : '<label class="field"><span>Alasan ' + (decision === 'REJECTED' ? 'penolakan' : 'penarikan') + '</span><textarea name="reason" required rows="3" maxlength="1000"></textarea></label>'}
+      <p class="cancellation-feedback" data-review-transaction-feedback role="alert"></p>
+      <div class="notification-center-actions"><button type="button" class="secondary" data-back>Kembali</button>
+        <button type="submit" class="${approved ? 'primary cancellation-review-destructive' : 'secondary cancellation-danger'}">${action}</button></div></form>`;
+    const back = buttons.querySelector('[data-back]');
+    back.onclick = redo;
     const form = buttons.querySelector('form');
+    const transactionFeedback = form.querySelector('[data-review-transaction-feedback]');
     form.onsubmit = async event => {
       event.preventDefault();
       if (dialog.dataset.busy) return;
-      const feedback = body.querySelector('[role=alert]');
+      transactionFeedback.textContent = '';
+      if (customerFeedback) customerFeedback.textContent = '';
       const reason = form.elements.reason?.value.trim();
-      if (!approved && !reason) { feedback.textContent = 'Isi alasan terlebih dahulu.'; return; }
-      const customerId = holder.querySelector('input:checked')?.value;
-      if (approved && holder.childElementCount && !customerId) { feedback.textContent = 'Pilih profil pelanggan terlebih dahulu.'; return; }
+      if (!approved && !reason) { transactionFeedback.textContent = 'Isi alasan terlebih dahulu.'; return; }
+      const customerId = holder?.querySelector('[name="approval-customer"]:checked')?.value;
+      if (approved && holder && !order.customerId && !customerId) {
+        customerFeedback.textContent = 'Pilih profil pelanggan terlebih dahulu.';
+        holder.querySelector('[data-customer-search]')?.focus();
+        customerFeedback.scrollIntoView({ block: 'nearest' });
+        return;
+      }
       const submit = form.querySelector('[type=submit]');
       dialog.dataset.busy = 'true';
-      submit.disabled = true;
+      form.setAttribute('aria-busy', 'true');
+      submit.disabled = back.disabled = true;
+      submit.textContent = 'Memproses…';
       try {
-        await api('/api/cancellations/' + id + '/decision', post({ decision, reason, confirmed: approved,
-          expectedDeposit: request.estimatedDeposit, customerId }));
-        toast(approved ? 'Pesanan dibatalkan.' : decision === 'REJECTED' ? 'Pengajuan ditolak.' : 'Pengajuan ditarik.');
+        const result = await api('/api/cancellations/' + id + '/decision', post({ decision, reason, confirmed: approved,
+          expectedDeposit: request.estimatedDeposit, customerId: approved ? customerId : undefined }));
+        const success = result.depositCreditAmount > 0 ? 'Pesanan berhasil dibatalkan dan Deposit pelanggan telah diperbarui.' : 'Pesanan berhasil dibatalkan.';
+        toast(approved ? success : decision === 'REJECTED' ? 'Pengajuan ditolak.' : 'Pengajuan ditarik.');
         await renderReview(model);
       } catch (error) {
-        if (error.code === 'CANCELLATION_CUSTOMER_REQUIRED' && approved) void chooseCustomer(holder, order);
+        const feedback = customerFeedback && error.code?.startsWith('CANCELLATION_CUSTOMER_') ? customerFeedback : transactionFeedback;
         feedback.textContent = error.message;
-      } finally { delete dialog.dataset.busy; submit.disabled = false; }
+        feedback.scrollIntoView({ block: 'nearest' });
+      } finally {
+        delete dialog.dataset.busy;
+        form.removeAttribute('aria-busy');
+        submit.disabled = back.disabled = false;
+        submit.textContent = action;
+      }
     };
   }
 
