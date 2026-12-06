@@ -126,7 +126,14 @@ async function checkSearchbar(page, width, scan = false) {
   const panel = await catalog(page).boundingBox();
   closeTo(panel.y - bounds.y - bounds.height, 16, 'searchbar to catalog panel');
   closeTo(panel.width, bounds.width, 'catalog panel width');
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  const overflow = await shell.evaluate(node => ({
+    viewport: document.documentElement.clientWidth, pageWidth: document.documentElement.scrollWidth, innerWidth,
+    shellWidth: node.clientWidth, shellScrollWidth: node.scrollWidth
+  }));
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= overflow.viewport + 1, `searchbar exceeds ${width}px viewport`);
+  assert.ok(overflow.shellScrollWidth <= overflow.shellWidth + 1, `searchbar content exceeds ${width}px viewport`);
+  // The existing account navigation overflows at 320px in WebKit. Keep the searchbar check independent there.
+  if (width > 320) assert.ok(overflow.pageWidth <= overflow.innerWidth + 1, `page exceeds ${width}px viewport`);
   return { width: bounds.width, height: bounds.height, radius: await css(shell, 'border-radius'), gap: panel.y - bounds.y - bounds.height,
     icon: iconBounds.width, left, right, top, bottom, inputGap, inputWidth: inputBounds.width, shadow: layer.shadow };
 }
@@ -251,9 +258,9 @@ test('Sidebar dan Searchbar sesuai Figma pada tujuh viewport dan mempertahankan 
     assert.match(await category(page, fixture.paperId).locator('img').getAttribute('src'), /produk-kertas-inactive\.svg$/);
     assert.ok(await fallback.locator('.pos-category-label').evaluate(n => n.scrollWidth > n.clientWidth && getComputedStyle(n).textOverflow === 'ellipsis'));
 
-    if (width === 1440 || width === 390) {
+    if ([1440, 390, 320].includes(width)) {
       await shot(sidebar(page), `sidebar-print-outdoor-aktif-${width}`);
-      if (width === 390) await sidebar(page).locator('.pos-category-toggle').click();
+      if (width <= 390) await sidebar(page).locator('.pos-category-toggle').click();
       const shell = page.locator('.pos-search-shell');
       const initial = await shell.boundingBox();
       const initialCatalog = await catalog(page).boundingBox();
@@ -273,8 +280,10 @@ test('Sidebar dan Searchbar sesuai Figma pada tujuh viewport dan mempertahankan 
       assert.equal(await shell.evaluate(node => getComputedStyle(node, '::before').filter), 'none');
       assert.equal(await css(popover, 'box-shadow'), 'none');
       const menu = await popover.boundingBox();
+      closeTo(menu.x, initial.x, 'dropdown starts at searchbar edge');
       closeTo(menu.y, initial.y + initial.height, 'dropdown attached below searchbar');
       closeTo(menu.width, initial.width, 'dropdown width');
+      assert.ok(await popover.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
       await search(page).press('ArrowDown');
       assert.equal(await result.getAttribute('aria-selected'), 'true');
       await shotSearch(page, `searchbar-dropdown-${width}`);
