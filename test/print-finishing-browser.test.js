@@ -214,7 +214,7 @@ test('Outdoor dan Large Format menjaga pilihan kaidah khusus, jumlah manual, dan
   const bannerQuote = await add();
   assert.equal(bannerQuote.items[0].subtotal,bannerPreview);
   assert.deepEqual(bannerQuote.items[0].finishing.find(f=>f.id===seam),{
-    id:seam,name:'Seaming Lem',units:10.5,unitsPerProduct:5.25,unitPrice:2500,subtotal:26250,note:'Lem sisi atas'
+    id:seam,name:'Seaming Lem',rule:'perimeter',quantitySource:'manual',units:10.5,unitsPerProduct:5.25,unitPrice:2500,subtotal:26250,note:'Lem sisi atas'
   });
   assert.equal(bannerQuote.items[0].finishing.find(f=>f.id===free.id).units,10);
   await page.getByRole('button',{name:`Edit ${banner.name}`,exact:true}).click();
