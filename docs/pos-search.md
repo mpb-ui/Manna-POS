@@ -23,6 +23,17 @@ and active promotions. No catalog, price, inventory or payment data is migrated.
 scoped Figma styles. Existing cart editing/merging, deposit information,
 configurator, blinking feedback and payment flow remain in their existing modules.
 
+## Searchbar appearance
+
+The [Figma searchbar](https://www.figma.com/design/cZLMEUGM2E1IfwdW67zr11/Manna-POS?node-id=121-4924)
+sets a 60 px height and 30 px radius. The search row provides 10 px of left padding
+and 24 px of right padding. Centering the original 40 px icon from node `121:4926`
+leaves 10 px above and below it. The field flexes with the available width.
+
+The background pseudo-element applies Figma's `drop-shadow(0 3px 4px rgba(82, 98, 122, .13))`.
+Keeping the filter on that layer preserves the sticky shell and the dropdown's positioning.
+The open state removes the shadow and joins the existing dropdown with a single outline.
+
 ## Validation
 
 - `npm test`: 232 tests passed, including global matching beyond seven results,
