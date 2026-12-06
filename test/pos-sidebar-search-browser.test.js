@@ -9,7 +9,7 @@ import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-serve
 const chrome = process.env.TEST_STOCK_SCAN_CHROME;
 const engine = process.env.TEST_POS_SIDEBAR_BROWSER || (chrome ? 'chromium' : '');
 const screenshots = process.env.TEST_POS_SIDEBAR_SCREENSHOTS;
-const widths = [1920, 1440, 1366, 1024, 768, 390];
+const widths = [1920, 1440, 1366, 1024, 768, 390, 320];
 const icons = [
   ['all', 'home'], ['print-a3', 'print-a3-plus'], ['cat-58268fa0-0d6f-438b-9a97-7663abe5b971', 'produk-kertas'],
   ['sticker-a3', 'sticker-a3-plus'], ['cat-7ef00d71-21b3-4b99-a8e4-a7cf2a57cc0e', 'dokumen'],
@@ -31,8 +31,17 @@ async function shot(locator, name) {
   if (screenshots) await locator.screenshot({ path: join(screenshots, `${name}.png`), animations: 'disabled' });
 }
 
+async function shotSearch(page, name) {
+  if (!screenshots) return;
+  const bounds = await page.locator('.pos-search-shell').boundingBox();
+  const menu = await page.locator('#search-popover').boundingBox();
+  const bottom = menu ? menu.y + menu.height : bounds.y + bounds.height;
+  await page.screenshot({ path: join(screenshots, `${name}.png`), animations: 'disabled',
+    clip: { x: bounds.x - 8, y: bounds.y - 8, width: bounds.width + 16, height: bottom - bounds.y + 20 } });
+}
+
 async function session(browser, base, account, width) {
-  const mobile = width === 390;
+  const mobile = width <= 390;
   const context = await browser.newContext({
     baseURL: base, viewport: { width, height: mobile ? 844 : 1024 }, isMobile: mobile, hasTouch: mobile,
     reducedMotion: 'reduce', timezoneId: 'Asia/Makassar'
@@ -66,18 +75,32 @@ async function checkSearchbar(page, width, scan = false) {
   const bounds = await shell.boundingBox();
   const iconBounds = await icon.boundingBox();
   const inputBounds = await search(page).boundingBox();
-  assert.equal(bounds.height, 55);
-  assert.equal(await css(shell, 'border-radius'), '71px');
+  assert.equal(bounds.height, 60);
+  assert.equal(await css(shell, 'border-radius'), '30px');
+  assert.equal(await css(shell, 'box-sizing'), 'border-box');
   assert.equal(await css(shell, 'border-top-width'), '0px');
-  assert.match(await css(shell, 'box-shadow'), /82, 98, 122, 0\.13\).*0px 3px 8px 0px/);
+  assert.equal(await css(shell, 'box-shadow'), 'none');
+  assert.equal(await css(shell, 'filter'), 'none');
+  const layer = await shell.evaluate(node => {
+    const style = getComputedStyle(node, '::before');
+    return { shadow: style.filter, background: style.backgroundColor };
+  });
+  assert.match(layer.shadow, /^drop-shadow\(/);
+  assert.match(layer.shadow, /0px 3px 4px/);
+  assert.match(layer.shadow, /rgba\(82, 98, 122, 0\.13\)/);
+  assert.equal(layer.background, 'rgb(255, 255, 255)');
   assert.equal(await css(shell, 'position'), 'sticky');
   assert.equal(await css(shell, 'z-index'), '25');
   assert.equal(await icon.getAttribute('src'), '/assets/icons/search.svg');
-  assert.deepEqual(await icon.evaluate(async el => { await el.decode(); return [el.naturalWidth, el.naturalHeight]; }), [39, 39]);
-  assert.deepEqual([iconBounds.width, iconBounds.height], [39, 39]);
-  closeTo(iconBounds.x - bounds.x, 16, 'outer + inner left padding');
-  closeTo(iconBounds.y - bounds.y, 8, 'vertical padding');
-  closeTo(inputBounds.x - iconBounds.x - iconBounds.width, 12, 'icon to input');
+  assert.deepEqual(await icon.evaluate(async el => { await el.decode(); return [el.naturalWidth, el.naturalHeight]; }), [40, 40]);
+  assert.deepEqual([iconBounds.width, iconBounds.height], [40, 40]);
+  const left = iconBounds.x - bounds.x, top = iconBounds.y - bounds.y;
+  const bottom = bounds.y + bounds.height - iconBounds.y - iconBounds.height;
+  const inputGap = inputBounds.x - iconBounds.x - iconBounds.width;
+  closeTo(left, 10, 'effective left padding');
+  closeTo(top, 10, 'top padding');
+  closeTo(bottom, 10, 'bottom padding');
+  closeTo(inputGap, 12, 'icon to input');
   assert.equal(await css(search(page), 'font-size'), '15px');
   assert.equal(await css(search(page), 'font-weight'), '400');
   assert.ok(inputBounds.width > 100, `input width ${inputBounds.width} at ${width}px`);
@@ -92,14 +115,27 @@ async function checkSearchbar(page, width, scan = false) {
     assert.equal(await css(shortcut, 'font-size'), '12px');
     assert.equal(await css(shortcut, 'font-weight'), '400');
     assert.equal(await css(shortcut, 'background-color'), 'rgb(242, 242, 247)');
-    const keyBounds = await shortcut.boundingBox();
-    closeTo(bounds.x + bounds.width - keyBounds.x - keyBounds.width, 24, 'outer + inner right padding');
+    assert.equal(await css(shortcut, 'line-height'), '16px');
+    assert.equal(await css(shortcut, 'padding'), '4px 8px');
+    assert.equal(await css(shortcut, 'border-radius'), '8px');
   }
+  const trailing = width > 480 ? shortcut : scan ? shell.locator('.pos-barcode-status') : search(page);
+  const last = await trailing.boundingBox();
+  const right = bounds.x + bounds.width - last.x - last.width;
+  closeTo(right, 24, 'effective right padding');
   const panel = await catalog(page).boundingBox();
   closeTo(panel.y - bounds.y - bounds.height, 16, 'searchbar to catalog panel');
   closeTo(panel.width, bounds.width, 'catalog panel width');
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-  return { height: bounds.height, radius: await css(shell, 'border-radius'), gap: panel.y - bounds.y - bounds.height, icon: iconBounds.width };
+  const overflow = await shell.evaluate(node => ({
+    viewport: document.documentElement.clientWidth, pageWidth: document.documentElement.scrollWidth, innerWidth,
+    shellWidth: node.clientWidth, shellScrollWidth: node.scrollWidth
+  }));
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= overflow.viewport + 1, `searchbar exceeds ${width}px viewport`);
+  assert.ok(overflow.shellScrollWidth <= overflow.shellWidth + 1, `searchbar content exceeds ${width}px viewport`);
+  // The existing account navigation overflows at 320px in WebKit. Keep the searchbar check independent there.
+  if (width > 320) assert.ok(overflow.pageWidth <= overflow.innerWidth + 1, `page exceeds ${width}px viewport`);
+  return { width: bounds.width, height: bounds.height, radius: await css(shell, 'border-radius'), gap: panel.y - bounds.y - bounds.height,
+    icon: iconBounds.width, left, right, top, bottom, inputGap, inputWidth: inputBounds.width, shadow: layer.shadow };
 }
 
 async function checkSidebar(page, width) {
@@ -152,7 +188,7 @@ async function checkSidebar(page, width) {
   return { width: sideBox.width, radius: await css(side, 'border-radius'), row: homeBox.height, icon: 16 };
 }
 
-test('Sidebar dan Searchbar sesuai Figma pada enam viewport dan mempertahankan navigasi, barcode, dan akses kategori', {
+test('Sidebar dan Searchbar sesuai Figma pada tujuh viewport dan mempertahankan navigasi, barcode, dan akses kategori', {
   skip: !engine, timeout: 145000
 }, async t => {
   const base = await startStockTestServer(t, { databaseUrl: process.env.TEST_POS_SIDEBAR_DATABASE_URL });
@@ -200,7 +236,7 @@ test('Sidebar dan Searchbar sesuai Figma pada enam viewport dan mempertahankan n
     if (width === 1440 || width === 390) {
       await shot(sidebar(page), `sidebar-sesudah-${width}`);
       if (width === 390) await sidebar(page).locator('.pos-category-toggle').click();
-      await shot(page.locator('.pos-search-shell'), `searchbar-sesudah-${width}`);
+      await shotSearch(page, `searchbar-sesudah-${width}`);
       await shot(page.locator('.pos-workspace'), `workspace-gap-16-${width}`);
       await shot(catalog(page).locator('.campaign-section-heading'), `panduan-penawaran-${width}`);
       await guide.click();
@@ -222,11 +258,12 @@ test('Sidebar dan Searchbar sesuai Figma pada enam viewport dan mempertahankan n
     assert.match(await category(page, fixture.paperId).locator('img').getAttribute('src'), /produk-kertas-inactive\.svg$/);
     assert.ok(await fallback.locator('.pos-category-label').evaluate(n => n.scrollWidth > n.clientWidth && getComputedStyle(n).textOverflow === 'ellipsis'));
 
-    if (width === 1440 || width === 390) {
+    if ([1440, 390, 320].includes(width)) {
       await shot(sidebar(page), `sidebar-print-outdoor-aktif-${width}`);
-      if (width === 390) await sidebar(page).locator('.pos-category-toggle').click();
+      if (width <= 390) await sidebar(page).locator('.pos-category-toggle').click();
       const shell = page.locator('.pos-search-shell');
       const initial = await shell.boundingBox();
+      const initialCatalog = await catalog(page).boundingBox();
       for (const key of ['Control+k', 'Meta+k']) {
         await page.keyboard.press(key);
         assert.equal(await search(page).evaluate(n => document.activeElement === n), true);
@@ -238,12 +275,18 @@ test('Sidebar dan Searchbar sesuai Figma pada enam viewport dan mempertahankan n
       const result = popover.locator(`[data-search-product="${fixture.special.id}"]`);
       await result.waitFor();
       assert.deepEqual(await shell.boundingBox(), initial);
+      assert.deepEqual(await catalog(page).boundingBox(), initialCatalog);
+      assert.equal(await css(shell, 'border-radius'), '30px 30px 0px 0px');
+      assert.equal(await shell.evaluate(node => getComputedStyle(node, '::before').filter), 'none');
+      assert.equal(await css(popover, 'box-shadow'), 'none');
       const menu = await popover.boundingBox();
+      closeTo(menu.x, initial.x, 'dropdown starts at searchbar edge');
       closeTo(menu.y, initial.y + initial.height, 'dropdown attached below searchbar');
       closeTo(menu.width, initial.width, 'dropdown width');
+      assert.ok(await popover.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
       await search(page).press('ArrowDown');
       assert.equal(await result.getAttribute('aria-selected'), 'true');
-      await shot(page.locator('.pos-workspace'), `searchbar-dropdown-${width}`);
+      await shotSearch(page, `searchbar-dropdown-${width}`);
       await search(page).press('Enter');
       await page.getByRole('dialog').getByRole('heading', { name: fixture.special.name, exact: true }).waitFor();
       await page.keyboard.press('Escape');
@@ -332,13 +375,13 @@ async function checkBarcode(browser, base, owner) {
   const { rows } = await owner.ok(`/api/pos-barcodes/catalog?productId=${pen.id}`);
   await owner.ok('/api/pos-barcodes/register', 'POST', { productId: pen.id, targetKey: rows[0].targetKey, code: barcode });
   await owner.ok('/api/pos-barcodes/settings', 'PUT', { enabled: true });
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 390, 320]) {
     const { page, errors } = await session(browser, base, owner, width);
     const indicator = page.locator('.pos-barcode-status');
     await indicator.waitFor();
     assert.equal(await indicator.textContent(), 'Scan Aktif');
     await checkSearchbar(page, width, true);
-    await shot(page.locator('.pos-search-shell'), `searchbar-barcode-aktif-${width}`);
+    await shotSearch(page, `searchbar-barcode-aktif-${width}`);
     for (const digit of barcode) await page.keyboard.press(digit);
     await page.keyboard.press('Enter');
     await page.locator('#cart-list').getByText(pen.name, { exact: true }).waitFor();

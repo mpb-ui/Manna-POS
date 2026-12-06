@@ -56,6 +56,122 @@ function posCards(dialog, type) {
   return dialog.locator(`[aria-label="${type}"] [data-print-finish]`).evaluateAll(inputs => inputs.map(input => input.value));
 }
 
+test('Harga grosir Finishing mengikuti tingkat tersimpan dan memakai tampilan harga Produk', browserTest, async t => {
+  const base = await startStockTestServer(t, { databaseUrl: process.env.TEST_FINISHING_WHOLESALE_DATABASE_URL });
+  const owner = await stockTestLogin(base);
+  const tiers = [{ min: 2, max: 4, price: 22_000 }, { min: 5, max: null, price: 18_000 }];
+  const create = (name, suffix, priceTiers, active = true) => owner.ok('/api/finishings', 'POST', {
+    name: `Uji Grosir ${name}`, code: 'QA-FIN-GROSIR-' + suffix, type: 'FINISHING', categories: ['Merchandise'],
+    rule: 'free', quantitySource: 'product', price: 30_000, active, priceTiers
+  });
+  const empty = await create('Tanpa Tingkat', '0', []);
+  const one = await create('Satu Tingkat', '1', [tiers[0]]);
+  const several = await create('Dua Tingkat', '2', tiers);
+  const inactive = await create('Nonaktif', '3', [tiers[0]], false);
+  const product = await owner.ok('/api/products', 'POST', {
+    name: 'Produk Uji Grosir', sku: 'QA-PRODUK-GROSIR', category: 'Merchandise', saleUnit: 'pcs',
+    machineIds: ['mach-digital'], productEditorVersion: 1, price: 30_000, wholesaleEnabled: true,
+    priceTiers: [tiers[0]], finishingIds: [empty.id]
+  });
+  const browser = await openBrowser(t);
+  const page = await pageFor(browser, base, owner);
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  const table = page.locator('.master-table');
+  const priceCell = item => table.locator('tr').filter({ has: page.locator(`[data-edit-finishing="${item.id}"]`) }).locator('td').nth(3);
+  const label = cell => cell.locator('small.blue-text', { hasText: 'Harga grosir aktif' });
+  const tab = name => page.locator(`[data-master-tab="${name}"]`).click();
+  await page.locator('[data-view=master]').click();
+  await tab('products');
+  await page.locator('#master-search').fill(product.name);
+  const productPrice = table.locator('tr').filter({ has: page.locator(`[data-edit-product="${product.id}"]`) }).locator('td').nth(5);
+  const styles = cell => cell.evaluate(node => [...node.children].map(child => {
+    const css = getComputedStyle(child);
+    return [css.fontFamily, css.fontSize, css.fontWeight, css.lineHeight, css.color, css.display, css.marginTop];
+  }));
+  await label(productPrice).waitFor();
+  const productStyle = await styles(productPrice);
+  await shot(table, 'harga-grosir-produk');
+
+  await tab('finishings');
+  await page.locator('#master-search').fill('Uji Grosir');
+  await priceCell(empty).waitFor();
+  assert.equal(await label(priceCell(empty)).count(), 0);
+  for (const item of [one, several, inactive]) await label(priceCell(item)).waitFor();
+  const finishingPrice = priceCell(one), amount = finishingPrice.locator('strong');
+  assert.equal(currency(await amount.textContent()), 30_000);
+  assert.deepEqual(await styles(finishingPrice), productStyle);
+  const amountBox = await amount.boundingBox(), labelBox = await label(finishingPrice).boundingBox();
+  assert.ok(labelBox.y >= amountBox.y + amountBox.height - 1);
+  assert.ok(Math.abs(labelBox.x - amountBox.x) < 1);
+  assert.match(await priceCell(inactive).locator('xpath=..').textContent(), /NONAKTIF/);
+  await shot(table, 'harga-grosir-finishing-dengan-dan-tanpa-tingkat');
+
+  const form = page.locator('#finishing-form');
+  const edit = async () => {
+    await page.locator(`[data-edit-finishing="${empty.id}"]`).click();
+    await form.waitFor();
+  };
+  const save = async () => {
+    const [write] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === `/api/finishings/${empty.id}`),
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/bootstrap' && new URL(response.url()).searchParams.get('view') === 'master'),
+      form.getByRole('button', { name: 'Simpan Finishing' }).click()
+    ]);
+    assert.ok(write.ok(), await write.text());
+    await form.waitFor({ state: 'hidden' });
+    return write.json();
+  };
+  const quote = async quantity => (await owner.ok('/api/orders/check', 'POST', {
+    items: [{ productId: product.id, quantity, finishing: [{ id: empty.id }] }], includeItems: true
+  })).items[0].finishingTotal;
+  assert.equal(await quote(2), 60_000);
+  await edit();
+  for (const tier of tiers) {
+    await form.getByRole('button', { name: '+ Tingkat Grosir', exact: true }).click();
+    const fields = form.locator('[data-finishing-tier]').last();
+    await fields.locator('[data-finishing-min]').fill(String(tier.min));
+    if (tier.max !== null) await fields.locator('[data-finishing-max]').fill(String(tier.max));
+    await fields.locator('[data-finishing-tier-price]').fill(String(tier.price));
+  }
+  assert.deepEqual((await save()).priceTiers, tiers);
+  await label(priceCell(empty)).waitFor();
+  assert.deepEqual(await Promise.all([quote(1), quote(2), quote(5)]), [30_000, 44_000, 90_000]);
+  await edit();
+  await form.getByRole('button', { name: 'Hapus tingkat grosir' }).last().click();
+  assert.deepEqual((await save()).priceTiers, [tiers[0]]);
+  await label(priceCell(empty)).waitFor();
+  assert.deepEqual(await Promise.all([quote(2), quote(5)]), [44_000, 150_000]);
+  await edit();
+  await form.getByRole('button', { name: 'Hapus tingkat grosir' }).click();
+  assert.deepEqual((await save()).priceTiers, []);
+  await label(priceCell(empty)).waitFor({ state: 'detached' });
+  assert.equal(await quote(2), 60_000);
+
+  await page.reload();
+  await page.locator('[data-view=master]').click();
+  await tab('finishings');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await priceCell(empty).waitFor();
+  assert.equal(await label(priceCell(empty)).count(), 0);
+  await label(priceCell(several)).waitFor();
+  await label(priceCell(inactive)).waitFor();
+
+  await page.route(url => url.pathname === '/api/bootstrap' && url.searchParams.get('view') === 'master', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    delete data.finishings.find(item => item.id === empty.id).priceTiers;
+    data.finishings.find(item => item.id === one.id).priceTiers = null;
+    await route.fulfill({ response, json: data });
+  });
+  await page.reload();
+  await page.locator('#nav-toggle').click();
+  await page.locator('[data-view=master]').click();
+  await tab('finishings');
+  await label(priceCell(several)).waitFor();
+  assert.equal(await label(priceCell(empty)).count(), 0);
+  assert.equal(await label(priceCell(one)).count(), 0);
+});
+
 test('Master Data mengurutkan tiga tipe, pratinjau langsung, dan katalog Kasir mengikuti refresh', browserTest, async t => {
   const base = await startStockTestServer(t);
   const owner = await stockTestLogin(base);
