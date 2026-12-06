@@ -16,6 +16,7 @@ class ThermalPrinterTest {
     }
     static JasperPrint markers(int height) {
         JasperPrint r=new JasperPrint();r.setName("test");r.setPageWidth(227);r.setPageHeight(height);
+        r.setLeftMargin(11);r.setRightMargin(12);r.setTopMargin(11);r.setBottomMargin(11);
         JRBasePrintPage p=new JRBasePrintPage();r.addPage(p);
         for(int y:new int[]{11,height-21})for(int x:new int[]{11,205}){
             JRBasePrintRectangle el=new JRBasePrintRectangle(r.getDefaultStyleProvider());
@@ -38,12 +39,12 @@ class ThermalPrinterTest {
             JasperPrint report=markers(400);
             PageFormat f=paper(227,400,17,9,printableWidth,382);
             var pages=new ThermalPrinter.RollPages(report,f);assertEquals(1,pages.getNumberOfPages());
-            assertEquals(printableWidth/227d,pages.scale,.00001);
+            assertEquals(printableWidth/204d,pages.scale,.00001);
             BufferedImage image=render(pages,0);
             int ink=ink(image,0,0,image.getWidth(),image.getHeight());assertTrue(ink>100);
             assertEquals(ink,ink(image,17,9,17+printableWidth,391),"All ink stays inside the driver's printable area");
-            int right=17+(int)(215*pages.scale),bottom=9+(int)(389*pages.scale);
-            assertTrue(ink(image,right-8,bottom-8,right+1,bottom+1)>20,"Bottom-right marker must survive");
+            int right=17+printableWidth,bottom=9+(int)(378*pages.scale);
+            assertTrue(ink(image,right-8,bottom-8,right,bottom)>20,"Bottom-right marker must survive");
         }
     }
     @Test void widePaperNeverEnlargesThermalReceipt() throws Exception {
@@ -74,7 +75,7 @@ class ThermalPrinterTest {
             return paper(227,400,17,9,validations==1?204:183,382);
         }
         @Override public boolean printDialog(){assertNotNull(pages);setCopies(2);return accepted;}
-        @Override public void print() throws PrinterException {submissions++;assertEquals(183/227d,((ThermalPrinter.RollPages)pages).scale,.00001);if(fail)throw new PrinterException("test error");}
+        @Override public void print() throws PrinterException {submissions++;assertEquals(183/204d,((ThermalPrinter.RollPages)pages).scale,.00001);if(fail)throw new PrinterException("test error");}
         @Override public void setCopies(int copies){this.copies=copies;}
         @Override public int getCopies(){return copies;}
         @Override public void setJobName(String name){}

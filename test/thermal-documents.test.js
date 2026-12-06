@@ -77,7 +77,7 @@ test('stored text is escaped in both templates and dates use WITA across midnigh
 test('thermal print preparation waits for font faces and decoded logo, rejects failed assets',async()=>{
  const calls=[],fonts={load:async v=>{calls.push(v);return [{}];},ready:Promise.resolve(),check:()=>true};let decoded=false;
  await prepareThermalPrint({querySelectorAll:()=>[{decode:async()=>{decoded=true;},naturalWidth:1398}]},fonts);
- assert.equal(calls.length,4);assert.ok(decoded);assert.ok(calls.some(v=>v.startsWith('italic')));
+ assert.deepEqual(calls,['500 12px "Roboto Mono"','600 12px "Roboto Mono"','700 12px "Roboto Mono"']);assert.ok(decoded);
  await assert.rejects(prepareThermalPrint({querySelectorAll:()=>[]},{...fonts,check:()=>false}),/Font struk/);
  await assert.rejects(prepareThermalPrint({querySelectorAll:()=>[]},{...fonts,load:async()=>[]}),/Font struk/);
  await assert.rejects(prepareThermalPrint({querySelectorAll:()=>[{decode:async()=>{throw new Error('logo failed');}}]},fonts),/logo failed/);

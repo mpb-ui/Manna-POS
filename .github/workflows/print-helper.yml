@@ -1,18 +1,21 @@
 name: Manna Print Helper
 on:
   pull_request:
-    paths: ['desktop/print-helper/**', 'public/fonts/ibm-plex-sans/**', 'public/manna-receipt-logo.png', '.github/workflows/print-helper.yml']
+    paths: ['desktop/print-helper/**', 'public/fonts/roboto-mono/**', 'public/manna-receipt-logo.png', '.github/workflows/print-helper.yml']
   push:
     branches: [main]
-    paths: ['desktop/print-helper/**', 'public/fonts/ibm-plex-sans/**', 'public/manna-receipt-logo.png', '.github/workflows/print-helper.yml']
+    paths: ['desktop/print-helper/**', 'public/fonts/roboto-mono/**', 'public/manna-receipt-logo.png', '.github/workflows/print-helper.yml']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested Windows package as a GitHub Release
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   windows:
     runs-on: windows-2022
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -36,9 +39,11 @@ jobs:
           New-Item -ItemType Directory -Force build/print-helper/input | Out-Null
           Copy-Item desktop/print-helper/target/manna-print-helper.jar build/print-helper/input
           Copy-Item desktop/print-helper/target/lib build/print-helper/input -Recurse
-          jpackage --type app-image --name MannaPrintHelper --app-version 1.0.2 --vendor 'Manna Print' --input build/print-helper/input --dest build/print-helper/package --main-jar manna-print-helper.jar --main-class id.manna.print.Main --java-options '-Xmx256m'
+          [xml]$pom = Get-Content desktop/print-helper/pom.xml -Raw
+          jpackage --type app-image --name MannaPrintHelper --app-version $pom.project.version --vendor 'Manna Print' --input build/print-helper/input --dest build/print-helper/package --main-jar manna-print-helper.jar --main-class id.manna.print.Main --java-options '-Xmx256m'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item desktop/print-helper/windows/* build/print-helper/package
+          Copy-Item public/fonts/roboto-mono/OFL.txt build/print-helper/package/OFL-RobotoMono.txt
           Compress-Archive -Path build/print-helper/package/* -DestinationPath build/print-helper/MannaPrintHelper-Windows-x64.zip
           $hash = (Get-FileHash build/print-helper/MannaPrintHelper-Windows-x64.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  MannaPrintHelper-Windows-x64.zip" | Set-Content -Encoding ascii build/print-helper/SHA256SUMS.txt
@@ -83,13 +88,32 @@ jobs:
             build/print-helper/MannaPrintHelper-Windows-x64.zip
             build/print-helper/SHA256SUMS.txt
             ${{ runner.temp }}/manna-self-test
-      - name: Publish Windows package
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+  publish:
+    needs: windows
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MannaPrintHelper-Windows-x64
+          path: build/release
+      - name: Publish verified Windows package
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view print-helper-v1.0.2 --repo $env:GITHUB_REPOSITORY 2>$null
-          if ($LASTEXITCODE -eq 0) { Write-Output 'Release 1.0.2 already exists; bump version before publishing another package.'; exit 0 }
-          gh release create print-helper-v1.0.2 build/print-helper/MannaPrintHelper-Windows-x64.zip build/print-helper/SHA256SUMS.txt --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --title 'Manna Print Helper 1.0.2' --notes-file desktop/print-helper/windows/PETUNJUK.txt
+          [xml]$pom = Get-Content desktop/print-helper/pom.xml -Raw
+          $version = $pom.project.version
+          $tag = "print-helper-v$version"
+          $zip = Get-ChildItem build/release -Recurse -Filter MannaPrintHelper-Windows-x64.zip -File
+          $checksum = Get-ChildItem build/release -Recurse -Filter SHA256SUMS.txt -File
+          if (@($zip).Count -ne 1 -or @($checksum).Count -ne 1) { throw 'Verified build files are missing' }
+          $hash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
+          if ((Get-Content $checksum.FullName).Split(' ')[0] -ne $hash) { throw 'Package checksum does not match' }
+          gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -eq 0) { Write-Output "Release $version already exists."; exit 0 }
+          gh release create $tag $zip.FullName $checksum.FullName --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --title "Manna Print Helper $version" --notes-file desktop/print-helper/windows/PETUNJUK.txt
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

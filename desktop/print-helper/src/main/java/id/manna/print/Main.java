@@ -13,9 +13,10 @@ import net.sf.jasperreports.engine.util.JRSaver;
 /** On-demand native protocol handler. No inbound port or persistent service. */
 public final class Main {
     static final String ORIGIN="https://manna-pos.onrender.com";
+    static final String VERSION=java.util.Objects.toString(Main.class.getPackage().getImplementationVersion(),"dev");
     static final ObjectMapper JSON=new ObjectMapper();
     static IllegalArgumentException invalid(String code){
-        return new IllegalArgumentException("Permintaan cetak tidak dikenali oleh Manna Print Helper 1.0.2 ("+code+"). Tutup jendela ini, lalu klik cetak kembali dari POS.");
+        return new IllegalArgumentException("Permintaan cetak tidak dikenali oleh Manna Print Helper "+VERSION+" ("+code+"). Tutup jendela ini, lalu klik cetak kembali dari POS.");
     }
     static String token(String input){
         if(input==null||input.length()>512||input.chars().anyMatch(Character::isISOControl))throw invalid("URI_FORMAT");
@@ -66,7 +67,7 @@ public final class Main {
             }
             if(args.length==2&&args[0].equals("--self-test")){
                 Path out=Path.of(args[1]);Files.createDirectories(out);
-                JsonNode data=JSON.readTree("{\"schemaVersion\":1,\"kind\":\"work-order\",\"code\":\"SELF-TEST\",\"customerName\":\"Manna Print Helper\",\"date\":\"31 Okt 2026, 09:00 WITA\",\"deadline\":\"01 Nov 2026, 09:00 WITA\",\"phone\":\"1172\",\"items\":[{\"name\":\"Tes Work Order\",\"quantity\":\"2 pcs\",\"details\":[\"IBM Plex Sans × ²\"],\"note\":\"Dokumen pengujian\"}]}");
+                JsonNode data=JSON.readTree("{\"schemaVersion\":1,\"kind\":\"work-order\",\"code\":\"SELF-TEST\",\"customerName\":\"Manna Print Helper\",\"date\":\"6 Des 2026, 09:00 WITA\",\"deadline\":\"7 Des 2026, 09:00 WITA\",\"phone\":\"1172\",\"items\":[{\"name\":\"Tes Work Order\",\"quantity\":\"2 pcs\",\"details\":[\"Roboto Mono × ²\"],\"note\":\"Dokumen pengujian\"}]}");
                 JasperPrint report=new ReceiptRenderer().render(data);JRSaver.saveObject(report,out.resolve("self-test.jrprint").toFile());
                 net.sf.jasperreports.engine.JasperExportManager.exportReportToPdfFile(report,out.resolve("self-test.pdf").toString());
                 final ThermalViewer[] window=new ThermalViewer[1];
@@ -75,9 +76,12 @@ public final class Main {
                 javax.imageio.ImageIO.write(new java.awt.Robot().createScreenCapture(window[0].getBounds()),"png",out.resolve("self-test.png").toFile());
                 SwingUtilities.invokeAndWait(()->window[0].dispose());
                 var invoice=(com.fasterxml.jackson.databind.node.ObjectNode)data.deepCopy();
-                invoice.put("kind","invoice").put("shopName","Manna Print").put("shopAddress","Jl. Mangga Golek, Labuan Bajo | WA: 082247299578").put("status","Belum Lunas").put("cashier","Kasir").put("footer","Harap bawa nota ini saat pengambilan barang.").put("slogan","Print apa saja, di Manna aja!");
-                ((com.fasterxml.jackson.databind.node.ObjectNode)invoice.path("items").get(0)).put("price","Rp 220.000");
-                invoice.putArray("rows").addObject().put("label","Grand Total").put("value","Rp 220.000").put("style","grand");
+                invoice.put("kind","invoice").put("receiptLayout",2).put("shopName","Manna Print").put("shopAddress","Jl. Mangga Golek, Labuan Bajo | WA: 082247299578").put("status","Belum Lunas").put("cashier","Kasir").put("footer","Harap bawa nota ini saat pengambilan barang.").put("slogan","Print apa saja, di Manna aja!");
+                var item=(com.fasterxml.jackson.databind.node.ObjectNode)invoice.path("items").get(0);
+                item.put("name","Print A3+ AP150").put("quantity","10 lbr").put("unitPrice","11.000").put("productSubtotal","110.000").put("itemTotal","135.000");
+                item.putArray("details").add("+ Laminating A3");
+                item.putArray("additionalCharges").addObject().put("name","Biaya Design A").put("subtotal","25.000").put("calculation","25.000 × 1 desain");
+                invoice.putArray("rows").addObject().put("label","Grand Total").put("value","Rp 135.000").put("style","grand");
                 JasperPrint nota=new ReceiptRenderer().render(invoice);
                 JRSaver.saveObject(nota,out.resolve("invoice.jrprint").toFile());
                 net.sf.jasperreports.engine.JasperExportManager.exportReportToPdfFile(nota,out.resolve("invoice.pdf").toString());
@@ -96,7 +100,7 @@ public final class Main {
             Path dir=directory(),lockFile=dir.resolve(Integer.toHexString(capability.hashCode())+".lock");
             try(var channel=java.nio.channels.FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);FileLock lock=channel.tryLock()){
                 if(lock==null)return;
-                JsonNode data=request("/print-helper/claim",capability,"{}").path("document");
+                JsonNode data=request("/print-helper/claim",capability,"{\"receiptLayout\":2}").path("document");
                 JasperPrint report=new ReceiptRenderer().render(data);
                 String name=data.path("code").asText("Nota").replaceAll("[^A-Za-z0-9_-]","_")+"-"+java.util.UUID.randomUUID();
                 Path document=dir.resolve(name+".jrprint");JRSaver.saveObject(report,document.toFile());

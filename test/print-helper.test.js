@@ -36,6 +36,18 @@ test('capability redemption is one use even concurrently; status cannot reveal r
  const status=await req('/api/print-jobs/'+job.id);assert.equal(status.data.status,'opened');assert.equal(status.data.document,undefined);assert.equal(status.data.launchUrl,undefined);
  assert.equal((await req('/print-helper/claim',{},'',job.token)).status,410);
 });
+test('layout negotiation keeps existing Helper jobs and permissions compatible',async t=>{
+ const {create,req,state}=await setup(t);state.orders[0].items[0].baseTotal=120000;
+ const latest=await create();const legacy=await create();const spk=await create('work-order','print');
+ const newDocument=(await req('/print-helper/claim',{receiptLayout:2},'',latest.token)).data.document;
+ const oldDocument=(await req('/print-helper/claim',{},'',legacy.token)).data.document;
+ const production=(await req('/print-helper/claim',{receiptLayout:2},'',spk.token)).data.document;
+ assert.deepEqual([newDocument.schemaVersion,newDocument.receiptLayout,newDocument.items[0].unitPrice],[1,2,'60.000']);
+ assert.equal(oldDocument.schemaVersion,1);assert.equal(oldDocument.receiptLayout,undefined);
+ assert.equal(oldDocument.items[0].unitPrice,undefined);assert.equal(oldDocument.items[0].price.replace(/\s/g,''),'Rp120.000');
+ assert.equal(production.receiptLayout,undefined);assert.doesNotMatch(JSON.stringify(production),/unitPrice|productSubtotal|additionalCharges|itemTotal/);
+ assert.equal((await req('/print-helper/claim',{receiptLayout:2},'',latest.token)).status,410);
+});
 test('expired, changed, disabled and revoked sessions cannot redeem an old print request',async t=>{
  const {create,req,state,advance}=await setup(t);let job=await create();advance();assert.equal((await req('/print-helper/claim',{},'',job.token)).status,410);
  job=await create();state.orders[0].updatedAt='changed';assert.equal((await req('/print-helper/claim',{},'',job.token)).status,409);

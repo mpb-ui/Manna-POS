@@ -6,6 +6,7 @@ import { invoiceDiscount, invoiceGross, settledOrder } from './order-discount.js
 import { cancelled } from './order-rules.js';
 import { sheetSpecification } from './sheet-calculator.js';
 import { rollPlacementNote } from './roll-placement.js';
+import { receiptItemData } from './receipt-item.js';
 
 const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const n = value => Number(value || 0).toLocaleString('id-ID', {maximumFractionDigits:4});
@@ -44,13 +45,30 @@ export function thermalItemData(item, {work = false, deadline} = {}) {
 }
 
 export function thermalItem(item, options = {}) {
-  const data=thermalItemData(item,options),work=options.work;
+  if (!options.work) return receiptItemHtml(receiptItemData(item));
+  const data=thermalItemData(item,options);
   const lines=data.details.map(value=>`<div>${e(value)}</div>`).join('');
   const note=data.note?`<div class="thermal-note">Catatan: ${e(data.note)}</div>`:'';
   const title=`<strong>${e(data.name)}</strong>`,quantity=e(data.quantity);
-  return work
-    ? `<section class="thermal-work-item"><strong class="thermal-quantity">${quantity}</strong><div>${title}<div class="thermal-item-detail">${lines}${note}</div></div></section>`
-    : `<section class="thermal-invoice-item"><div class="thermal-item-heading">${title}<span class="thermal-quantity">${quantity}</span>${money(data.subtotal)}</div><div class="thermal-item-detail">${lines}${note}</div></section>`;
+  return `<section class="thermal-work-item"><strong class="thermal-quantity">${quantity}</strong><div>${title}<div class="thermal-item-detail">${lines}${note}</div></div></section>`;
+}
+
+const receiptColumns = '<div class="thermal-price-row thermal-column-labels"><span>HARGA</span><span>JUMLAH</span><span>SUBTOTAL</span></div>';
+
+function receiptItemHtml(item) {
+  const details = item.details.map(line => `<div>${e(line)}</div>`).join('');
+  const note = item.note ? `<div class="thermal-note">Catatan: ${e(item.note)}</div>` : '';
+  const charges = item.additionalCharges.map(charge => `<div class="thermal-charge">
+    <div class="thermal-charge-line"><span>+ ${e(charge.name)}</span><strong>${e(charge.subtotal)}</strong></div>
+    ${charge.calculation ? `<div class="thermal-charge-calculation">${e(charge.calculation)}</div>` : ''}
+    ${charge.note ? `<div class="thermal-charge-calculation thermal-note">${e(charge.note)}</div>` : ''}
+    </div>`).join('');
+  return `<section class="thermal-invoice-item">
+    <strong class="thermal-item-heading">${e(item.name)}</strong>
+    ${details || note ? `<div class="thermal-customer-details">${details}${note}</div>` : ''}
+    <div class="thermal-price-row"><span>${e(item.unitPrice)}</span><span>${e(item.quantity)}</span><strong>${e(item.productSubtotal)}</strong></div>
+    ${charges ? `<div class="thermal-additional-charges">${charges}</div><div class="thermal-item-total"><strong>Total item</strong><strong>${e(item.itemTotal)}</strong></div>` : ''}
+    </section>`;
 }
 
 export function receiptView(order, payment = null, latestPayment = null) {
@@ -71,6 +89,7 @@ export function receiptView(order, payment = null, latestPayment = null) {
 
 export function invoiceReceiptHtml(order, payment = null, latestPayment = null) {
   const v = receiptView(order,payment,latestPayment), p = v.latest;
+  const items = (order.items || []).map(item => thermalItem(item)).join('');
   const warning = v.isCancelled ? 'PESANAN DIBATALKAN' : v.draft ? 'DRAFT · BELUM DIKONFIRMASI' : '';
   const paymentRows = p ? totalRow('Sudah Bayar (sebelumnya)',p.paidBefore)
     + totalRow('Bayar (pembayaran ini)',p.amount)
@@ -83,7 +102,7 @@ export function invoiceReceiptHtml(order, payment = null, latestPayment = null) 
     <header class="thermal-shop"><img class="thermal-logo" src="/manna-receipt-logo.png" alt="Manna" width="210" height="34"><strong>Manna Print</strong><div>Jl. Mangga Golek, Labuan Bajo | WA: 082247299578</div></header>
     ${warning ? `<div class="thermal-warning">${e(warning)}</div>` : ''}
     <div class="thermal-rule"></div><div class="thermal-meta">${meta('Nota',order.code)}${meta('Tanggal',thermalDate(order.createdAt)+' WITA')}${meta('Telp',order.phone)}${meta('Customer',order.customerName)}</div><div class="thermal-rule"></div>
-    <div class="thermal-items">${(order.items || []).map(item=>thermalItem(item)).join('')}</div>
+    <div class="thermal-items">${items ? receiptColumns + items : ''}</div>
     <div class="thermal-rule dashed"></div><section class="thermal-summary">
     ${v.discount || v.adjustment ? totalRow('Total Pesanan',v.gross) : ''}
     ${v.discount ? totalRow('Diskon pesanan',-v.discount) : ''}

@@ -1,22 +1,22 @@
-MANNA PRINT HELPER 1.0.2 - Windows 11 x64
+MANNA PRINT HELPER 1.0.3 - Windows 11 x64
 
 PEMASANGAN / UPDATE
 Tutup jendela error dan JasperViewer versi lama sebelum memasang update.
-1. Unduh ZIP dan pilih Extract All / Ekstrak Semua.
+1. Cocokkan SHA256 ZIP dengan SHA256SUMS.txt, lalu pilih Ekstrak Semua.
 2. Buka folder hasil ekstraksi. Klik dua kali Install.cmd.
 3. Setelah berhasil, buka Manna POS di Chrome atau Edge.
 4. Klik Nota Ulang, Cetak Bukti, atau Print SPK.
 5. Izinkan browser membuka Manna Print Helper.
 6. Pada JasperViewer klik Print, pilih iWare J82BT, lalu cetak.
 
-Tidak memerlukan instalasi Java terpisah atau hak administrator.
+Java dan Roboto Mono sudah dibundel. Pemasangan berjalan pada akun Windows kasir.
 Helper aktif saat ada permintaan cetak dan tidak membuka port jaringan lokal.
 Hanya browser -> helper -> JasperViewer -> dialog printer Windows.
 
 PENGATURAN PRINTER
 Gunakan driver iWare yang telah terpasang, kertas 80 mm, skala 100%.
 Lebar dokumen 80 mm, isi sekitar 72 mm, dan panjang mengikuti seluruh isi.
-Versi 1.0.2 menghapus blok hitam Grand Total. Teks tetap tebal di latar putih.
+Nota memakai kolom Harga, Jumlah, dan Subtotal jika server mendukung tata letak baru.
 Cetak native menyesuaikan lebar isi ke area cetak driver setelah printer dipilih.
 Jika driver membatasi panjang kertas, sisa isi diteruskan ke halaman berikutnya.
 Jangan aktifkan pembesaran di driver. Bersihkan antrean gagal sebelum tes ulang.

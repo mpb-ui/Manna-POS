@@ -86,6 +86,10 @@ test("Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual", {
       const doc = document.querySelector("#print-document");
       window.printedDocuments.push({
         type: doc.className,
+        thermalColumns: [...doc.querySelectorAll('.thermal-column-labels > span')].map(cell => cell.textContent),
+        thermalPrices: [...doc.querySelectorAll('.thermal-invoice-item .thermal-price-row > span:first-child')].map(cell => cell.textContent),
+        thermalFontsReady: [500, 600, 700].every(weight => document.fonts.check(`${weight} 12px "Roboto Mono"`)),
+        logoReady: Boolean(doc.querySelector('.thermal-logo')?.naturalWidth),
         heading: doc.querySelector(".print-subtitle")?.textContent,
         text: doc.textContent,
         totals: Object.fromEntries(Array.from(doc.querySelectorAll(".print-total"), row =>
@@ -159,6 +163,10 @@ test("Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual", {
     assert.equal(invoice.type, "print-document thermal-print invoice");
     assert.ok(invoice.text.includes(order.code));
     assert.match(invoice.text, /Total potongan pajak/);
+    assert.deepEqual(invoice.thermalColumns, ['HARGA', 'JUMLAH', 'SUBTOTAL']);
+    assert.deepEqual(invoice.thermalPrices, ['125.000']);
+    assert.equal(invoice.thermalFontsReady, true);
+    assert.equal(invoice.logoReady, true);
     const workOrder = await printThroughHelper(order, "Print SPK", "work-order");
     assert.equal(workOrder.type, "print-document thermal-print spk");
     assert.ok(workOrder.text.includes(order.code));
