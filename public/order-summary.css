@@ -1,5 +1,5 @@
 /* Figma order summary: visual changes scoped to the existing POS checkout. */
-#app-shell .pos-layout{grid-template-columns:176px minmax(0,1fr) 480px}
+#app-shell .pos-layout{grid-template-columns:var(--pos-category-width) minmax(0,1fr) 480px}
 .pos-layout>aside:last-child{position:sticky;top:78px}
 .pos-layout .sticky-summary{position:static}
 .pos-layout .sticky-summary{display:flex;flex-direction:column;max-height:max(320px,calc(100dvh - 96px));background:#FAF9F7;border:1px solid #D7DFE9;border-radius:12px}
@@ -47,8 +47,7 @@
 .pos-layout .sticky-summary .checkout-actions .secondary{background:#fff;border:1px solid #D7DFE9;color:#17263C}
 .pos-layout .sticky-summary .assist-checkout{margin:0}
 .pos-layout .sticky-summary .assist-checkout:has([data-stock-warning]:empty){display:none}
-@media(max-width:1250px){#app-shell .pos-layout{grid-template-columns:152px minmax(0,1fr) 480px}}
-@media(max-width:1100px){#app-shell .pos-layout{grid-template-columns:152px minmax(0,1fr)}.pos-layout>aside:last-child{position:static;width:min(480px,100%)}}
+@media(max-width:1100px){#app-shell .pos-layout{grid-template-columns:var(--pos-category-width) minmax(0,1fr)}.pos-layout>aside:last-child{position:static;width:min(480px,100%)}}
 @media(max-width:700px){#app-shell .pos-layout{grid-template-columns:minmax(0,1fr)}.pos-layout>aside:last-child{width:100%}}
 @media(max-width:480px){.pos-layout .sticky-summary>.panel-head{padding:8px 16px}.pos-layout .sticky-summary>.panel-body{padding:16px;scroll-padding-bottom:calc(156px + env(safe-area-inset-bottom,0px))}.pos-layout .sticky-summary .cart-item{padding:12px;gap:10px}.pos-layout .sticky-summary .summary-row.total{padding-inline:16px;margin-inline:-16px}.pos-layout .sticky-summary .summary-row.total span:last-child{font-size:clamp(20px,6vw,24px);line-height:1.25}.pos-layout .sticky-summary .checkout-actions{bottom:-16px;margin:0 -16px -16px;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))}}
 @media(max-width:480px){.pos-layout .sticky-summary .order-form .form-grid{grid-template-columns:minmax(0,1fr)}}

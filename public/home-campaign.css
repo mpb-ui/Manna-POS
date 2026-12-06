@@ -1,3 +1,11 @@
+/* Inter 4.001, bundled as a small Latin variable subset for this control. */
+@font-face {
+  font-family: "Inter Guide";
+  src: url("/fonts/inter/InterGuideVariable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+}
 .home-campaign-slot:empty { display: none; }
 .home-campaign-section,
 .campaign-dialog-body { container: campaign-products / inline-size; }
@@ -20,6 +28,7 @@
   font-size: 12px;
 }
 .campaign-guide-trigger,.campaign-more{border:0;background:none;color:#0a68f4;font:inherit;font-size:13px;padding:8px 0}
+.campaign-guide-trigger { font-family: "Inter Guide", var(--font-ui); font-weight: 650; }
 .campaign-product-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
