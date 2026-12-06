@@ -53,6 +53,82 @@
 .cancellation-status { display: inline-block; padding: 3px 7px; font-size: 11px; font-weight: 700; }
 .invoice-cancellation-notice { padding: 9px 12px; margin: 0 0 12px; font-size: 13px; }
 .invoice-cancellation-notice p { margin: 4px 0; }
+
+.cancellation-dialog.cancellation-review[open] {
+  display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 12px;
+  font-family: var(--font-ui); color: #17263c;
+}
+.cancellation-review > header {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; flex: none;
+}
+.cancellation-dialog.cancellation-review > .cancellation-body {
+  min-height: 0; padding: 20px; gap: 16px; align-content: start; overflow: auto; overscroll-behavior: contain;
+}
+.cancellation-review-group { position: relative; min-width: 0; overflow-wrap: anywhere; }
+.cancellation-review-section::before,
+.cancellation-review-group + .cancellation-review-details::before {
+  content: ""; position: absolute; top: -8px; inset-inline: 0; border-top: 1px solid #d7dfe9;
+}
+.cancellation-review-section { display: grid; gap: 12px; }
+.cancellation-review-section > h3 { font-size: 14px; font-weight: 700; line-height: 1.4; }
+.cancellation-review-rows { display: grid; gap: 8px; margin: 0; }
+.cancellation-review-rows > div {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: baseline;
+}
+.cancellation-review-rows dt,.cancellation-review-rows dd { font-size: 13px; line-height: 1.4; }
+.cancellation-review-rows dt { font-weight: 400; color: #52627a; }
+.cancellation-review-rows dd { margin: 0; font-weight: 600; text-align: end; color: #17263c; }
+.cancellation-review-rows dd.cancellation-review-pending,.cancellation-review-rows dd.invoice-cancelled { color: #bc241b; }
+.cancellation-review-amounts dd,.cancellation-review-credit dd,.cancellation-review-confirm > :last-child { font-variant-numeric: tabular-nums; }
+.cancellation-review-credit { border-top: 1px solid #d7dfe9; padding-top: 12px; }
+.cancellation-review-credit dt,.cancellation-review-confirm { font-size: 14px; font-weight: 700; color: #17263c; }
+.cancellation-review-credit dd,.cancellation-review-confirm > :last-child { font-size: 18px; font-weight: 700; }
+.cancellation-review-reason {
+  display: grid; gap: 6px; width: 100%; padding: 12px; border-radius: 8px; background: #f1f3f5; overflow-wrap: anywhere;
+}
+.cancellation-review-reason > span { font-size: 12px; font-weight: 500; color: #52627a; }
+.cancellation-review-reason > strong { font-size: 14px; font-weight: 700; }
+.cancellation-review-reason > p { font-size: 13px; font-weight: 400; line-height: 1.5; color: #52627a; white-space: pre-wrap; }
+.cancellation-review .invoice-items { gap: 8px; }
+.cancellation-review .invoice-item { display: grid; gap: 6px; }
+.cancellation-review .invoice-item-heading { flex-wrap: wrap; gap: 8px; margin: 0; }
+.cancellation-review .invoice-item-heading h3 { font-size: 14px; }
+.cancellation-review .invoice-item-status { margin-inline-start: auto; }
+.cancellation-review .invoice-item p { font-size: 13px; line-height: 1.45; }
+.cancellation-review-details > summary {
+  display: flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer;
+  list-style: none; font-size: 13px; font-weight: 600; line-height: 1.4;
+}
+.cancellation-review-details > summary::before { display: none; }
+.cancellation-review-details > summary::-webkit-details-marker { display: none; }
+.cancellation-review-details > summary img { width: 16px; height: 16px; transform: rotate(-90deg); }
+.cancellation-review-details[open] > summary img { transform: none; }
+.cancellation-review-details ul { display: grid; gap: 8px; margin: 12px 0 0; padding-inline-start: 20px; font-size: 13px; line-height: 1.5; }
+.cancellation-review-details > p { margin-top: 8px; font-size: 13px; color: #52627a; }
+.cancellation-review [data-review-customer],.cancellation-review [data-customer-options] { display: grid; gap: 8px; min-width: 0; }
+.cancellation-review [data-review-customer]:empty,.cancellation-review [data-customer-options]:empty { display: none; }
+.cancellation-review .cancellation-review-input { appearance: none; min-width: 0; font-family: var(--font-ui); font-weight: 400; }
+.cancellation-review .cancellation-review-option {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  gap: 8px; padding: 12px; border: 1px solid #d7dfe9; border-radius: 8px; background: #fff; cursor: pointer;
+}
+.cancellation-review .cancellation-review-option:has(input:checked) { border-color: #0a68f4; background: #e9f1fe; }
+.cancellation-review .cancellation-review-option > input { width: 16px; height: 16px; margin: 0; accent-color: #0a68f4; }
+.cancellation-review .cancellation-review-option > span { display: grid; gap: 4px; }
+.cancellation-review .cancellation-review-option small { font-size: 12px; font-weight: 400; color: #52627a; }
+.cancellation-review .cancellation-review-profile { display: grid; gap: 12px; margin-top: 12px; }
+.cancellation-review-profile > button { justify-self: start; }
+.cancellation-review .cancellation-feedback { margin: 0; font-size: 13px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+.cancellation-review > footer:not([hidden]) { display: grid; justify-content: stretch; flex: none; gap: 8px; padding: 16px 20px; }
+.cancellation-review [data-decision-form] { display: grid; gap: 8px; }
+.cancellation-review-confirm { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cancellation-review footer .notification-center-actions { justify-content: end; }
+.cancellation-review footer button { min-height: 38px; }
+.cancellation-review footer textarea { resize: vertical; max-height: 24dvh; }
+.cancellation-review .primary.cancellation-review-destructive { color: #fff; background: #bc241b; }
+.cancellation-review .primary.cancellation-review-destructive:hover:not(:disabled) { background: #a21f17; }
+.cancellation-review footer button:disabled { opacity: .65; cursor: wait; }
+
 @media (max-width: 1100px) { .top-account-actions { margin-left: 0; gap: 16px; } }
 @media (max-width: 480px) { .top-account-actions { gap: 9px; } }
 @media (pointer: coarse) { .notification-trigger { min-height: 44px; width: 44px; } }
