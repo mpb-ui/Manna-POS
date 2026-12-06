@@ -44,6 +44,7 @@ import { returnableRetailItem } from "./goods-return-rules.js";
 import { openGoodsReturn, mountGoodsReturnHistory, closeGoodsReturns, goodsReturnReportHtml } from "./goods-returns-ui.js";
 import { checkoutDeadlineHtml, bindCheckoutDeadline } from "./checkout-deadline.js";
 import { mountPosSearch } from "./pos-search.js";
+import { posCategoryIcon } from "./pos-category-icons.js";
 import { barcodeFeedback, mountBarcodeScanner } from "./pos-barcode-scan.js";
 import { mountBarcodeRegistration, mountProductBarcodes, posBarcodeSettings } from "./pos-barcode-admin.js";
 import { openBarcodePrint } from "./pos-barcode-print.js";
@@ -867,7 +868,14 @@ function renderPos({ animateTotal = false, preserveCheckout = false } = {}) {
   const catalogMode = productCatalogMode(state.selectedCategory);
   const a3Kind = a3CategoryKind(state.selectedCategory);
   const displayOrder = state.productDisplayOrder[state.selectedCategory];
-  const categoryTabs = categories.map(([id, label]) => `<button type="button" role="tab" aria-selected="${state.selectedCategory === id}" class="category-tab ${state.selectedCategory === id ? "active" : ""}" data-category="${id}">${escapeHtml(label)}</button>`).join("");
+  const categoryTabs = categories.map(([id, label]) => {
+    const active = state.selectedCategory === id;
+    const icon = posCategoryIcon(id, active, state.catalogOptions.paperProductCategoryId);
+    return `<button type="button" role="tab" aria-selected="${active}" class="category-tab${active ? ' active' : ''}" data-category="${escapeHtml(id)}" title="${escapeHtml(label)}">
+      <img class="pos-category-icon" src="${icon}" width="16" height="16" alt="" />
+      <span class="pos-category-label">${escapeHtml(label)}</span>
+    </button>`;
+  }).join("");
   const intro = `<div class="catalog-heading pos-category-title"><h3>${escapeHtml(categoryLabel || "Produk")}</h3></div>`;
   const productContent = catalogMode === "home" ? allCatalogHtml() : catalogMode === "a3"
     ? intro+a3CatalogHtml(visibleProducts, product && isA3CatalogProduct(product) ? product : null, a3Kind, { order: displayOrder }) : catalogMode === "list"
@@ -875,8 +883,23 @@ function renderPos({ animateTotal = false, preserveCheckout = false } = {}) {
     ? `${intro}<div class="product-grid">${productCardsHtml(sortProductsByDisplayOrder(visibleProducts, displayOrder))}</div>`
     : `${intro}<div class="category-empty"><div>＋</div><strong>Belum ada produk</strong><p>Produk untuk kategori ${escapeHtml(productCategories().find(([id]) => id === state.selectedCategory)?.[1] || "ini")} akan ditambahkan kemudian.</p></div>`;
   root.innerHTML = `<div class="view-grid pos-layout">
-    <aside class="pos-categories" aria-label="Kategori produk"><div class="pos-category-heading"><strong>Kategori</strong>${canManageSettings() ? '<button class="category-settings-button" type="button" id="configure-category-tabs" aria-label="Atur urutan kategori" title="Atur urutan kategori">✎</button>' : ""}</div><button type="button" class="pos-category-toggle" aria-expanded="false" aria-controls="pos-category-list">Kategori: ${escapeHtml(productCategories().find(([id]) => id === state.selectedCategory)?.[1] || "Semua")} <span class="ui-chevron" aria-hidden="true"></span></button><div id="pos-category-list" class="category-tabs" role="tablist" aria-label="Kategori produk" aria-orientation="vertical">${categoryTabs}</div></aside>
-    <section class="pos-workspace" aria-label="Pencarian dan katalog produk"><div class="pos-search-shell"><div class="pos-search-row"><span class="pos-search-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></svg></span><input id="product-search" type="search" placeholder="${searchPlaceholder}" aria-label="${barcodeEnabled ? "Cari produk atau scan barcode di semua kategori" : "Cari nama produk di semua kategori"}" role="combobox" aria-autocomplete="list" aria-controls="pos-search-results" aria-expanded="false" autocomplete="off">${barcodeIndicator}<kbd>Ctrl K</kbd></div><div id="search-popover" class="search-popover" hidden><div id="pos-search-results" class="search-results" role="listbox" aria-label="Hasil pencarian produk"></div></div><span class="visually-hidden" data-search-status role="status" aria-live="polite"></span></div>${state.editingOrderId?'<p class="pos-editing-label">Edit Draft Pesanan</p>':''}<div class="panel pos-catalog-panel"><div class="panel-body"><div class="category-content">${productContent}</div></div></div></section>
+    <aside class="pos-categories" aria-label="Kategori produk">
+      <div class="pos-category-heading"><strong>Kategori</strong>${canManageSettings() ? '<button class="category-settings-button" type="button" id="configure-category-tabs" aria-label="Atur urutan kategori" title="Atur urutan kategori"><img src="/assets/icons/edit-category.svg" width="16" height="16" alt="" /></button>' : ""}</div>
+      <button type="button" class="pos-category-toggle" aria-expanded="false" aria-controls="pos-category-list"><span class="pos-category-label" title="${escapeHtml(categoryLabel || 'Home')}">Kategori: ${escapeHtml(categoryLabel || 'Home')}</span><span class="ui-chevron" aria-hidden="true"></span></button>
+      <div id="pos-category-list" class="category-tabs" role="tablist" aria-label="Kategori produk" aria-orientation="vertical">${categoryTabs}</div>
+    </aside>
+    <section class="pos-workspace" aria-label="Pencarian dan katalog produk">
+      <div class="pos-search-shell">
+        <div class="pos-search-row">
+          <img class="pos-search-icon" src="/assets/icons/search.svg" width="39" height="39" alt="" />
+          <input id="product-search" type="search" placeholder="${searchPlaceholder}" aria-label="${barcodeEnabled ? "Cari produk atau scan barcode di semua kategori" : "Cari nama produk di semua kategori"}" role="combobox" aria-autocomplete="list" aria-controls="pos-search-results" aria-expanded="false" autocomplete="off">${barcodeIndicator}<kbd>Ctrl K</kbd>
+        </div>
+        <div id="search-popover" class="search-popover" hidden><div id="pos-search-results" class="search-results" role="listbox" aria-label="Hasil pencarian produk"></div></div>
+        <span class="visually-hidden" data-search-status role="status" aria-live="polite"></span>
+      </div>
+      ${state.editingOrderId?'<p class="pos-editing-label">Edit Draft Pesanan</p>':''}
+      <div class="panel pos-catalog-panel"><div class="panel-body"><div class="category-content">${productContent}</div></div></div>
+    </section>
     <aside><section class="panel sticky-summary"><div class="panel-head"><h2>Ringkasan Pesanan</h2><span data-cart-count>${state.cart.length} item</span></div><div class="panel-body"><div id="cart-list">${cartHtml()}</div>${checkoutHtml()}</div></section></aside>
   </div>`;
   if (checkout) root.querySelector('#checkout').replaceWith(checkout);

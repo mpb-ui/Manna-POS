@@ -131,7 +131,7 @@
 }
 
 @media (max-width: 640px) {
-  .pos-search-row:has(.pos-barcode-status) #product-search { font-size: 14px; text-overflow: ellipsis; }
+  .pos-search-row:has(.pos-barcode-status) #product-search { text-overflow: ellipsis; }
   .barcode-print-body { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; }
   .barcode-print-form > header, .barcode-print-footer { padding-inline: 14px; }
 }
