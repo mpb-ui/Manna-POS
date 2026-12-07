@@ -35,6 +35,8 @@
 .stock-grid>.panel{border-color:#dce1e7;border-radius:12px}
 .stock-list-head,.stock-movement-head{gap:12px 20px;flex-wrap:wrap;padding:15px 16px;border-color:#dfe5ed}
 .stock-list-head h2,.stock-movement-head h2{color:#020203;font-size:18px;font-weight:700;line-height:22px}
+.stock-list-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}
+.stock-list-heading small{color:var(--stock-muted);font-size:12px;white-space:nowrap}
 .stock-list-head .stock-filters{flex:1 1 415px;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px;width:auto;min-width:0;margin:0}
 .stock-list-head .stock-filters :is(.search,select),.stock-movement-filters :is(.stock-movement-date,.stock-movement-category,.stock-movement-search){
   min-height:36px;max-width:100%;min-width:0;border:1px solid #dfe5ed;border-radius:9px;
@@ -48,7 +50,8 @@
 }
 .stock-list-head .search::placeholder,.stock-list-head select:has(option[value=""]:checked){color:#737373;opacity:1}
 .stock-table{min-width:590px}
-.stock-table:has(.stock-actions){min-width:850px}
+.stock-table.stock-table-actions{min-width:850px}
+.stock-table thead{position:relative;z-index:1}
 .stock-table :is(th,td){padding:8px 12px;border-color:#dfe5ed}
 .stock-table :is(th,td):first-child{padding-left:16px}
 .stock-table :is(th,td):last-child{padding-right:16px}
@@ -56,6 +59,9 @@
 .stock-table td{color:#182136;font-size:13px;font-weight:500;line-height:15px;font-variant-numeric:tabular-nums}
 .stock-table tbody tr{height:52px}
 .stock-table tbody tr:nth-child(even of :where(:not(.hidden))),.stock-movement:nth-child(even){background:#f8f8f8}
+.stock-table tbody .stock-row-updated{animation:stock-row-update 1.2s ease-out}
+@keyframes stock-row-update{0%,25%{background-color:#e9f1fe}}
+@media(prefers-reduced-motion:reduce){.stock-table tbody .stock-row-updated{animation-timing-function:steps(1,end)}}
 .stock-table tbody tr:last-child td{border-bottom:0}
 .stock-table .stock-item strong{color:#192438;font-size:13px;font-weight:600;line-height:16px;overflow-wrap:anywhere}
 .stock-table td small{display:block;color:#52627a;font-size:10px;font-weight:500;line-height:13px;margin-top:2px}

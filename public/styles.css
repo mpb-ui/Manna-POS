@@ -780,6 +780,3 @@ input[name="deadline"]{cursor:pointer}
 .inventory-preview-rows strong{text-align:right;font-variant-numeric:tabular-nums}
 .inventory-blockers{width:100%;padding:12px;border-radius:8px;background:#fff5e7;color:#6c3e07}
 .inventory-blockers ul{margin:6px 0 0;padding-left:22px}
-.stock-page-controls{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding:10px 14px;border-top:1px solid var(--line);font-size:12px}
-.stock-page-controls[hidden]{display:none}
-.stock-page-controls span{margin-right:auto;color:var(--muted)}

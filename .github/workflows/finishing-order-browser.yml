@@ -21,6 +21,10 @@ on:
       - 'public/pos-category-icons.js'
       - 'public/pos-home.js'
       - 'public/pos-search.*'
+      - 'public/page-header.css'
+      - 'public/stock-list.js'
+      - 'public/stock-ui.js'
+      - 'public/inventory-cycle-ui.js'
       - 'public/print-finishing.js'
       - 'public/product-card.*'
       - 'public/product-configurator.css'
@@ -32,10 +36,12 @@ on:
       - 'lib/customer-directory.js'
       - 'lib/customer-routes.js'
       - 'server.js'
+      - 'scripts/stock-list-fixture.mjs'
       - 'test/cancellation-review-browser.test.js'
       - 'test/finishing-order-shortcut-browser.test.js'
       - 'test/pos-sidebar-search-browser.test.js'
       - 'test/product-card-browser.test.js'
+      - 'test/stock-list-browser.test.js'
       - 'test/helpers/product-card-fixtures.js'
       - 'test/helpers/cancellation-review-fixture.js'
       - 'test/helpers/stock-scan-server.js'
@@ -61,6 +67,8 @@ jobs:
       TEST_CANCELLATION_REVIEW_BROWSER: ${{ matrix.engine }}
       TEST_PRODUCT_CARD_BROWSER: ${{ matrix.engine }}
       TEST_POS_SIDEBAR_BROWSER: ${{ matrix.engine }}
+      TEST_STOCK_LIST_BROWSER: ${{ matrix.engine }}
+      TEST_STOCK_LIST_SCREENSHOTS: stock-list-screenshots
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -70,4 +78,9 @@ jobs:
       - run: npm ci
       - run: npm install --no-save --package-lock=false playwright@1.65.2
       - run: npx playwright install ${{ matrix.engine }}
-      - run: node --test --test-concurrency=1 test/finishing-order-shortcut-browser.test.js test/product-card-browser.test.js test/pos-sidebar-search-browser.test.js test/cancellation-review-browser.test.js
+      - run: node --test --test-concurrency=1 test/finishing-order-shortcut-browser.test.js test/product-card-browser.test.js test/pos-sidebar-search-browser.test.js test/cancellation-review-browser.test.js test/stock-list-browser.test.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-list-${{ matrix.os }}
+          path: ${{ env.TEST_STOCK_LIST_SCREENSHOTS }}

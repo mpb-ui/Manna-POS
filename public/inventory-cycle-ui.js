@@ -1,5 +1,5 @@
 import { ACTUAL_STOCK_SETUP, inventoryNotice, TESTING_STOCK_BALANCE } from './inventory-cycle.js';
-import { scanQuantityStep, signalStockUpdate, stockAmount, stockNumber } from './stock-scan-rules.js';
+import { scanQuantityStep, stockAmount, stockNumber } from './stock-scan-rules.js';
 
 const base = '/api/stock/inventory-cycle';
 const actions = {
@@ -67,7 +67,6 @@ export function bindInventoryCycle(c, bindSave, refreshSavedStock) {
       bindSave(form, async values => {
         try {
           await c.api(`${base}/transition/${action}`, { method: 'POST', body: JSON.stringify({ ...values, requestId, revision: preview.revision }) });
-          signalStockUpdate();
           return refreshSavedStock(action === 'reset' ? 'Stok testing difinalisasi. Saldo aktual siap dihitung.' : `${title} berhasil.`);
         } finally { if (form.elements.pin) form.elements.pin.value = ''; }
       });
@@ -90,8 +89,7 @@ export function bindInventoryCycle(c, bindSave, refreshSavedStock) {
     const requestId = crypto.randomUUID();
     bindSave(detail.querySelector('form'), async ({ quantity, reason }) => {
       await c.api(path, { method: 'POST', body: JSON.stringify({ requestId, version: current.version, quantity: Number(quantity), correction: current.counted, reason }) });
-      signalStockUpdate();
-      return refreshSavedStock('Saldo awal operasional tercatat.');
-    });
+      return refreshSavedStock(current.counted ? 'Koreksi saldo awal berhasil dicatat.' : 'Saldo awal operasional tercatat.', key);
+    }, `stock:opening:${key}`);
   };
 }
