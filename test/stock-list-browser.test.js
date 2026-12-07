@@ -196,11 +196,13 @@ test("saldo awal mempertahankan pencarian, kategori, anchor terdekat, dan akses 
   await search.fill("Simulasi");
   await category.selectOption("Kertas");
   await count.selectOption("pending");
-  const row = skuRow(page, "SIM-0063");
-  const next = skuRow(page, "SIM-0066");
+  // Leave enough rows below the anchor to align it at the header on every platform.
+  const row = skuRow(page, "SIM-0033");
+  const next = skuRow(page, "SIM-0036");
   const visibleTop = await page.evaluate(() => document.querySelector(".top-navigation").offsetHeight +
     document.querySelector(".stock-table thead").offsetHeight - 2);
   const top = await place(row, visibleTop);
+  assert.ok(Math.abs(top - visibleTop) <= 2);
   const previousCount = await page.locator(rowSelector).count();
   await byName(row, "Tetapkan saldo awal").click();
   const dialog = page.getByRole("dialog");
