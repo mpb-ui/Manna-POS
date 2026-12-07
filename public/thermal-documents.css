@@ -50,17 +50,24 @@
 .thermal-footer>strong{display:block;margin-top:3mm;font-size:11px;font-weight:700}
 .thermal-reference{font-size:11px;margin-top:2mm}
 .thermal-warning{border:1px solid #000;text-align:center;padding:1.5mm;margin:2mm 0;font-weight:700}
-.thermal-work-title{display:flex;justify-content:space-between;align-items:baseline;gap:3mm;font-size:14px}
-.thermal-work-title>span:last-child{font-size:12px;flex-shrink:0}
-.thermal-work-order h1{font-size:22px;font-weight:700;line-height:1.15;margin:2mm 0 4mm;color:#000}
-.thermal-work-order .thermal-meta-row strong{font-weight:700}
-.thermal-work-order .thermal-work-item{display:grid;grid-template-columns:14mm minmax(0,1fr);gap:2mm;padding:3mm 0}
-.thermal-work-order .thermal-work-item+.thermal-work-item{border-top:1px dashed #000}
-.thermal-work-item>div{min-width:0}
-.thermal-work-item .thermal-item-detail{padding-left:0}
+.thermal-work-title,.thermal-work-heading{display:grid;grid-template-columns:minmax(0,1fr) fit-content(50%);gap:8px;align-items:start}
+.thermal-work-title{font-size:11px;font-weight:600}
+.thermal-work-title>span:last-child,.thermal-work-heading>strong:last-child{text-align:right}
+.thermal-work-order h1{font-size:23px;font-weight:700;line-height:1.35;margin:6px 0 0;color:#000}
+.thermal-work-meta{display:grid;gap:4px;margin-top:12px;padding:6px 0;border-block:1px solid #000}
+.thermal-work-meta .thermal-meta-row{margin:0}
+.thermal-work-meta strong,.thermal-work-heading>strong,.thermal-work-note>strong{font-weight:700}
+.thermal-work-items{padding-top:12px;border-bottom:1px solid #000}
+.thermal-work-order .thermal-work-item{padding:0 0 12px}
+.thermal-work-order .thermal-work-item+.thermal-work-item{border-top:1px dashed #000;padding-top:12px}
+.thermal-work-heading>strong{min-width:0;font-size:13px}
+.thermal-work-heading>strong:last-child{font-size:16px}
+.thermal-work-details{margin-top:6px;white-space:pre-wrap}
+.thermal-work-note{margin-top:10px;padding-left:8px;border-left:2px solid #000}
 @media print{
   .printing .print-document.thermal-print{page:thermal-roll;position:static;width:72mm;margin:0;padding:0;font-family:"Roboto Mono";font-size:12px;line-height:1.35}
   body.printing:has(.thermal-print){margin:0;padding:0;min-width:0}
   .thermal-print .thermal-logo{filter:grayscale(1) brightness(0)}
+  .thermal-print .thermal-work-meta,.thermal-print .thermal-work-note{break-inside:avoid;page-break-inside:avoid}
   .thermal-print .thermal-invoice-item,.thermal-print .thermal-work-item,.thermal-print .thermal-summary,.thermal-print .thermal-receipt-bottom,.thermal-print .thermal-shop,.thermal-print .thermal-footer{break-inside:avoid;page-break-inside:avoid}
 }

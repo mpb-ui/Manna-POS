@@ -19,15 +19,22 @@ before redemption. Duplicate concurrent redemption cannot return two documents.
 Memory bounds and per-user creation limits prevent an unbounded print queue.
 Nothing is persisted to the orders, payments, customer balance or stock tables.
 
-Helper 1.0.3 sends `{"receiptLayout":2}` in the claim body. The server sends the
+Helper 1.0.3 and later send `{"receiptLayout":2}` in the claim body. The server sends the
 hybrid receipt projection only on that explicit opt-in, using the order with
 the job's validated revision. Schema 1, existing required fields and the Work
 Order projection remain valid. An older Helper gets the original receipt from
 the new server. A new Helper can display an older server's receipt, using the
 original subtotal and an em dash for the unavailable unit price.
 
+Work Order still uses schema 1 without a layout opt-in. It includes the items
+that require production, specification lines from the stored snapshot and the
+production note. The server sets the deadline metadata to `Lihat per item` for
+mixed deadlines and gives each item its own deadline line. Helper 1.0.4 renders
+the full-width Work Order layout. Earlier Helpers can print the same Work Order
+payload using their installed layout.
+
 Deploy the compatible server first when the Owner approves rollout. Keep the
-stable 1.0.2 download until the 1.0.3 GitHub Release exists and its Windows ZIP
+stable 1.0.2 download until an approved GitHub Release exists and its Windows ZIP
 and checksum are verified. Test the new Helper on a cashier workstation before
 updating the remaining computers. Close all Helper windows and rerun the
 previous verified `Install.cmd` to roll a workstation back to 1.0.2.
