@@ -49,7 +49,7 @@ public final class Main {
         return json;
     }
     private static Path directory() throws Exception{
-        String local=System.getenv("LOCALAPPDATA");Path dir=Path.of(local==null?System.getProperty("user.home"):local,"MannaPrintHelper","documents");Files.createDirectories(dir);
+        Path dir=LocalPrinterSettings.helperDirectory().resolve("documents");Files.createDirectories(dir);
         // Keep native receipts briefly; SQL/passwords and browser cookies never enter this directory.
         try(var files=Files.list(dir)){for(Path p:files.toList())if(Files.isRegularFile(p)&&Files.getLastModifiedTime(p).toMillis()<System.currentTimeMillis()-24*3600000L)try{Files.deleteIfExists(p);}catch(java.io.IOException ignored){}}
         return dir;
@@ -57,6 +57,11 @@ public final class Main {
     public static void main(String[] args){
         String capability=null;
         try{
+            if (args.length == 0) {
+                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+                SwingUtilities.invokeLater(() -> new ThermalViewer(null).setVisible(true));
+                return;
+            }
             if(args.length==3&&args[0].equals("--protocol-test")){
                 // CI calls this through the registered Windows URI handler. The
                 // output contains only a result code, never the opaque capability.
@@ -66,6 +71,7 @@ public final class Main {
                 return;
             }
             if(args.length==2&&args[0].equals("--self-test")){
+                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
                 Path out=Path.of(args[1]);Files.createDirectories(out);
                 JsonNode data=JSON.readTree("""
                     {"schemaVersion":1,"kind":"work-order","code":"SELF-TEST","customerName":"Bajo Creative",
@@ -101,7 +107,10 @@ public final class Main {
                 SwingUtilities.invokeAndWait(()->{window[0]=new ThermalViewer(nota);window[0].setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);window[0].setVisible(true);});
                 Thread.sleep(500);
                 javax.imageio.ImageIO.write(new java.awt.Robot().createScreenCapture(window[0].getBounds()),"png",out.resolve("invoice.png").toFile());
-                SwingUtilities.invokeAndWait(()->window[0].dispose());Files.writeString(out.resolve("result.txt"),"JasperViewer opened successfully; report pages="+report.getPages().size());System.exit(0);return;
+                SwingUtilities.invokeAndWait(()->window[0].dispose());
+                String diagnostics = HelperSelfTest.capture(out, nota);
+                Files.writeString(out.resolve("result.txt"),"JasperViewer opened successfully; report pages="+report.getPages().size()+"\n"+diagnostics);
+                System.exit(0);return;
             }
             if(args.length==3&&args[0].equals("--render-test")){
                 JasperPrint report=new ReceiptRenderer().render(JSON.readTree(Files.readString(Path.of(args[1]))));

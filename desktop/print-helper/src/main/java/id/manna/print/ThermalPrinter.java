@@ -15,14 +15,15 @@ final class ThermalPrinter {
         print(report, PrinterJob.getPrinterJob());
     }
 
-    static void print(JasperPrint report, PrinterJob job) throws PrinterException {
+    static boolean print(JasperPrint report, PrinterJob job) throws PrinterException {
         job.setJobName("Manna Print - " + report.getName());
         configure(report, job);
-        if (!job.printDialog()) return;
+        if (!job.printDialog()) return false;
         // The dialog can select a different printer. Validate against that driver
         // again; Jasper's default printer draws at physical 0,0 without this fit.
         configure(report, job);
         job.print(); // One submission only. Never retry a partially printed receipt.
+        return true;
     }
 
     private static void configure(JasperPrint report, PrinterJob job) throws PrinterException {

@@ -1,4 +1,4 @@
-# Manna Print Helper 1.0.4
+# Manna Print Helper 1.0.5
 
 On-demand Windows 11 x64 protocol handler for Manna POS. Bundles Java 17,
 JasperReports 7.0.8, JasperViewer, Roboto Mono and the supplied Manna logo.
@@ -6,7 +6,7 @@ No always-on service, local HTTP listener, database login or browser cookie.
 
 ## User installation
 
-The stable GitHub release is `print-helper-v1.0.2`. The 1.0.4 Windows package
+The stable GitHub release is `print-helper-v1.0.2`. The 1.0.5 Windows package
 is a workflow artifact for testing. Use the ZIP and checksum provided together,
 extract all files, and double-click `Install.cmd`.
 Installation is per Windows user under `%LOCALAPPDATA%\MannaPrintHelper\app`.
@@ -115,3 +115,15 @@ right-aligned quantity, bold deadline metadata and measured production notes.
 The server continues sending schema 1 with `name`, `quantity`, `details`, and
 `note`. Older installed Helpers can print the production details through their
 existing layout. Install the 1.0.4 Windows package to use the new Jasper layout.
+
+## 1.0.5 Native ESC/POS Phase 1
+
+Open Manna Print Helper from Windows Start or use Printer Settings beside
+Print in JasperViewer. Configure the Windows queue, native font, 80 mm
+profile and cutter for local Test Print. The preview and Windows spooler status
+are diagnostic. Confirm compatibility and typography on the cashier's paper.
+Transaction Print continues through JasperViewer and the Windows Print Dialog.
+
+The x64 installer includes JNA and preserves
+`%LOCALAPPDATA%\MannaPrintHelper\printer-settings.json` during upgrades.
+See the [audit, physical test and Phase 2 gate](../../docs/native-escpos-phase-1.md).

@@ -1,4 +1,4 @@
-MANNA PRINT HELPER 1.0.4 - Windows 11 x64
+MANNA PRINT HELPER 1.0.5 - Paket Uji Phase 1 - Windows x64
 
 PEMASANGAN / UPDATE
 Tutup jendela error dan JasperViewer versi lama sebelum memasang update.
@@ -11,7 +11,8 @@ Tutup jendela error dan JasperViewer versi lama sebelum memasang update.
 
 Java dan Roboto Mono sudah dibundel. Pemasangan berjalan pada akun Windows kasir.
 Helper aktif saat ada permintaan cetak dan tidak membuka port jaringan lokal.
-Hanya browser -> helper -> JasperViewer -> dialog printer Windows.
+Cetak dokumen memakai JasperViewer dan Windows Print Dialog.
+Browser Printing tetap tersedia dari Manna POS.
 
 PENGATURAN PRINTER
 Gunakan driver iWare yang telah terpasang, kertas 80 mm, skala 100%.
@@ -24,6 +25,27 @@ Lakukan satu tes nota dan Work Order lengkap pada printer sebelum dipakai rutin.
 Jika printer berbunyi / menunjukkan error, periksa driver, kertas dan perangkat;
 pembukaan JasperViewer tidak menjamin penyelesaian gangguan fisik printer.
 
+UJI FISIK iWARE J82BT
+Buka Manna Print Helper dari Start, lalu klik Printer Settings.
+- Pilih nama antrean printer iware yang sebenarnya. Gunakan printer, kertas
+  80 mm, kecepatan dan density yang sama untuk semua percobaan.
+- Pilih JasperReports. Klik Test Print dan konfirmasi printer di dialog
+  Windows untuk mendapat struk pembanding Roboto Mono.
+- Pilih Native ESC/POS dan Font A. Biarkan pemotong kertas nonaktif pada
+  percobaan pertama. Klik Test Print, periksa antrean, lalu Kirim Uji Cetak.
+- Bandingkan blok Font A/B Normal, Bold, Double Height, Double Height + Bold,
+  dan Double Width. Periksa digit, nama panjang, nominal, dan tabel.
+- Ukur tanda kedua ujung ruler dan margin aktual. Periksa logo, wrap dan
+  karakter Rp, ×/x, m², -, é, dan °. Coba PC850 melalui Kalibrasi jika perlu.
+- Periksa feed pada akhir struk. Jika cutter didukung, aktifkan untuk satu
+  percobaan eksplisit dan periksa hasil potong.
+- Catat profil dan font pilihan, lalu simpan foto kedua struk. Kualitas
+  karakter dinilai dari hasil fisik. Status diterima spooler perlu dicek
+  pada printer. Periksa antrean sebelum mengirim ulang secara manual.
+- Simpan Pengaturan setelah pengujian. Buka ulang Helper untuk mengecek
+  konfigurasi. File printer-settings.json berada di folder MannaPrintHelper
+  pada LOCALAPPDATA akun kasir.
+
 DOKUMEN
 Nota Ulang menampilkan kondisi invoice terkini.
 Cetak Bukti mempertahankan saldo dan pembayaran pada transaksi yang dipilih.
@@ -35,6 +57,6 @@ Untuk menyimpan arsip tetap gunakan tombol Save di JasperViewer ke folder lain.
 
 PENGHAPUSAN
 Klik kanan %LOCALAPPDATA%\MannaPrintHelper\Uninstall.ps1 > Run with PowerShell.
-Dokumen sementara tidak ikut dihapus oleh uninstaller.
+Dokumen sementara dan pengaturan printer tersimpan terpisah dari folder app.
 
 Dukungan aplikasi: https://manna-pos.onrender.com/
