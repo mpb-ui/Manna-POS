@@ -55,6 +55,33 @@ test('Home shows a nominal promotion without requiring a featured flag', () => {
   assert.doesNotMatch(html, /Produk Terlaris|data-config-product="(?:inactive|deleted)"/);
 });
 
+test('manual Home order preserves promo order, WITA transitions and unranked catalog order', () => {
+  const secondPromo = { ...product, id: 'second-promo' };
+  const regular = { ...product, id: 'paper', discount: undefined };
+  const unranked = { ...regular, id: 'unranked' };
+  const hidden = { ...regular, id: 'hidden', featured: false };
+  const inactive = { ...regular, id: 'inactive', active: false };
+  const products = [product, unranked, secondPromo, regular, hidden, inactive];
+  const rank = ['paper', 'second-promo', 'hidden', 'banner', 'inactive'];
+  const before = structuredClone(products);
+  const ids = html => [...html.matchAll(/data-config-product="([^"]+)"/g)].map(match => match[1]);
+  const render = (date, order) => homeProductsHtml(products, format, new Date(date), order);
+  const prePromo = '2026-11-22T23:59:59.999+08:00';
+  assert.deepEqual(ids(render(prePromo)), ['banner', 'unranked', 'second-promo', 'paper']);
+  assert.deepEqual(ids(render(prePromo, rank)), ['paper', 'second-promo', 'banner', 'unranked']);
+  for (const date of [product.discount.startsAt, product.discount.endsAt]) {
+    const [promotions, bestSellers] = render(date, rank).split('Produk Terlaris');
+    assert.deepEqual(ids(promotions), ['banner', 'second-promo']);
+    assert.deepEqual(ids(bestSellers), ['paper', 'unranked']);
+  }
+  assert.deepEqual(ids(render('2026-11-24T00:00:00.000+08:00', rank)), ['paper', 'second-promo', 'banner', 'unranked']);
+  assert.deepEqual(products, before);
+  secondPromo.discount = { ...secondPromo.discount, enabled: false };
+  const [promotions, bestSellers] = render(product.discount.startsAt, rank).split('Produk Terlaris');
+  assert.deepEqual(ids(promotions), ['banner']);
+  assert.deepEqual(ids(bestSellers), ['paper', 'second-promo', 'unranked']);
+});
+
 test('the saved campaign selects its own products and an unset campaign stays empty', () => {
   const activePromo = { ...product, discount: { enabled: true, type: 'percent', value: 10 } };
   const state = { products: [activePromo] };

@@ -117,7 +117,8 @@
 .pe-remove{display:grid;place-items:center;align-self:center;border:0;background:transparent;border-radius:4px;width:20px;min-height:32px;padding:4px;color:#e33b46;font-size:16px}
 .pe-remove img{display:block}
 .pe-remove:disabled{visibility:hidden}
-.pe-form [data-material-row]{display:grid;grid-template-columns:minmax(0,1fr) 62px 20px;gap:8px;margin:0 0 8px;min-width:0}
+.pe-form [data-material-row]{display:grid;grid-template-columns:minmax(0,1fr) 80px 20px;gap:8px;margin:0 0 8px;min-width:0}
+.pe-form [data-material-row]>.material-picker{grid-column:auto}
 .pe-form [data-material-row]>input[type=hidden]{display:none}
 .pe-form [data-material-row]>button{background:none;border:0;color:#e33b46;padding:0;border-radius:4px;font-size:18px}
 .pe-form .material-picker-trigger{height:38px;min-height:38px;min-width:0;padding:8px 12px;font-size:13px;line-height:20px;border:1px solid #d7dfe9;border-radius:8px;color:#17263c;font-weight:600}
@@ -149,6 +150,9 @@
 .pe-footer .delete-trigger{padding:10px 12px;font-size:12px}
 .pe-error{padding:10px 12px;margin:16px 0 0;color:#b42332;background:#fff2f3;border:1px solid #f0cbd0;border-radius:8px;font-size:13px}
 [data-wholesale-basis-field]:not([hidden]){margin-bottom:12px}
+@media(max-width:620px){
+ .pe-form [data-material-row]{grid-template-columns:minmax(0,1fr) 80px 32px}
+}
 @media(max-width:560px){
  .product-editor-dialog,.master-dialog:has([data-compact-master-form],#dtf-master-form),.customer-dialog:has([data-compact-master-form]){width:calc(100vw - 16px);max-width:calc(100vw - 16px)}
  .product-editor-dialog,.master-dialog:has(#dtf-master-form){max-height:96dvh}
@@ -159,7 +163,7 @@
  .pe-scroll{padding:16px}.pe-field,.pe-definition-box .pe-field,.pe-card-prices .pe-field,.pe-card-sources .pe-field,.pe-single-card .pe-field{grid-template-columns:minmax(0,1fr);gap:4px}
  .pe-field>label{padding:0;font-size:12px}.pe-fields{gap:12px}
  .pe-tier-list,.pe-single-card .pe-tier-list{margin-left:0}
- .pe-form [data-material-row]{grid-template-columns:minmax(0,1fr) 55px 20px;gap:6px}
+ .pe-form [data-material-row]{gap:6px}
  .pe-product-mode .pe-radio>span{font-size:12px;line-height:16px;padding-left:9px;padding-right:32px}
  .pe-radio>span:after{right:9px}.pe-radio input{right:9px}
  .pe-card-heading{flex-wrap:wrap;gap:6px;padding:10px}.pe-card-heading .pe-switch{margin-left:auto}

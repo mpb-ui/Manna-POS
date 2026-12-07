@@ -296,6 +296,7 @@
 .product-order-preview .product-grid {
   max-height:min(48dvh,420px); overflow:auto; grid-template-columns:repeat(2,minmax(0,1fr));
 }
+.product-order-preview .pos-home { max-height:min(48dvh,420px); overflow:auto; }
 @media(max-width:780px) {
   .finishing-order-tabs button { padding:9px 4px; gap:4px; font-size:13px; }
   .finishing-order-layout { grid-template-columns:minmax(0,1fr); gap:10px; }

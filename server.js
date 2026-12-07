@@ -23,7 +23,7 @@ import { invoiceDiscount, settledOrder } from './public/order-discount.js';
 import { registerHomeCampaign, campaignForPos } from './lib/home-campaign.js';
 import { registerOrderCustomer, CUSTOMER_DIRECTORY_VERSION } from './lib/customer-directory.js';
 import { DTF_MERCHANDISE_VERSION } from './lib/dtf-catalog.js';
-import { productDisplayGroup } from './public/product-display-order.js';
+import { HOME_FEATURED_GROUP, homeFeaturedMember, productDisplayGroup } from './public/product-display-order.js';
 import { retainProductDisplayOrder, saveProductDisplayOrder } from './lib/product-display-order.js';
 import { legacyQuickSale, PRODUCT_KIND, supportsProductKind } from './public/product-kind.js';
 import { designServiceAvailable } from './public/product-design-service.js';
@@ -224,12 +224,19 @@ async function catalogData(state, user, view) {
   const permissions = effectivePermissions(user);
   const canMaster = ['full', 'master'].includes(view) && permissions.includes('master.view');
   const canCatalog = permissions.includes('pos.view') || permissions.includes('master.view');
+  const products = canCatalog ? state.products.filter(item => item.active !== false && !item.deletedAt).map(item => sanitizeProduct(item, user)) : [];
+  const productDisplayOrder = canCatalog ? { ...state.productDisplayOrder } : {};
+  const homeKey = HOME_FEATURED_GROUP.id;
+  if (!canMaster && Array.isArray(productDisplayOrder[homeKey])) {
+    const featuredIds = new Set(products.filter(homeFeaturedMember).map(product => product.id));
+    productDisplayOrder[homeKey] = productDisplayOrder[homeKey].filter(id => featuredIds.has(id));
+  }
   return {
     posBarcodeEnabled: state.posBarcodeEnabled === true,
     posBarcodeCodes: view === 'pos' && state.posBarcodeEnabled === true && canScanPosBarcode(user) ? await barcodeCodes(store) : [],
     homeCampaign: permissions.includes('pos.view') ? campaignForPos(state) : null,
-    products: canCatalog ? state.products.filter(item => item.active !== false && !item.deletedAt).map(item => sanitizeProduct(item, user)) : [],
-    productDisplayOrder: canCatalog ? state.productDisplayOrder || {} : {},
+    products,
+    productDisplayOrder,
     allProducts: canMaster ? state.products.filter(item => !item.deletedAt).map(item => sanitizeProduct(item, user)) : [],
     catalogOptions: canCatalog ? state.catalogOptions : { categories: [], saleUnits: [], priceBases: [] },
     pics: state.pics.filter(item => item.active !== false && !item.deletedAt),
@@ -782,8 +789,8 @@ function saveProduct(state, body, current = null) {
   if (priceBasis !== "unit" && !product.widths.length) throw new Error("Tambahkan minimal satu pilihan lebar bahan");
   if (current) {
     const update = () => Object.assign(current, product);
-    return productDisplayGroup(current, state.catalogOptions) !== productDisplayGroup(product, state.catalogOptions)
-      ? retainProductDisplayOrder(state, update) : update();
+    const changesGroup = productDisplayGroup(current, state.catalogOptions) !== productDisplayGroup(product, state.catalogOptions);
+    return changesGroup || Boolean(current.featured) !== product.featured ? retainProductDisplayOrder(state, update) : update();
   }
   state.products.push(product);
   return product;
@@ -798,7 +805,7 @@ app.put("/api/products/display-order", requirePermission("master.products"), asy
   try {
     const result = await store.mutate(state => {
       saveProductDisplayOrder(state, req.body?.groups);
-      audit(state, req.user, "PRODUCT_DISPLAY_ORDER", "Mengatur urutan produk pada POS");
+      audit(state, req.user, "PRODUCT_DISPLAY_ORDER", "Mengatur urutan produk pada POS", { groups: Object.keys(req.body.groups) });
       return {
         productDisplayOrder: state.productDisplayOrder,
         version: editableVersion(state, { collection: 'products', id: 'display-order' })
@@ -862,7 +869,9 @@ app.put("/api/products/:id/dtf-packages", requirePermission("master.products"), 
       product.wholesaleEnabled = Boolean(product.dtfWholesaleTiers?.length);
       product.price = Math.min(...product.dtfPackages.map((item) => item.price));
       product.active = active;
-      if (req.body.featured !== undefined) product.featured = Boolean(req.body.featured);
+      if (req.body.featured !== undefined && Boolean(product.featured) !== Boolean(req.body.featured)) {
+        retainProductDisplayOrder(state, () => { product.featured = Boolean(req.body.featured); });
+      }
       audit(state, req.user, "PRODUCT_UPDATE", `Memperbarui paket dan varian ${product.name}`, { productId: product.id });
       return product;
     });

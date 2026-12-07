@@ -6,7 +6,7 @@ import { databaseConfig } from '../lib/database-config.js';
 import { editableVersion } from '../lib/data-revisions.js';
 import { migratePaperDisplayOrder, retainProductDisplayOrder, saveProductDisplayOrder } from '../lib/product-display-order.js';
 import {
-  duplicateProductIds, manualProductOrderCategories, productCatalogMode, productDisplayOrder,
+  duplicateProductIds, HOME_FEATURED_GROUP, homeFeaturedMember, manualProductOrderCategories, productCatalogMode, productDisplayOrder,
   PRODUCT_DISPLAY_ORDER_VERSION_KEY, sortProductsByDisplayOrder
 } from '../public/product-display-order.js';
 import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-server.js';
@@ -29,7 +29,7 @@ test('urutan produk memakai mode katalog dan mempertahankan setiap record legacy
   assert.equal(productCatalogMode('print-a3', 'Label yang diubah'), 'a3');
   const products = [
     { id: 'one', sku: 'ID-1', category: 'Display & Banner' },
-    { id: 'two', sku: 'ID-2A', category: 'Display & Banner' },
+    { id: 'two', sku: 'ID-2A', category: 'Display & Banner', featured: true },
     { id: 'three', sku: 'ID-3', category: 'Display & Banner', active: false },
     { id: 'two', sku: 'ID-2B', category: 'LF Baru' },
     { id: 'two', sku: 'ID-2C', category: 'Display & Banner' },
@@ -44,6 +44,7 @@ test('urutan produk memakai mode katalog dan mempertahankan setiap record legacy
   const state = { products, catalogOptions, productDisplayOrder: {} };
   assert.throws(() => saveProductDisplayOrder(state, { 'display-banner': ['two', 'one', 'three', 'two'] }), { code: 'DUPLICATE_PRODUCT_ID' });
   assert.throws(() => saveProductDisplayOrder(state, { 'cat-qa': ['two'] }), { code: 'DUPLICATE_PRODUCT_ID' });
+  assert.throws(() => saveProductDisplayOrder(state, { [HOME_FEATURED_GROUP.id]: ['two'] }), { code: 'DUPLICATE_PRODUCT_ID' });
   assert.deepEqual(state.productDisplayOrder, {});
   assert.equal(products.length, 6);
 });
@@ -223,14 +224,125 @@ async function verifyOrder(t, databaseUrl = '') {
 
 test('API urutan produk memvalidasi batch dan menjaga harga, stok, ID serta histori', { timeout: 30000 }, t => verifyOrder(t));
 
-test('urutan Produk bertahan setelah proses PostgreSQL dimulai ulang', {
-  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 60000
-}, async t => {
+async function withOrderDatabase(t, verify) {
   const url = new URL(process.env.TEST_SECURITY_DATABASE_URL);
   const pool = new pg.Pool(databaseConfig(url.toString()));
   const schema = 'product_order_' + randomUUID().replaceAll('-', '');
   await pool.query('CREATE SCHEMA ' + schema);
   url.searchParams.set('options', '-csearch_path=' + schema);
-  try { await t.test('mutasi lalu baca dari proses baru', inner => verifyOrder(inner, url.toString())); }
+  try { await t.test('mutasi lalu baca dari proses baru', inner => verify(inner, url.toString())); }
   finally { await pool.query('DROP SCHEMA ' + schema + ' CASCADE'); await pool.end(); }
-});
+}
+
+test('urutan Produk bertahan setelah proses PostgreSQL dimulai ulang', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 60000
+}, t => withOrderDatabase(t, verifyOrder));
+
+async function verifyHomeOrder(t, databaseUrl = '') {
+  const base = await startStockTestServer(t, { databaseUrl });
+  const owner = await stockTestLogin(base);
+  const otherOwner = await stockTestLogin(base);
+  await owner.ok('/api/users', 'POST', { name: 'Kasir Uji Home', username: 'qa-home', role: 'CASHIER', pin: '5678' });
+  const cashier = await stockTestLogin(base, 'qa-home', '5678');
+  const { id: home } = HOME_FEATURED_GROUP;
+  const read = () => owner.ok(masterUrl);
+  const create = (sku, category, extra = {}) => owner.ok('/api/products', 'POST', {
+    sku, name: sku, category, price: 15000, saleUnit: 'lbr', productEditorVersion: 1, machineIds: ['mach-digital'],
+    baseCost: 4000, materialSources: [{ materialId: 'mat-art150', quantity: 0.375 }], featured: true, ...extra
+  });
+  const a = await create('QA-HOME-A', 'Display & Banner');
+  const hidden = await create('QA-HOME-B', 'Display & Banner');
+  const b = await create('QA-HOME-C', 'Print A3+');
+  const promo = await create('QA-HOME-D', 'Print A3+', { discount: { enabled: true, type: 'nominal', value: 2000 } });
+  const inactive = await create('QA-HOME-E', 'Merchandise', { active: false });
+  const unlisted = await create('QA-HOME-F', 'Merchandise', { featured: false });
+  const deleted = await create('QA-HOME-G', 'Merchandise', { featured: false });
+  const later = await create('QA-HOME-H', 'Merchandise');
+  await owner.ok('/api/products/' + deleted.id, 'DELETE');
+
+  const update = (product, fields, client = owner) => client.ok('/api/products/' + product.id, 'PUT', { ...product, ...fields });
+  const save = (groups, snapshot, client = owner) => client.request(orderUrl, 'PUT', { groups }, headers(version(snapshot.data)));
+  const items = [{ productId: a.id, quantity: 4 }];
+  const quote = () => owner.ok('/api/orders/check', 'POST', { items, includeItems: true });
+  const beforeQuote = await quote();
+  const order = await owner.ok('/api/orders', 'POST', { customerName: 'Pengujian Home', phone: '081200000091', confirmed: false, items });
+  const initial = await read();
+  assert.equal(initial.data.productDisplayOrder[home], undefined);
+  const natural = initial.data.allProducts.filter(homeFeaturedMember).map(product => product.id);
+  assert.deepEqual(effectiveOrder(initial.data)[home], natural);
+
+  const a3 = effectiveOrder(initial.data)['print-a3'].toReversed();
+  const first = [a.id, hidden.id, b.id, promo.id, inactive.id, ...natural.filter(id => ![a.id, hidden.id, b.id, promo.id, inactive.id].includes(id))];
+  const payload = { [home]: first, 'print-a3': a3 };
+  assert.equal((await save(payload, initial, cashier)).status, 403);
+  assert.equal((await owner.request(orderUrl, 'PUT', { groups: payload })).status, 428);
+  for (const replacement of [b.id, deleted.id, unlisted.id, 'unknown', 5]) {
+    assert.equal((await save({ ...payload, [home]: [replacement, ...first.slice(1)] }, initial)).status, 422);
+  }
+  assert.equal((await save({ ...payload, [home]: first.slice(1) }, initial)).status, 422);
+  assert.equal((await save({ 'home-unknown': first }, initial)).status, 422);
+  assert.deepEqual((await read()).data.productDisplayOrder, initial.data.productDisplayOrder);
+  assert.equal((await save(payload, initial)).status, 200);
+  const saved = await read();
+  assert.deepEqual(saved.data.productDisplayOrder, { ...initial.data.productDisplayOrder, [home]: first, 'print-a3': a3 });
+  assert.equal(saved.revision.counters.products, initial.revision.counters.products + 1);
+  for (const group of ['pricing', 'promotions', 'production', 'finishings', 'inventory']) {
+    assert.equal(saved.revision.counters[group], initial.revision.counters[group]);
+  }
+  assert.deepEqual(saved.data.allProducts, initial.data.allProducts);
+  assert.deepEqual(await quote(), beforeQuote);
+  assert.notEqual(version(saved.data), version(initial.data));
+  assert.equal(saved.data.recordVersions[`products/${a.id}`], initial.data.recordVersions[`products/${a.id}`]);
+
+  const off = await update(hidden, { featured: false }, otherOwner);
+  const reverseVisible = [b.id, a.id, ...first.slice(3)];
+  assert.equal((await save({ [home]: reverseVisible }, saved)).body.code, 'STALE_MASTER_DATA');
+  const withHidden = await read();
+  assert.deepEqual(withHidden.data.productDisplayOrder[home], first);
+  const offActive = await update(a, { active: false }, otherOwner);
+  // Active status does not change the editable membership. The draft is still valid.
+  assert.equal((await save({ [home]: reverseVisible }, withHidden)).status, 200);
+  const reordered = [b.id, hidden.id, a.id, ...first.slice(3)];
+  const pos = () => cashier.ok('/api/data-refresh?view=pos&section=catalog');
+  const filtered = await pos();
+  assert.deepEqual(filtered.data.productDisplayOrder[home], reordered.filter(id => ![hidden.id, inactive.id, a.id].includes(id)));
+  assert.equal(filtered.data.recordVersions, undefined);
+
+  await update(off, { featured: true });
+  await update(offActive, { active: true, name: 'Nama Baru Home', price: 17000, category: 'Merchandise' });
+  await update(promo, { discount: { enabled: false } });
+  assert.deepEqual((await read()).data.productDisplayOrder[home], reordered);
+  await update(unlisted, { featured: true });
+  const withNewMember = await read();
+  assert.deepEqual(withNewMember.data.productDisplayOrder[home], [...reordered, unlisted.id]);
+  const added = await create('QA-HOME-I', 'Display & Banner');
+  assert.equal((await save({ [home]: [...reordered, unlisted.id] }, withNewMember)).body.code, 'STALE_MASTER_DATA');
+  const withAdded = await read();
+  const expected = [...reordered, unlisted.id, added.id];
+  assert.deepEqual(effectiveOrder(withAdded.data)[home], expected);
+
+  const [left, right] = await Promise.all([
+    save({ [home]: expected.toReversed() }, withAdded),
+    save({ [home]: [...expected.slice(1), expected[0]] }, withAdded, otherOwner)
+  ]);
+  assert.deepEqual([left.status, right.status].sort(), [200, 409]);
+  const winner = (left.status === 200 ? left : right).body.productDisplayOrder;
+  assert.deepEqual(winner['print-a3'], a3);
+  const current = await read();
+  assert.equal((await save({ 'print-a3': a3.toReversed() }, current)).status, 200);
+  assert.deepEqual((await read()).data.productDisplayOrder[home], winner[home]);
+
+  await owner.ok('/api/products/' + later.id, 'DELETE');
+  const final = await read();
+  assert.deepEqual(final.data.productDisplayOrder[home], winner[home].filter(id => id !== later.id));
+  assert.deepEqual((await owner.ok('/api/order-history/' + order.id)).items, order.items);
+  if (databaseUrl) {
+    const restarted = await stockTestLogin(await startStockTestServer(t, { databaseUrl }));
+    assert.deepEqual((await restarted.ok(masterUrl)).data.productDisplayOrder, final.data.productDisplayOrder);
+  }
+}
+
+test('API Produk Terlaris validasi membership, konflik, izin dan rekonsiliasi rank Home', { timeout: 30000 }, t => verifyHomeOrder(t));
+test('urutan Produk Terlaris bertahan setelah proses PostgreSQL dimulai ulang', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 60000
+}, t => withOrderDatabase(t, verifyHomeOrder));

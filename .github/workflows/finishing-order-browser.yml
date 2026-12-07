@@ -29,11 +29,15 @@ on:
       - 'public/product-card.*'
       - 'public/product-configurator.css'
       - 'public/product-editor.js'
+      - 'public/product-editor.css'
+      - 'public/product-display-order.js'
+      - 'public/product-order-ui.js'
       - 'public/reports-ui.js'
       - 'public/reports.css'
       - 'public/styles.css'
       - 'lib/data-revisions.js'
       - 'lib/data-sync-routes.js'
+      - 'lib/product-display-order.js'
       - 'lib/cancellation-requests.js'
       - 'lib/customer-directory.js'
       - 'lib/customer-routes.js'
@@ -41,8 +45,10 @@ on:
       - 'scripts/stock-list-fixture.mjs'
       - 'test/cancellation-review-browser.test.js'
       - 'test/finishing-order-shortcut-browser.test.js'
+      - 'test/material-source-input-browser.test.js'
       - 'test/pos-sidebar-search-browser.test.js'
       - 'test/product-card-browser.test.js'
+      - 'test/product-display-order-browser.test.js'
       - 'test/reports-dashboard-browser.test.js'
       - 'test/stock-list-browser.test.js'
       - 'test/helpers/product-card-fixtures.js'
@@ -70,6 +76,8 @@ jobs:
       TEST_FINISHING_FEATURE_BROWSER: ${{ matrix.engine }}
       TEST_CANCELLATION_REVIEW_BROWSER: ${{ matrix.engine }}
       TEST_PRODUCT_CARD_BROWSER: ${{ matrix.engine }}
+      TEST_PRODUCT_ORDER_BROWSER: ${{ matrix.engine }}
+      TEST_HOME_ORDER_SCREENSHOTS: home-order-screenshots
       TEST_POS_SIDEBAR_BROWSER: ${{ matrix.engine }}
       TEST_STOCK_LIST_BROWSER: ${{ matrix.engine }}
       TEST_STOCK_LIST_SCREENSHOTS: stock-list-screenshots
@@ -88,7 +96,34 @@ jobs:
           node --test --test-concurrency=1 test/finishing-order-shortcut-browser.test.js
           test/product-card-browser.test.js test/pos-sidebar-search-browser.test.js
           test/cancellation-review-browser.test.js test/stock-list-browser.test.js
-          test/reports-dashboard-browser.test.js
+          test/reports-dashboard-browser.test.js test/product-display-order-browser.test.js
+      - name: Check native source quantity control in Chrome
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        env:
+          TEST_MATERIAL_SOURCE_BROWSER: chromium
+          TEST_MATERIAL_SOURCE_CHANNEL: chrome
+          TEST_MATERIAL_SOURCE_SCREENSHOTS: material-source-chrome
+        run: node --test test/material-source-input-browser.test.js
+      - name: Check native source quantity control in Edge
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        env:
+          TEST_MATERIAL_SOURCE_BROWSER: chromium
+          TEST_MATERIAL_SOURCE_CHANNEL: msedge
+          TEST_MATERIAL_SOURCE_SCREENSHOTS: material-source-edge
+        run: node --test test/material-source-input-browser.test.js
+      - name: Check source quantity layout in WebKit
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        env:
+          TEST_MATERIAL_SOURCE_BROWSER: webkit
+          TEST_MATERIAL_SOURCE_SCREENSHOTS: material-source-webkit
+        run: node --test test/material-source-input-browser.test.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: material-source-and-home-order-${{ matrix.os }}
+          path: |
+            material-source-*
+            ${{ env.TEST_HOME_ORDER_SCREENSHOTS }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

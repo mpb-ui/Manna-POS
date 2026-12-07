@@ -2,16 +2,160 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import { HOME_FEATURED_GROUP, homeFeaturedMember } from '../public/product-display-order.js';
 import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-server.js';
 
 const executablePath = process.env.TEST_STOCK_SCAN_CHROME;
 const engine = process.env.TEST_PRODUCT_ORDER_BROWSER || (executablePath ? 'chromium' : '');
 const screens = process.env.TEST_PRODUCT_ORDER_SCREENSHOTS;
 const a3Screens = process.env.TEST_A3_ORDER_SCREENSHOTS;
+const homeScreens = process.env.TEST_HOME_ORDER_SCREENSHOTS;
 const catalog = page => page.locator('.category-content');
 const dataIds = (node, attribute) => node.locator(`[${attribute}]`).evaluateAll((elements, name) => elements.map(el => el.getAttribute(name)), attribute);
 const cards = page => dataIds(catalog(page), 'data-select-product');
 const dialogFor = page => page.locator('dialog[open]');
+
+test('Urutan Produk Terlaris tampil lintas sesi, pulih setelah promo WITA dan mempertahankan keranjang', {
+  skip: !engine, timeout: 115000
+}, async t => {
+  const base = await startStockTestServer(t, { databaseUrl: process.env.TEST_HOME_ORDER_BROWSER_DATABASE_URL });
+  const owner = await stockTestLogin(base);
+  await owner.ok('/api/users', 'POST', { name: 'Kasir Uji Home', username: 'qa-produk-terlaris', role: 'CASHIER', pin: '6789', briefingProfile: 'none' });
+  const cashier = await stockTestLogin(base, 'qa-produk-terlaris', '6789');
+  const create = (sku, name, category, extra = {}) => owner.ok('/api/products', 'POST', {
+    sku, name, category, saleUnit: 'pcs', price: 12500, productEditorVersion: 1, machineIds: ['mach-digital'], featured: true, ...extra
+  });
+  const cartProduct = await create('QA-HOME-MUG', 'Mug Uji Home', 'Merchandise');
+  const day = 86_400_000;
+  const witaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Makassar', dateStyle: 'short' });
+  const discount = {
+    enabled: true, type: 'nominal', value: 2000,
+    startDate: witaDate.format(Date.now() - day), endDate: witaDate.format(Date.now() + day)
+  };
+  const promo = await create('QA-HOME-PROMO', 'Mousepad Promo Uji', 'Merchandise', { discount });
+  const otherPromo = await create('QA-HOME-PROMO-2', 'Spanduk Promo Uji', 'Outdoor', { discount, featured: false });
+  const inactive = await create('QA-HOME-INACTIVE', 'Produk Nonaktif Uji', 'Display & Banner', { active: false });
+  await owner.ok('/api/home-campaign', 'PUT', { title: 'Produk Pilihan', items: [{ productId: cartProduct.id }] });
+
+  const { data } = await owner.ok('/api/data-refresh?view=master&section=catalog');
+  const members = data.allProducts.filter(homeFeaturedMember).map(product => product.id);
+  const initial = members.filter(id => id !== promo.id && id !== inactive.id);
+  const { [engine]: browserType } = await import(process.env.TEST_STOCK_SCAN_PLAYWRIGHT || 'playwright');
+  const browser = await browserType.launch(executablePath && engine === 'chromium' ? {
+    executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage']
+  } : {});
+  t.after(() => browser.close());
+  if (homeScreens) await mkdir(homeScreens, { recursive: true });
+  const shot = (target, name) => homeScreens ? target.screenshot({ path: join(homeScreens, `${name}.png`), animations: 'disabled' }) : undefined;
+  const admin = await pageFor(browser, base, owner);
+  const staff = await pageFor(browser, base, cashier, { fastRevision: true, fastHome: true });
+  const errors = [];
+  for (const page of [admin, staff]) page.on('pageerror', error => errors.push(error.message));
+  const bestSellers = page => catalog(page).locator('.pos-home-products .catalog-section:not(.promo-section)');
+  const homeCards = page => dataIds(bestSellers(page), 'data-config-product');
+  const promotionSection = catalog(staff).locator('.promo-section');
+  const campaignSection = catalog(staff).locator('.home-campaign-section');
+  const promoIds = await dataIds(promotionSection, 'data-config-product');
+  assert.deepEqual(promoIds, [promo.id, otherPromo.id]);
+  assert.deepEqual(await homeCards(staff), initial);
+  assert.ok((await bestSellers(staff).locator('.catalog-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)) <= 4);
+  assert.deepEqual(await dataIds(campaignSection, 'data-campaign-product'), [cartProduct.id]);
+  const campaignHtml = await campaignSection.innerHTML();
+  await shot(bestSellers(staff), '06-home-sebelum-diatur');
+  await bestSellers(staff).locator(`[data-config-product="${cartProduct.id}"]`).click();
+  await dialogFor(staff).locator('#add-item').click();
+  const cart = staff.locator('[data-cart-row]');
+  await cart.waitFor();
+  const cartBefore = await cart.innerText();
+  const cartId = await cart.getAttribute('data-cart-row');
+  await staff.locator('#checkout [name=customerName]').fill('Pelanggan Uji Home');
+  const totalBefore = await staff.locator('[data-cart-total]').textContent();
+  let bootstraps = 0;
+  staff.on('request', request => { if (new URL(request.url()).pathname === '/api/bootstrap') bootstraps++; });
+
+  await admin.locator('[data-view=master]').click();
+  let form = await openOrder(admin);
+  const options = () => form.locator('[data-product-order-category]');
+  const row = id => form.locator(`[data-product-order-id="${id}"]`);
+  const listed = () => dataIds(form, 'data-product-order-id');
+  const preview = () => dataIds(form, 'data-product-preview-id');
+  assert.equal(await options().locator('option').first().textContent(), HOME_FEATURED_GROUP.label);
+  await options().selectOption(HOME_FEATURED_GROUP.id);
+  assert.deepEqual(await listed(), members);
+  assert.deepEqual(await preview(), initial);
+  assert.match(await row(promo.id).innerText(), /Sedang Promo/);
+  assert.match(await row(inactive.id).innerText(), /Nonaktif/);
+  await shot(dialogFor(admin), '07-dropdown-produk-terlaris');
+  await row(members[1]).locator('[data-product-order-move="-1"]').press('Enter');
+  await form.getByRole('button', { name: 'Batal', exact: true }).click();
+  assert.equal((await owner.ok('/api/data-refresh?view=master&section=catalog')).data.productDisplayOrder[HOME_FEATURED_GROUP.id], undefined);
+
+  form = await openOrder(admin);
+  await options().selectOption(HOME_FEATURED_GROUP.id);
+  assert.deepEqual(await listed(), members);
+  const target = row(members[0]);
+  const source = row(members[1]);
+  if (engine === 'chromium') await dragFirst(admin, source, target, () => shot(dialogFor(admin), '08-drag-produk-terlaris'));
+  else await source.locator('[data-product-order-grip]').dragTo(target, { targetPosition: { x: 40, y: 8 } });
+  const ordered = [members[1], members[0], ...members.slice(2)];
+  const orderedVisible = ordered.filter(id => id !== promo.id && id !== inactive.id);
+  assert.deepEqual(await listed(), ordered);
+  assert.deepEqual(await preview(), orderedVisible);
+  await options().selectOption('print-a3');
+  await options().selectOption(HOME_FEATURED_GROUP.id);
+  assert.deepEqual(await preview(), orderedVisible);
+  await shot(form.locator('.product-order-preview'), '09-pratinjau-produk-terlaris');
+  assert.deepEqual(await homeCards(staff), initial);
+  const [save] = await Promise.all([
+    admin.waitForResponse(r => new URL(r.url()).pathname === '/api/products/display-order' && r.request().method() === 'PUT'),
+    form.getByRole('button', { name: 'Simpan Urutan', exact: true }).click()
+  ]);
+  assert.equal(save.status(), 200, await save.text());
+  assert.deepEqual((await save.json()).productDisplayOrder, { [HOME_FEATURED_GROUP.id]: ordered });
+  await form.waitFor({ state: 'hidden' });
+  await staff.bringToFront();
+  const snackbar = staff.locator('.toast-card[data-state=refresh]').filter({ hasText: /produk|data/i });
+  await snackbar.waitFor();
+  await shot(staff, '10-sinkronisasi-notifikasi-kasir');
+  await snackbar.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await bestSellers(staff).locator(`[data-config-product="${orderedVisible[0]}"]:first-child`).waitFor();
+  assert.equal(bootstraps, 0);
+  assert.deepEqual(await homeCards(staff), orderedVisible);
+  assert.equal(await cart.getAttribute('data-cart-row'), cartId);
+  assert.equal(await cart.innerText(), cartBefore);
+  assert.equal(await staff.locator('[data-cart-total]').textContent(), totalBefore);
+  assert.equal(await staff.locator('#checkout [name=customerName]').inputValue(), 'Pelanggan Uji Home');
+  assert.equal(await staff.locator('[data-category=all]').getAttribute('aria-selected'), 'true');
+  assert.deepEqual(await dataIds(promotionSection, 'data-config-product'), promoIds);
+  assert.equal(await campaignSection.innerHTML(), campaignHtml);
+  await shot(catalog(staff).locator('[data-home-products]'), '11-home-sesudah-promo-aktif');
+
+  await staff.clock.setFixedTime(new Date(Date.parse(`${discount.endDate}T00:00:00+08:00`) + day));
+  await bestSellers(staff).locator(`[data-config-product="${promo.id}"]`).waitFor();
+  assert.deepEqual(await homeCards(staff), ordered.filter(id => id !== inactive.id));
+  assert.equal(await promotionSection.count(), 0);
+  assert.equal(await catalog(staff).locator(`[data-config-product="${promo.id}"]`).count(), 1);
+  assert.equal(await cart.innerText(), cartBefore);
+  await shot(catalog(staff).locator('[data-home-products]'), '12-home-sesudah-promo-berakhir');
+  await admin.reload();
+  await selectCategory(admin, 'all');
+  assert.deepEqual(await homeCards(admin), orderedVisible);
+
+  const mobile = await pageFor(browser, base, owner, { width: 390, height: 844, mobile: true });
+  assert.deepEqual(await homeCards(mobile), orderedVisible);
+  await shot(bestSellers(mobile), '13-home-mobile');
+  await mobile.locator('#nav-toggle').click();
+  await mobile.locator('[data-view=master]').click();
+  form = await openOrder(mobile);
+  await options().selectOption(HOME_FEATURED_GROUP.id);
+  assert.ok(await dialogFor(mobile).evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await row(ordered[1]).locator('[data-product-order-move="-1"]').tap();
+  assert.deepEqual(await preview(), initial);
+  await shot(dialogFor(mobile), '14-pratinjau-mobile');
+  await form.getByRole('button', { name: 'Batal', exact: true }).click();
+  assert.deepEqual(await homeCards(staff), ordered.filter(id => id !== inactive.id));
+  assert.deepEqual(errors, []);
+});
 
 async function selectCategory(page, id) {
   await page.locator('#product-search').waitFor();
@@ -27,7 +171,7 @@ async function openOrder(page) {
   return form;
 }
 
-async function pageFor(browser, base, auth, { width = 1440, height = 1024, mobile = false, fastRevision = false } = {}) {
+async function pageFor(browser, base, auth, { width = 1440, height = 1024, mobile = false, fastRevision = false, fastHome = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, timezoneId: 'Asia/Makassar', isMobile: mobile, hasTouch: mobile });
   await context.addCookies([{ name: 'manna_session', value: auth.cookie.split('=')[1], url: base, httpOnly: true }]);
   const page = await context.newPage();
@@ -35,6 +179,10 @@ async function pageFor(browser, base, auth, { width = 1440, height = 1024, mobil
   if (fastRevision) await page.addInitScript(() => {
     const timer = window.setTimeout;
     window.setTimeout = (fn, delay, ...args) => timer(fn, delay >= 25500 && delay <= 34500 ? 700 : delay, ...args);
+  });
+  if (fastHome) await page.addInitScript(() => {
+    const timer = window.setInterval;
+    window.setInterval = (fn, delay, ...args) => timer(fn, delay === 30000 ? 700 : delay, ...args);
   });
   await page.goto(base);
   await page.locator('#product-search').waitFor();
@@ -64,7 +212,7 @@ async function unchangedViews(page) {
   return { exceptions, home, hits };
 }
 
-async function dragFirst(page, source, target) {
+async function dragFirst(page, source, target, capture = () => screenshot(dialogFor(page), '03-drag-drop-produk')) {
   const grip = await source.locator('[data-product-order-grip]').boundingBox();
   const row = await target.boundingBox();
   const destination = { x: row.x + 40, y: row.y + 8 };
@@ -74,7 +222,7 @@ async function dragFirst(page, source, target) {
     await page.mouse.move(destination.x, destination.y, { steps: 12 });
     await page.mouse.move(destination.x + 1, destination.y);
     await page.locator('[data-product-order-id][data-drop-side=before]').waitFor();
-    await screenshot(dialogFor(page), '03-drag-drop-produk');
+    await capture();
   } finally { await page.mouse.up(); }
 }
 
@@ -126,8 +274,12 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   await cart.waitFor();
   const cartId = await cart.getAttribute('data-cart-row');
   await staff.locator('#checkout [name=customerName]').fill('Pelanggan Uji Keranjang');
-  await staff.locator('#checkout [name=phone]').fill('081200000091');
+  const phone = staff.locator('#checkout [name=phone]');
+  await phone.pressSequentially('081200000091');
+  await phone.press('Tab');
+  assert.equal(await phone.inputValue(), '081200000091');
   await selectCategory(staff, 'display-banner');
+  assert.equal(await phone.inputValue(), '081200000091');
   const baselineDisplay = await cards(staff);
   const moved = baselineDisplay.at(-1);
   const expectedDisplay = [moved, ...baselineDisplay.slice(0, -1)];
@@ -208,7 +360,7 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   assert.equal(await cart.getAttribute('data-cart-row'), cartId);
   assert.match(await staff.locator('[data-cart-total]').textContent(), /12\.500/);
   assert.equal(await staff.locator('#checkout [name=customerName]').inputValue(), 'Pelanggan Uji Keranjang');
-  assert.equal(await staff.locator('#checkout [name=phone]').inputValue(), '081200000091');
+  assert.equal(await phone.inputValue(), '081200000091');
   assert.equal(staffBootstraps, 0);
   assert.deepEqual(await unchangedViews(staff), before);
 
