@@ -29,6 +29,8 @@ on:
       - 'public/product-card.*'
       - 'public/product-configurator.css'
       - 'public/product-editor.js'
+      - 'public/reports-ui.js'
+      - 'public/reports.css'
       - 'public/styles.css'
       - 'lib/data-revisions.js'
       - 'lib/data-sync-routes.js'
@@ -41,9 +43,11 @@ on:
       - 'test/finishing-order-shortcut-browser.test.js'
       - 'test/pos-sidebar-search-browser.test.js'
       - 'test/product-card-browser.test.js'
+      - 'test/reports-dashboard-browser.test.js'
       - 'test/stock-list-browser.test.js'
       - 'test/helpers/product-card-fixtures.js'
       - 'test/helpers/cancellation-review-fixture.js'
+      - 'test/helpers/reports-dashboard-fixtures.js'
       - 'test/helpers/stock-scan-server.js'
 
 permissions:
@@ -69,6 +73,8 @@ jobs:
       TEST_POS_SIDEBAR_BROWSER: ${{ matrix.engine }}
       TEST_STOCK_LIST_BROWSER: ${{ matrix.engine }}
       TEST_STOCK_LIST_SCREENSHOTS: stock-list-screenshots
+      TEST_REPORTS_BROWSER: ${{ matrix.engine }}
+      TEST_REPORTS_SCREENSHOTS: reports-screenshots
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -78,9 +84,18 @@ jobs:
       - run: npm ci
       - run: npm install --no-save --package-lock=false playwright@1.65.2
       - run: npx playwright install ${{ matrix.engine }}
-      - run: node --test --test-concurrency=1 test/finishing-order-shortcut-browser.test.js test/product-card-browser.test.js test/pos-sidebar-search-browser.test.js test/cancellation-review-browser.test.js test/stock-list-browser.test.js
+      - run: >-
+          node --test --test-concurrency=1 test/finishing-order-shortcut-browser.test.js
+          test/product-card-browser.test.js test/pos-sidebar-search-browser.test.js
+          test/cancellation-review-browser.test.js test/stock-list-browser.test.js
+          test/reports-dashboard-browser.test.js
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: stock-list-${{ matrix.os }}
           path: ${{ env.TEST_STOCK_LIST_SCREENSHOTS }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-${{ matrix.os }}
+          path: ${{ env.TEST_REPORTS_SCREENSHOTS }}

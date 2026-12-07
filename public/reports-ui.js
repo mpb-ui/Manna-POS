@@ -3,12 +3,20 @@ import { bindCalendarPicker } from './calendar-picker.js';
 import { itemQuantityLabel } from './item-workflow.js';
 import { witaDay } from './order-rules.js';
 import { inventoryNotice } from './inventory-cycle.js';
+import { adjustStockTableHeader as positionTableHeader } from './stock-list.js';
 
 const compactDay = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" });
 const compactDate = day => compactDay.format(new Date(`${day}T00:00:00Z`));
 const witaDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Makassar' });
 const witaTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Makassar' });
+const rangeStartDate = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const isRankingTab = tab => ['categories', 'products', 'machines'].includes(tab);
+const reportRowKey = row => row.eventId || row.id || `${row.orderId}:${row.poNumber}:${row.createdAt}`;
+const invoiceHeading = (invoice, hasTax) => `<span class="report-invoice-heading"><span class="report-invoice-number">${invoice}</span>${hasTax ? '<span class="report-tax-badge">Pajak</span>' : ''}</span>`;
+const eventNote = (row, print = false) => row.kind === 'CANCELLATION' ? (print ? 'Koreksi pembatalan' : 'Pembatalan')
+  : row.kind === 'DISCOUNT' ? 'Diskon invoice' : row.cancelled ? 'Dibatalkan' : '';
+const paymentStatus = status => status === 'LUNAS' ? 'Lunas' : 'Belum Lunas';
+const paymentBadge = status => `<span class="report-payment-status ${status === 'LUNAS' ? 'report-payment-paid' : 'report-payment-due'}">${paymentStatus(status)}</span>`;
 function shiftDay(day, offset) {
   const date = new Date(`${day}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + offset);
@@ -20,13 +28,15 @@ export function createReportsUI(c) {
   let generation=0,report=null,tab='sales',sort={key:'date',direction:-1},page=1;
   let filters={from:'',to:'',paymentStatus:'',paymentMethod:''};
   let openingOrder = null;
-  let selected = null;
+  const selections = new Map();
   const pageSize=25;
   const tabs=[['sales','Penjualan'],['payments','Mutasi Kas'],['categories','Kategori'],['products','Produk'],['machines','Mesin']];
   const title=()=>[...tabs,['receivables','Piutang'],['returns','Retur Barang'],['po','Dokumen PO']].find(t=>t[0]===tab)?.[1] || 'Penjualan';
   const date=value=>new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Makassar'}).format(new Date(value));
   const day = value => witaDate.format(new Date(`${value}T00:00:00+08:00`));
+  const time = at => witaTime.format(at).replace('.', ':');
   const method=value=>({TUNAI:'Tunai',TRANSFER:'Transfer',DEPOSIT:'Deposit',QRIS:'QRIS'}[value] || value || '-');
+  const invoiceMethod = row => row.methods.map(method).join(' + ') || (row.poNumbers?.length ? 'PO' : '-');
   const kind=r=>r.paid<0?'Refund':r.kind==='TOPUP' || r.paymentType==='TOPUP'?'Top up deposit':r.kind==='DP' || r.paymentType==='DP'?'Pembayaran DP':'Pembayaran';
   const selectedRows=()=>tab==='sales'?report.rows:tab==='payments'?report.receipts:tab==='receivables'?report.receivables:tab==='returns'?report.goodsReturns.rows:tab==='po'?report.purchaseOrders:report[tab] || [];
   const rows=()=>[...selectedRows()].sort((a,b)=>{const x=a[sort.key],y=b[sort.key];return (typeof x==='number'?x-y:String(x??'').localeCompare(String(y??''),'id',{numeric:true}))*sort.direction;});
@@ -34,40 +44,68 @@ export function createReportsUI(c) {
   const qty=r=>(r.quantities || [{quantity:r.quantity,unit:r.unit || 'pcs'}]).map(q=>`${Number(q.quantity).toLocaleString('id-ID',{maximumFractionDigits:3})} ${e(q.unit)}`).join(' · ');
   const headers=()=>tab==='sales'?['Tanggal','Invoice','Pelanggan',...(report.capabilities.money?['Total','Piutang','Pembayaran','Metode']:['Produk'])]:tab==='payments'?['Tanggal pembayaran','Invoice','Pelanggan','Jenis','Metode','Uang masuk','Uang keluar']:tab==='receivables'?['Tanggal invoice','Invoice','Pelanggan','Total','Dibayar','Piutang']:tab==='po'?['Tanggal PO','Invoice','Pelanggan','Nomor PO']:['#',tab==='categories'?'Kategori':tab==='products'?'Produk':'Mesin','Invoice','Jumlah terjual',...(report.capabilities.money?['Penjualan']:[])];
 
+  const navigation = document.querySelector('.top-navigation');
+  let headerFrame;
+  function updateTableHeader() {
+    if (!c.isActive()) return;
+    const wrap = root.querySelector('.report-table-wrap, .report-ranking .table-wrap');
+    if (wrap) positionTableHeader(wrap, navigation);
+  }
+  function scheduleTableHeader() {
+    if (headerFrame || !c.isActive()) return;
+    headerFrame = requestAnimationFrame(() => { headerFrame = undefined; updateTableHeader(); });
+  }
+  window.addEventListener('scroll', scheduleTableHeader, { passive: true });
+  const resize = new ResizeObserver(scheduleTableHeader);
+  resize.observe(root);
+  if (navigation) resize.observe(navigation);
+
+  function dateCell(value, interactive) {
+    if (!interactive) return e(date(value));
+    const at = new Date(value);
+    return `<time class="report-row-date" datetime="${e(value)}">${e(witaDate.format(at))}<small class="report-row-time">${e(time(at))}</small></time>`;
+  }
+
   function salesCells(row, invoice, interactive) {
-    const at = new Date(row.date);
-    const dateHtml = interactive ? `${e(witaDate.format(at))}<small class="report-row-time">${e(witaTime.format(at).replace('.', ':'))}</small>` : e(date(row.date));
-    const note = row.kind === 'CANCELLATION' ? 'Koreksi pembatalan' : row.kind === 'DISCOUNT' ? 'Diskon invoice' : row.cancelled ? 'Dibatalkan' : '';
-    const values = [dateHtml, `${invoice}${row.hasTax ? '<span class="report-tax-badge">Pajak</span>' : ''}${note ? `<small class="report-correction">${note}</small>` : ''}`, e(row.customer)];
+    const heading = interactive ? invoiceHeading(invoice, row.hasTax) : `${invoice}${row.hasTax ? '<span class="report-tax-badge">Pajak</span>' : ''}`;
+    const note = eventNote(row, !interactive);
+    const values = [dateCell(row.date, interactive), `${heading}${note ? `<small class="report-correction">${note}</small>` : ''}`, e(row.customer)];
     if (!report.capabilities.money) return [...values, e(row.products)];
-    const paid = row.paymentStatus === 'LUNAS';
-    const paymentMethod = e(row.methods.map(method).join(' + ') || (row.poNumbers?.length ? 'PO' : '-'));
+    const status = interactive ? paymentBadge(row.paymentStatus)
+      : row.paymentStatus === 'LUNAS' ? 'Lunas' : '<span class="payment-unpaid">Belum Lunas</span>';
+    const paymentMethod = e(invoiceMethod(row));
     const remove = interactive && report.capabilities.delete && row.kind === 'SALE' && !row.cancelled
       ? `<button type="button" class="report-delete" data-report-delete="${e(row.id)}" aria-label="Koreksi transaksi ${e(row.code)}" title="Koreksi Administratif Transaksi">⋯</button>` : '';
-    return [...values, money(row.sales), money(row.outstanding), paid ? 'Lunas' : '<span class="payment-unpaid">Belum Lunas</span>',
+    return [...values, money(row.sales), money(row.outstanding), status,
       remove ? `<div class="report-method-cell"><span>${paymentMethod}</span>${remove}</div>` : paymentMethod];
   }
 
   const cells=(r,index,interactive=true)=>{
     const inv=(id,code)=>interactive?link(id,code):e(code);
     if(tab==='sales')return salesCells(r, inv(r.id,r.code), interactive);
-    if(tab==='payments')return [date(r.date),inv(r.orderId,r.code),e(r.customer),e(kind(r)),e(method(r.method)),r.paid>=0?money(r.paid):'-',r.paid<0?money(-r.paid):'-'];
-    if(tab==='receivables')return [date(r.date),inv(r.id,r.code),e(r.customer),money(r.sales),money(r.paid),money(r.outstanding)];
-    if(tab==='po')return [date(r.createdAt),inv(r.orderId,r.code),e(r.customer),e(r.poNumber)];
+    if(tab==='payments')return [dateCell(r.date,interactive),inv(r.orderId,r.code),e(r.customer),e(kind(r)),e(method(r.method)),r.paid>=0?money(r.paid):'-',r.paid<0?money(-r.paid):'-'];
+    if(tab==='receivables')return [dateCell(r.date,interactive),inv(r.id,r.code),e(r.customer),money(r.sales),money(r.paid),money(r.outstanding)];
+    if(tab==='po')return [dateCell(r.createdAt,interactive),inv(r.orderId,r.code),e(r.customer),e(r.poNumber)];
     return [index+1,e(r.label),Number(r.orders || 0).toLocaleString('id-ID'),qty(r),...(report.capabilities.money?[money(r.sales)]:[])];
   };
   const scopeNote=()=>report.range.locked?'Akses dibatasi pada data hari ini.':report.range.scope==='own'?'Hanya transaksi yang dibuat atau ditugaskan kepada Anda.':'';
   function table(data, offset = 0, interactive = true) {
     const columns = headers();
     const sales = tab === 'sales' && report.capabilities.money;
+    const numeric = { sales: sales ? [3, 4] : [], payments: [5, 6], receivables: [3, 4, 5], po: [] }[tab] || [0, 2, 3, 4];
+    const columnClass = (index, row) => {
+      if (!interactive || !numeric.includes(index)) return '';
+      const correction = sales && index === 3 && row?.kind === 'CANCELLATION' && row.sales < 0;
+      return ` class="report-number${correction ? ' report-negative' : ''}"`;
+    };
     const body = data.map((row, index) => {
       const orderId = interactive && row.code && c.canOpenOrder() && (tab === 'sales' || tab === 'receivables' ? row.id : row.orderId);
-      const key = row.eventId || row.id || `${row.orderId}:${row.poNumber}:${row.createdAt}`;
-      return `<tr${orderId ? ` data-report-order-row="${e(orderId)}" data-report-select-row="${e(key)}"` : ''}>${cells(row, offset + index, interactive).map(cell => `<td>${cell}</td>`).join('')}</tr>`;
+      const key = reportRowKey(row);
+      return `<tr${orderId ? ` data-report-order-row="${e(orderId)}" data-report-select-row="${e(key)}"` : ''}>${cells(row, offset + index, interactive).map((cell, col) => `<td${columnClass(col, row)}>${cell}</td>`).join('')}</tr>`;
     }).join('');
     return `<div class="table-wrap report-table-wrap"><table class="report-table${sales ? ' report-sales-table' : ''}" aria-label="${e(title())}"${interactive ? ' aria-describedby="report-table-note"' : ''}>
-      ${sales ? '<colgroup><col><col><col><col><col><col><col></colgroup>' : ''}
-      <thead><tr>${columns.map(label => `<th scope="col"${label === 'Piutang' && sales ? ' class="report-receivable-heading"' : ''}>${label}</th>`).join('')}</tr></thead>
+      ${sales && !interactive ? '<colgroup><col><col><col><col><col><col><col></colgroup>' : ''}
+      <thead><tr>${columns.map((label, index) => `<th scope="col"${label === 'Piutang' && sales && !interactive ? ' class="report-receivable-heading"' : columnClass(index)}>${label}</th>`).join('')}</tr></thead>
       <tbody>${body || `<tr><td colspan="${columns.length}" class="report-empty">Belum ada data untuk filter ini.</td></tr>`}</tbody>
     </table></div>`;
   }
@@ -89,7 +127,7 @@ export function createReportsUI(c) {
       report = next;
       filters = {...filters, from:next.range.from, to:next.range.to};
       if (changedTab) activateTab(targetTab);
-      selected = null;
+      if (!changedTab) selections.clear();
       page = 1;
       draw();
       if (changedTab) focusTab();
@@ -116,7 +154,7 @@ export function createReportsUI(c) {
     const metric = (className, label, value, currency) => {
       const prefix = value < 0 ? '−Rp' : 'Rp';
       const amount = Math.abs(Number(value)).toLocaleString('id-ID', { maximumFractionDigits: 0 });
-      return `<div class="report-summary-card ${className}"><span>${label}</span><strong>${currency ? `<small>${prefix}</small> ` : ''}${amount}</strong></div>`;
+      return `<div class="report-summary-card ${className}"><span>${label}</span><strong>${currency ? `<small>${prefix}</small>` : ''}<span>${amount}</span></strong></div>`;
     };
     return `<section class="report-summary-line" aria-label="Ringkasan laporan">
       ${report.capabilities.money ? metric('report-summary-card-sales', 'Omzet', sales, true) + metric('report-summary-card-paid', 'Uang Masuk', paid, true) : ''}
@@ -124,21 +162,22 @@ export function createReportsUI(c) {
     </section>`;
   }
 
-  function navigationHtml() {
+  function tabsHtml() {
+    return `<div class="report-main-tabs" role="tablist" aria-label="Laporan">
+      ${tabs.filter(([id]) => id !== 'payments' || report.capabilities.money).map(([id, label]) => `<button type="button" role="tab" aria-selected="${tab === id}" data-report-tab="${id}">${label}</button>`).join('')}
+    </div>`;
+  }
+
+  function actionsHtml() {
     const { money: showMoney, export: canExport, print: canPrint } = report.capabilities;
     const other = [...(showMoney ? [['receivables', 'Piutang'], ['po', 'Dokumen PO']] : []),
       ['returns', 'Retur Barang'], ...(c.canAssets() ? [['assets', 'Aset & Penyusutan']] : [])];
-    return `<div class="report-navigation">
-      <div class="report-main-tabs" role="tablist" aria-label="Laporan">
-        ${tabs.filter(([id]) => id !== 'payments' || showMoney).map(([id, label]) => `<button type="button" role="tab" aria-selected="${tab === id}" data-report-tab="${id}">${label}</button>`).join('')}
-      </div>
-      <div class="report-secondary-actions">
+    return `<div class="report-secondary-actions">
         <select id="report-other" aria-label="Laporan lain"><option value="">Laporan Lain</option>
           ${other.map(([id, label]) => `<option value="${id}" ${tab === id ? 'selected' : ''}>${label}</option>`).join('')}
         </select>
         ${canExport ? '<button type="button" class="secondary" id="report-export">Download CSV</button>' : ''}
         ${canPrint ? '<button type="button" class="secondary" id="report-print">Print</button>' : ''}
-      </div>
     </div>`;
   }
 
@@ -179,25 +218,29 @@ export function createReportsUI(c) {
     const dateWasFocused = document.activeElement?.id === 'report-range' && root.contains(document.activeElement);
     const data = rows(), total = data.length, pages = Math.max(1, Math.ceil(total / pageSize));
     page = Math.min(page, pages);
-    const dateLabel = `${compactDate(filters.from)} – ${compactDate(filters.to)}`;
+    const start = filters.from.slice(0, 4) === filters.to.slice(0, 4)
+      ? rangeStartDate.format(new Date(`${filters.from}T00:00:00Z`)) : day(filters.from);
+    const dateLabel = filters.from === filters.to ? day(filters.to) : `${start} – ${day(filters.to)}`;
+    const [noticeTitle, noticeText] = (report.inventoryTemporary ? inventoryNotice(report.inventoryStatus) : '').split(' · ');
     const offset = (page - 1) * pageSize;
-    root.innerHTML = `<div class="report-page report-foundation"><header class="page-toolbar"><h1>Laporan</h1></header>
-      <div class="report-body">
+    root.innerHTML = `<div class="report-page report-foundation">
+      <header class="page-toolbar report-heading">
+        <h1>Laporan</h1>
         <div class="report-period">
+          ${scopeNote() ? `<p class="report-period-note">${scopeNote()}</p>` : ''}
           <button type="button" class="secondary report-range-trigger" id="report-range" aria-haspopup="dialog" aria-expanded="false" aria-label="Periode laporan WITA, ${e(dateLabel)}" ${report.range.locked ? 'disabled' : ''}>
             <span>${e(dateLabel)}</span><img src="/report-assets/range-chevron.svg" width="16" height="16" alt="">
           </button>
-          ${scopeNote() ? `<p class="report-period-note">${scopeNote()}</p>` : ''}
-          ${report.inventoryTemporary ? `<p class="report-period-note">${e(inventoryNotice(report.inventoryStatus))}</p>` : ''}
         </div>
-        <div class="report-overview">
-          ${metricsHtml()}
-          <div class="report-selection" hidden><span role="status">1 baris dipilih</span><button type="button" class="report-clear-selection" data-report-clear-selection>Hapus pilihan</button></div>
-        </div>
+      </header>
+      <div class="report-body">
+        ${noticeTitle ? `<p class="report-inventory-notice"><strong>${e(noticeTitle)}</strong>${noticeText ? ` · ${e(noticeText)}` : ''}</p>` : ''}
+        ${metricsHtml()}
         <div class="report-layout">
           <section class="report-data" aria-label="${e(title())}">
-            ${navigationHtml()}
-            ${filtersHtml()}
+            ${tabsHtml()}
+            <div class="report-toolbar">${filtersHtml()}${actionsHtml()}</div>
+            <button type="button" class="report-selection-jump" data-report-selection-jump aria-controls="report-order-panel" hidden></button>
             <p id="report-table-note" class="${tab === 'sales' || tab === 'returns' ? 'sr-only' : 'report-table-note'}">${tableNote()}</p>
             ${tab === 'returns' ? goodsReturnReportHtml(report, e, money, c.canOpenOrder() ? link : undefined) : table(data.slice(offset, offset + pageSize), offset)}
             ${tab !== 'returns' && pages > 1 ? `<div class="report-pagination">
@@ -205,9 +248,13 @@ export function createReportsUI(c) {
               <div><button type="button" class="secondary" id="report-prev" ${page === 1 ? 'disabled' : ''}>Sebelumnya</button><span>${page} / ${pages}</span><button type="button" class="secondary" id="report-next" ${page === pages ? 'disabled' : ''}>Berikutnya</button></div>
             </div>` : ''}
           </section>
-          <aside class="report-order-panel" id="report-order-panel" aria-labelledby="report-order-heading" hidden>
-            <h2 id="report-order-heading"><button type="button" data-report-show-detail aria-label="Buka detail pesanan" aria-haspopup="dialog">Pesanan</button></h2>
-            <div data-report-order-items aria-live="polite"></div>
+          <aside class="report-order-panel" id="report-order-panel" aria-labelledby="report-order-heading" tabindex="-1" hidden>
+            <header class="report-order-header">
+              <div><h2 id="report-order-heading">Detail Pesanan</h2><p data-report-selection-count role="status"></p></div>
+              <button type="button" class="report-order-close" data-report-clear-selection aria-label="Tutup Detail Pesanan">×</button>
+            </header>
+            <div class="report-order-body" data-report-order-items></div>
+            <footer class="report-order-footer"><button type="button" class="report-clear-selection" data-report-clear-selection>Hapus pilihan</button></footer>
           </aside>
         </div>
       </div>
@@ -229,7 +276,11 @@ export function createReportsUI(c) {
       draw();
     });
     for (const [id, step] of [['report-prev', -1], ['report-next', 1]]) {
-      root.querySelector('#' + id)?.addEventListener('click', () => { selected = null; page += step; draw(); });
+      root.querySelector('#' + id)?.addEventListener('click', () => {
+        page += step;
+        draw();
+        (root.querySelector(`#${id}:not(:disabled)`) || root.querySelector('.report-pagination button:not(:disabled)'))?.focus({ preventScroll: true });
+      });
     }
     bindOrderDetails(root.querySelector('.report-data'));
     root.querySelector('#report-export')?.addEventListener('click', () => {
@@ -241,10 +292,10 @@ export function createReportsUI(c) {
       }
     });
     root.querySelector('#report-print')?.addEventListener('click', print);
+    updateTableHeader();
   }
 
   function activateTab(value) {
-    selected = null;
     tab = value;
     const rankingOrder = report.capabilities.money ? 'sales' : 'orders';
     sort = { key: isRankingTab(tab) ? rankingOrder : 'date', direction: -1 };
@@ -312,44 +363,67 @@ export function createReportsUI(c) {
   }
 
   function bindOrderDetails(section) {
-    const selection = root.querySelector('.report-selection');
-    const clear = selection.querySelector('[data-report-clear-selection]');
     const panel = root.querySelector('#report-order-panel');
     const content = panel.querySelector('[data-report-order-items]');
-    const detail = panel.querySelector('[data-report-show-detail]');
+    const count = panel.querySelector('[data-report-selection-count]');
+    const jump = section.querySelector('[data-report-selection-jump]');
+    const choices = selections.get(tab) || new Map();
+    selections.set(tab, choices);
+    const sourceRows = new Map(selectedRows().map(row => [reportRowKey(row), row]));
+    for (const [key, choice] of choices) {
+      if (!sourceRows.has(key)) choices.delete(key);
+      else choice.row = sourceRows.get(key);
+    }
+    const multiple = tab === 'sales' || tab === 'payments';
     const identity = c.identity();
     const active = () => section.isConnected && c.isActive() && c.identity() === identity && c.canOpenOrder();
-    const isSelected = row => selected?.key === row.dataset.reportSelectRow && selected?.id === row.dataset.reportOrderRow;
     const fetchOrder = id => api('/api/order-history/' + encodeURIComponent(id));
 
     function syncSelection() {
       for (const row of section.querySelectorAll('[data-report-select-row]')) {
-        const chosen = isSelected(row);
+        const chosen = choices.has(row.dataset.reportSelectRow);
         row.toggleAttribute('data-selected', chosen);
         row.querySelector('[data-report-order]')?.setAttribute('aria-pressed', String(chosen));
       }
-      panel.hidden = selection.hidden = !selected;
-      detail.disabled = !selected?.order;
-      if (!selected) { content.replaceChildren(); return; }
-      if (selected.order) content.innerHTML = orderItemsHtml(selected.order);
-      else content.innerHTML = `<p class="report-order-message">${e(selected.error || 'Memuat pesanan…')}</p>`;
+      panel.hidden = jump.hidden = choices.size === 0;
+      count.textContent = choices.size === 1 ? '1 baris dipilih' : `${choices.size} baris dipilih`;
+      jump.textContent = `Detail Pesanan (${choices.size})`;
+      if (!choices.size) content.replaceChildren();
+      else if (choices.size > 1) content.innerHTML = orderSelectionHtml(choices.values());
+      else {
+        const choice = choices.values().next().value;
+        content.innerHTML = orderDetailHtml(choice);
+        if (!choice.order && !choice.request && !choice.error) {
+          choice.request = fetchOrder(choice.id).then(order => {
+            choice.order = order;
+            return order;
+          }).catch(error => {
+            choice.error = error.message || 'Pesanan tidak dapat dimuat.';
+            return null;
+          }).finally(() => {
+            choice.request = null;
+            if (active() && choices.size === 1 && choices.get(choice.key) === choice) syncSelection();
+          });
+        }
+      }
+      updateTableHeader();
     }
 
-    function choose(row) {
+    function choose(row, toggle = false) {
       if (!active()) return null;
-      if (isSelected(row) && !selected.error) return selected;
-      const choice = { key: row.dataset.reportSelectRow, id: row.dataset.reportOrderRow, order: null, error: '' };
-      selected = choice;
-      syncSelection();
-      choice.request = fetchOrder(choice.id).then(order => {
-        choice.order = order;
-        return order;
-      }).catch(error => {
-        choice.error = error.message || 'Pesanan tidak dapat dimuat.';
+      const key = row.dataset.reportSelectRow;
+      const previous = choices.get(key);
+      if (previous && toggle && multiple) {
+        choices.delete(key);
+        syncSelection();
         return null;
-      }).finally(() => {
-        if (selected === choice && active()) syncSelection();
-      });
+      }
+      if (previous) return previous;
+      const choice = { key, id: row.dataset.reportOrderRow, row: sourceRows.get(key), order: null, error: '' };
+      if (!choice.row) return null;
+      if (!multiple) choices.clear();
+      choices.set(key, choice);
+      syncSelection();
       return choice;
     }
 
@@ -357,14 +431,15 @@ export function createReportsUI(c) {
       if (!choice || openingOrder === choice) return;
       openingOrder = choice;
       try {
-        const order = await (choice.order ? fetchOrder(choice.id) : choice.request);
-        if (order && openingOrder === choice && selected === choice && active()) {
+        const order = await (choice.request || fetchOrder(choice.id));
+        if (order && openingOrder === choice && choices.get(choice.key) === choice && active()) {
           choice.order = order;
-          syncSelection();
+          choice.error = '';
+          if (choices.size === 1) syncSelection();
           c.openOrder(order);
         }
       } catch (error) {
-        if (openingOrder === choice && selected === choice && active()) toast(error.message, 'error');
+        if (openingOrder === choice && choices.get(choice.key) === choice && active()) toast(error.message, 'error');
       } finally {
         if (openingOrder === choice) openingOrder = null;
       }
@@ -376,7 +451,7 @@ export function createReportsUI(c) {
       const remove = event.target.closest('[data-report-delete]');
       if (remove) { openDelete(remove.dataset.reportDelete); return; }
       const row = targetRow(event);
-      if (row) choose(row);
+      if (row && event.detail <= 1) choose(row, true);
     });
     section.addEventListener('dblclick', event => {
       const row = targetRow(event);
@@ -385,23 +460,94 @@ export function createReportsUI(c) {
       open(choose(row));
       event.preventDefault();
     });
-    clear.onclick = () => {
+    function clear() {
       const invoice = section.querySelector('[data-selected] [data-report-order]');
-      selected = null;
+      choices.clear();
       syncSelection();
-      invoice?.focus({ preventScroll: true });
+      (invoice || section.querySelector('[aria-selected="true"], #report-other'))?.focus({ preventScroll: true });
+    }
+    panel.querySelectorAll('[data-report-clear-selection]').forEach(button => { button.onclick = clear; });
+    content.addEventListener('click', event => {
+      const button = event.target.closest('[data-report-show-detail]');
+      if (button) open(choices.get(button.dataset.reportShowDetail));
+    });
+    jump.onclick = () => {
+      panel.scrollIntoView({ block: 'start' });
+      panel.focus({ preventScroll: true });
     };
-    detail.onclick = () => open(selected);
     syncSelection();
   }
 
-  function orderItemsHtml(order) {
-    if (!order.items?.length) return '<p class="report-order-message">Belum ada item pesanan.</p>';
-    return `<ol class="report-order-items" role="list">${order.items.map((item, index) => `<li>
-      <span class="report-item-number" aria-hidden="true">${index + 1}</span>
-      <div class="report-item-description"><strong>${e(item.productName)}</strong><small>${e(item.displaySize || itemQuantityLabel(item))}</small></div>
-      ${report.capabilities.money && item.subtotal != null ? `<strong class="report-item-price">${money(item.subtotal)}</strong>` : ''}
-    </li>`).join('')}</ol>`;
+  function orderInvoiceHtml({ row, key }) {
+    const code = row.invoice || row.code;
+    const button = `<button type="button" class="report-invoice" data-report-show-detail="${e(key)}" aria-label="Buka detail pesanan ${e(code)}" aria-haspopup="dialog">${e(code)}</button>`;
+    return invoiceHeading(button, row.hasTax);
+  }
+
+  function eventTimestamp(row) {
+    const value = row.date || row.createdAt;
+    const at = new Date(value);
+    return `<time datetime="${e(value)}">${e(witaDate.format(at))} · ${e(time(at))} WITA</time>`;
+  }
+
+  function eventAmount(row) {
+    if (!report.capabilities.money) return null;
+    if (Number.isFinite(row.sales)) {
+      const correction = row.kind === 'CANCELLATION' || row.kind === 'DISCOUNT';
+      return { label: correction ? 'Koreksi omzet' : 'Total pesanan', value: row.sales, negative: row.sales < 0 };
+    }
+    if (tab === 'payments') {
+      return { label: row.paid < 0 ? 'Uang keluar' : 'Uang masuk', value: Math.abs(row.paid), negative: row.paid < 0 };
+    }
+    return null;
+  }
+
+  function orderSelectionHtml(choices) {
+    return `<ol class="report-picked-orders" role="list">${[...choices].map(choice => {
+      const { row } = choice;
+      const correction = eventNote(row);
+      const note = correction || (tab === 'payments' ? kind(row) : '');
+      const amount = eventAmount(row);
+      return `<li>
+        ${orderInvoiceHtml(choice)}
+        ${note ? `<span class="${correction ? 'report-correction' : 'report-order-tag'}">${e(note)}</span>` : ''}
+        <strong class="report-picked-customer">${e(row.customer)}</strong>
+        ${eventTimestamp(row)}
+        ${amount ? `<strong class="report-picked-amount${amount.negative ? ' report-negative' : ''}">${money(amount.value)}</strong>` : ''}
+      </li>`;
+    }).join('')}</ol>`;
+  }
+
+  function orderDetailHtml(choice) {
+    const { row, order, error } = choice;
+    const financial = report.capabilities.money;
+    const note = eventNote(row);
+    const paymentMethod = Array.isArray(row.methods) ? invoiceMethod(row) : row.method && method(row.method);
+    const metadata = financial ? [
+      ['Pembayaran', row.paymentStatus && paymentBadge(row.paymentStatus)],
+      ['Metode', paymentMethod && e(paymentMethod)],
+      ['Nomor PO', row.poNumber && e(row.poNumber)]
+    ].filter(([, value]) => value) : [];
+    const amount = eventAmount(row);
+    const ordinarySale = row.kind === 'SALE' || tab === 'receivables' || tab === 'po';
+    const products = !order ? `<p class="report-order-message" role="status">${e(error || 'Memuat pesanan…')}</p>`
+      : !order.items?.length ? '<p class="report-order-message">Belum ada item pesanan.</p>'
+        : `<ol class="report-order-items" role="list">${order.items.map((item, index) => `<li>
+          <span class="report-item-number" aria-hidden="true">${index + 1}</span>
+          <div class="report-item-description"><strong>${e(item.productName)}</strong><small>${e(item.displaySize || itemQuantityLabel(item))}</small></div>
+          ${financial && ordinarySale && item.subtotal != null ? `<strong class="report-item-price">${money(item.subtotal)}</strong>` : ''}
+        </li>`).join('')}</ol>`;
+    return `<div class="report-order-context">
+        ${orderInvoiceHtml(choice)}
+        ${note ? `<span class="report-correction">${note}</span>` : ''}
+        <strong class="report-order-customer">${e(row.customer)}</strong>
+        ${eventTimestamp(row)}
+      </div>
+      ${metadata.length ? `<dl class="report-order-meta">${metadata.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>` : ''}
+      <section class="report-order-products"><h3>${ordinarySale ? 'Pesanan' : 'Item invoice'}</h3>${products}</section>
+      ${amount ? `<section class="report-order-total"><span>${amount.label}</span><strong class="${amount.negative ? 'report-negative' : ''}">${money(amount.value)}</strong>
+        ${ordinarySale && Number.isFinite(row.outstanding) ? `<dl class="report-order-meta"><div><dt>Piutang</dt><dd class="report-number">${money(row.outstanding)}</dd></div></dl>` : ''}
+      </section>` : ''}`;
   }
   async function openDelete(id){
     try{
@@ -433,6 +579,6 @@ export function createReportsUI(c) {
     const detail = tab === 'returns' ? goodsReturnReportHtml(report, e, money) : table(rows(), 0, false);
     c.print(`<div class="print-brand">MANNA PRINT</div><h2>Laporan ${e(title())}</h2><p>${period}${payment}</p>${totals}${detail}`);
   }
-  function reset(){generation++;report=null;openingOrder=selected=null;filters={from:'',to:'',paymentStatus:'',paymentMethod:''};tab='sales';sort={key:'date',direction:-1};page=1;document.querySelectorAll('.report-dialog').forEach(d=>d.close());}
+  function reset(){generation++;report=null;openingOrder=null;selections.clear();filters={from:'',to:'',paymentStatus:'',paymentMethod:''};tab='sales';sort={key:'date',direction:-1};page=1;document.querySelectorAll('.report-dialog').forEach(d=>d.close());}
   return {mount,reset};
 }
