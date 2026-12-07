@@ -98,21 +98,21 @@ jobs:
           test/cancellation-review-browser.test.js test/stock-list-browser.test.js
           test/reports-dashboard-browser.test.js test/product-display-order-browser.test.js
       - name: Check native source quantity control in Chrome
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
           TEST_MATERIAL_SOURCE_BROWSER: chromium
           TEST_MATERIAL_SOURCE_CHANNEL: chrome
           TEST_MATERIAL_SOURCE_SCREENSHOTS: material-source-chrome
         run: node --test test/material-source-input-browser.test.js
       - name: Check native source quantity control in Edge
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
           TEST_MATERIAL_SOURCE_BROWSER: chromium
           TEST_MATERIAL_SOURCE_CHANNEL: msedge
           TEST_MATERIAL_SOURCE_SCREENSHOTS: material-source-edge
         run: node --test test/material-source-input-browser.test.js
       - name: Check source quantity layout in WebKit
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         env:
           TEST_MATERIAL_SOURCE_BROWSER: webkit
           TEST_MATERIAL_SOURCE_SCREENSHOTS: material-source-webkit

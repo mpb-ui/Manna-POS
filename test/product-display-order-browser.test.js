@@ -274,8 +274,12 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   await cart.waitFor();
   const cartId = await cart.getAttribute('data-cart-row');
   await staff.locator('#checkout [name=customerName]').fill('Pelanggan Uji Keranjang');
-  await staff.locator('#checkout [name=phone]').fill('081200000091');
+  const phone = staff.locator('#checkout [name=phone]');
+  await phone.pressSequentially('081200000091');
+  await phone.press('Tab');
+  assert.equal(await phone.inputValue(), '081200000091');
   await selectCategory(staff, 'display-banner');
+  assert.equal(await phone.inputValue(), '081200000091');
   const baselineDisplay = await cards(staff);
   const moved = baselineDisplay.at(-1);
   const expectedDisplay = [moved, ...baselineDisplay.slice(0, -1)];
@@ -356,7 +360,7 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   assert.equal(await cart.getAttribute('data-cart-row'), cartId);
   assert.match(await staff.locator('[data-cart-total]').textContent(), /12\.500/);
   assert.equal(await staff.locator('#checkout [name=customerName]').inputValue(), 'Pelanggan Uji Keranjang');
-  assert.equal(await staff.locator('#checkout [name=phone]').inputValue(), '081200000091');
+  assert.equal(await phone.inputValue(), '081200000091');
   assert.equal(staffBootstraps, 0);
   assert.deepEqual(await unchangedViews(staff), before);
 
