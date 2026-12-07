@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class ReceiptRendererTest {
  final ObjectMapper json=new ObjectMapper();
  ObjectNode fixture(){
-  ObjectNode d=json.createObjectNode();d.put("schemaVersion",1).put("kind","invoice").put("code","INV-103126-001").put("customerName","Smoke House").put("phone","1172").put("date","31 Okt 2026, 09:00 WITA").put("shopName","Manna Print").put("shopAddress","Jl. Mangga Golek, Labuan Bajo | WA: 082247299578").put("status","Belum Lunas").put("cashier","Kasir").put("sequence",1).put("footer","Harap bawa nota ini saat pengambilan barang.\nRetur barang defect mengikuti ketentuan toko.").put("slogan","Print apa saja, di Manna aja!");
+  ObjectNode d=json.createObjectNode();d.put("schemaVersion",1).put("kind","invoice").put("code","INV-103126-001").put("customerName","Smoke House").put("phone","1172").put("date","31 Okt 2026, 09:00 WITA").put("shopName","Manna Print").put("shopAddress","Jl. Mangga Golek, Labuan Bajo | WA: 082247299578").put("status","Belum Lunas").put("cashier","Kasir").put("sequence",1)
+   .put("footer","Harap bawa nota ini saat pengambilan barang.\nBarang yang sudah dibeli tidak dapat ditukar atau dikembalikan.")
+   .put("slogan","Print apa saja, di Manna aja!");
   d.putArray("items").addObject().put("name","Kalender Dinding").put("quantity","2 pcs").put("price","Rp 220.000").put("note","12 lembar + 1 cover").putArray("details").add("Ukuran A3");
   d.putArray("rows").addObject().put("label","Grand Total").put("value","Rp 220.000").put("style","grand");return d;
  }
@@ -21,6 +23,7 @@ class ReceiptRendererTest {
    assertTrue(e.getX()>=0&&e.getX()+e.getWidth()<=report.getPageWidth());assertTrue(e.getY()+e.getHeight()<=report.getPageHeight());
    if(e instanceof JRPrintText text)texts.append(text.getFullText());
   }
+  assertTrue(texts.toString().replaceAll("\\s+", " ").contains(d.path("footer").asText().replace('\n', ' ')));
   assertTrue(texts.toString().contains("Manna aja!"));assertTrue(texts.toString().contains("Grand Total"));assertTrue(texts.toString().contains("29"));
  }
  @Test void workOrderUsesOnlyProductionFieldsEvenIfMoneyIsPresent() throws Exception{

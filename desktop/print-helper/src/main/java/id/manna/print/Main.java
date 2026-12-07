@@ -76,7 +76,9 @@ public final class Main {
                 javax.imageio.ImageIO.write(new java.awt.Robot().createScreenCapture(window[0].getBounds()),"png",out.resolve("self-test.png").toFile());
                 SwingUtilities.invokeAndWait(()->window[0].dispose());
                 var invoice=(com.fasterxml.jackson.databind.node.ObjectNode)data.deepCopy();
-                invoice.put("kind","invoice").put("receiptLayout",2).put("shopName","Manna Print").put("shopAddress","Jl. Mangga Golek, Labuan Bajo | WA: 082247299578").put("status","Belum Lunas").put("cashier","Kasir").put("footer","Harap bawa nota ini saat pengambilan barang.").put("slogan","Print apa saja, di Manna aja!");
+                invoice.put("kind","invoice").put("receiptLayout",2).put("shopName","Manna Print").put("shopAddress","Jl. Mangga Golek, Labuan Bajo | WA: 082247299578").put("status","Belum Lunas").put("cashier","Kasir")
+                    .put("footer","Harap bawa nota ini saat pengambilan barang.\nBarang yang sudah dibeli tidak dapat ditukar atau dikembalikan.")
+                    .put("slogan","Print apa saja, di Manna aja!");
                 var item=(com.fasterxml.jackson.databind.node.ObjectNode)invoice.path("items").get(0);
                 item.put("name","Print A3+ AP150").put("quantity","10 lbr").put("unitPrice","11.000").put("productSubtotal","110.000").put("itemTotal","135.000");
                 item.putArray("details").add("+ Laminating A3");

@@ -8,6 +8,11 @@ import { sheetSpecification } from './sheet-calculator.js';
 import { rollPlacementNote } from './roll-placement.js';
 import { receiptItemData } from './receipt-item.js';
 
+export const RECEIPT_FOOTER = {
+  footer: 'Harap bawa nota ini saat pengambilan barang.\nBarang yang sudah dibeli tidak dapat ditukar atau dikembalikan.',
+  slogan: 'Print apa saja, di Manna aja!'
+};
+
 const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const n = value => Number(value || 0).toLocaleString('id-ID', {maximumFractionDigits:4});
 const money = value => `<span class="thermal-money"><span>Rp</span><span>${n(value)}</span></span>`;
@@ -117,7 +122,7 @@ export function invoiceReceiptHtml(order, payment = null, latestPayment = null) 
     ${v.historical ? `<div class="thermal-reference">BUKTI PEMBAYARAN${v.settled ? ' / PELUNASAN' : ''} · ${e(p.id)}${v.isCancelled ? ' · Riwayat sebelum pembatalan' : ''}</div>` : ''}
     ${p?.note ? `<p class="thermal-note">Catatan pembayaran: ${e(p.note)}</p>` : ''}
     ${p?.reconstructed ? '<p class="thermal-reference">Saldo direkonstruksi dari riwayat pembayaran yang tersedia.</p>' : ''}
-    <footer class="thermal-footer"><p>Harap bawa nota ini saat pengambilan barang.<br>Retur barang defect mengikuti ketentuan toko.</p><strong>Print apa saja, di Manna aja!</strong></footer>
+    <footer class="thermal-footer"><p>${e(RECEIPT_FOOTER.footer).replaceAll('\n', '<br>')}</p><strong>${e(RECEIPT_FOOTER.slogan)}</strong></footer>
   </article>`;
 }
 

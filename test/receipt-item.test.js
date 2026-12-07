@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { receiptItemData, RECEIPT_LAYOUT } from '../public/receipt-item.js';
 import { invoiceReceiptHtml, workOrderHtml } from '../public/thermal-documents.js';
+import { paymentReceipts } from '../public/order-history.js';
 import { printDocumentData } from '../lib/print-document.js';
 import { mixedThermalOrder } from './helpers/thermal-receipt-fixture.js';
 
@@ -49,6 +50,24 @@ test('browser dan Helper baru memproyeksikan tujuh item, breakdown, dan grand to
   assert.match(work, /Lebihan 5 cm/);
   assert.doesNotMatch(work, /HARGA|Rp|Grand Total/);
   assert.deepEqual(order, original);
+});
+
+test('nota dan bukti pembayaran mencetak footer yang sama melalui browser dan kedua layout Helper', () => {
+  const footer = 'Harap bawa nota ini saat pengambilan barang.\nBarang yang sudah dibeli tidak dapat ditukar atau dikembalikan.';
+  const slogan = 'Print apa saja, di Manna aja!';
+  const order = mixedThermalOrder();
+  order.payments = [{ id: 'footer-dp', type: 'PAYMENT', method: 'QRIS', amount: 300_000, orderTotal: order.total }];
+  order.paidAmount = 300_000;
+  const [payment] = paymentReceipts(order);
+  for (const [kind, receipt] of [['invoice', null], ['payment', payment]]) {
+    const html = invoiceReceiptHtml(order, receipt);
+    assert.ok(html.includes(`<footer class="thermal-footer"><p>${footer.replace('\n', '<br>')}</p><strong>${slogan}</strong></footer>`));
+    for (const layout of [undefined, RECEIPT_LAYOUT]) {
+      const document = printDocumentData(order, kind, receipt?.id, [], layout);
+      assert.equal(document.footer, footer);
+      assert.equal(document.slogan, slogan);
+    }
+  }
 });
 
 test('harga snapshot menghormati varian, sisi, harga grosir dan diskon, berikut finishing per unit atau ukuran', () => {
