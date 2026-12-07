@@ -5,9 +5,12 @@ import { scanMaterialInfo, scanQuantityStep, signalStockUpdate, stockAmount, sto
 import { reportOperationError } from "./toast.js";
 import { ACTUAL_STOCK_SETUP, inventoryMovementLabel, inventoryRowKey } from "./inventory-cycle.js";
 import { bindInventoryCycle, inventoryCycleHtml } from "./inventory-cycle-ui.js";
+import { adjustStockTableHeader, captureStockScroll, updateStockRows } from "./stock-list.js";
 
 const stockDateFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Makassar" });
+const stockNumberFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 });
 const stockDateLabel = day => stockDateFormat.format(new Date(`${day}T00:00:00+08:00`));
+const stockRowKey = stock => inventoryRowKey(stock) || `sku:${stock.sku}`;
 
 export function createStockUi(c) {
   const h = c.escapeHtml;
@@ -18,47 +21,100 @@ export function createStockUi(c) {
     `<option value="${key}" ${method === key ? "selected" : ""}>${label}</option>`).join("");
   const row = (label, control) => `<label class="material-field"><span>${label}</span>${control}</label>`;
   const number = (name, value, unit, attrs = "") => `<span class="input-with-unit"><input name="${name}" type="number" value="${h(value)}" ${attrs}><b ${unit ? "" : "data-physical-unit"} aria-hidden="true">${h(unit)}</b></span>`;
-  const formatted = value => Number(value ?? 0).toLocaleString("id-ID", { maximumFractionDigits: 4 });
+  const formatted = value => stockNumberFormat.format(Number(value ?? 0));
   const timestamp = value => value && Number.isFinite(Date.parse(value))
     ? c.dateFormat.format(new Date(value)).replace(/(\d{1,2})\.(\d{2})$/, "$1:$2") : "—";
-  let refreshPending = false;
-  let refreshing = false;
-  let listPage = 0;
+  let stockView;
   let movementCategories = [];
-  let cancelMovementRequests = () => {};
+  const listPreferences = createMasterFilters({
+    identity: () => c.state.currentUser?.id,
+    storageKey: "manna-stock-list-filters-v1"
+  });
   const movementPreferences = createMasterFilters({
     identity: () => c.state.currentUser?.id,
     storage: () => globalThis.localStorage,
     storageKey: "manna-stock-movement-filters-v1"
   });
-  const currentStockView = () => c.state.view === "stock" && c.can("stock.view") && c.root.querySelector(".stock-page");
+  const currentStockView = () => stockView?.page.isConnected && c.state.view === "stock" &&
+    c.state.currentUser?.id === stockView.userId && c.can("stock.view") ? stockView : undefined;
+  const dialogOpen = () => document.querySelector("dialog[open]");
+  const navigation = document.querySelector(".top-navigation");
+  const updateHeader = () => {
+    const view = currentStockView();
+    if (view) adjustStockTableHeader(view.wrap, navigation);
+  };
+  let headerFrame;
+  const scheduleHeader = () => {
+    if (!currentStockView() || headerFrame) return;
+    headerFrame = requestAnimationFrame(() => { headerFrame = undefined; updateHeader(); });
+  };
+  const headerResize = new ResizeObserver(scheduleHeader);
+  window.addEventListener("scroll", scheduleHeader, { passive: true });
 
-  async function refreshStock() {
-    if (!currentStockView() || c.dialog.open || refreshing) return;
-    const userId = c.state.currentUser?.id;
-    refreshing = true;
-    refreshPending = false;
-    try {
-      const { inventory, inventoryCycle } = await c.api("/api/stock-balances");
-      if (!currentStockView() || c.state.currentUser?.id !== userId) return;
-      if (c.dialog.open) { refreshPending = true; return; }
-      c.state.inventory = inventory;
-      c.state.inventoryCycle = inventoryCycle;
-      renderStock({ preservePage: true });
-    } catch (error) {
-      if (currentStockView()) c.toast(error.message, "error");
-    } finally {
-      refreshing = false;
-      if (refreshPending && !c.dialog.open) refreshStock();
+  function unmount() {
+    headerResize.disconnect();
+    if (headerFrame) cancelAnimationFrame(headerFrame);
+    headerFrame = undefined;
+    stockView?.refreshRequest?.abort();
+    stockView?.movements?.cancel();
+    stockView = undefined;
+  }
+
+  async function refreshInventory(view) {
+    while (view.refreshPending && view === currentStockView() && !dialogOpen()) {
+      view.refreshPending = false;
+      const controller = view.refreshRequest = new AbortController();
+      let snapshot;
+      try {
+        snapshot = await c.api("/api/data-refresh?view=stock&section=inventory", {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)])
+        });
+      } catch (error) {
+        if (controller.signal.aborted || view.refreshPending) continue;
+        throw error;
+      } finally { view.refreshRequest = undefined; }
+      if (view !== currentStockView()) return;
+      if (dialogOpen()) { view.refreshPending = true; return; }
+      // A save or another tab signalled a commit during this read.
+      if (controller.signal.aborted || view.refreshPending) continue;
+      if (!Array.isArray(snapshot.data?.inventory) || !Array.isArray(snapshot.data?.materials) || !snapshot.data?.inventoryCycle) {
+        throw new Error("Data stok terbaru tidak lengkap.");
+      }
+      const restoreScroll = captureStockScroll(view.page, navigation);
+      Object.assign(c.state, snapshot.data);
+      view.updateList();
+      view.updateCycle();
+      restoreScroll(view.page);
+      updateHeader();
+      c.acceptRevision(snapshot.revision);
+      view.movements.refresh();
+      for (const key of view.updatedRows) {
+        const affected = view.page.querySelector(`[data-stock-row="${CSS.escape(key)}"]`);
+        affected?.classList.add("stock-row-updated");
+      }
+      view.updatedRows.clear();
     }
   }
 
+  async function refreshStock({ changed = false } = {}) {
+    const view = currentStockView();
+    if (!view) return;
+    if (changed || !view.refreshing) view.refreshPending = true;
+    if (dialogOpen()) return;
+    view.refreshing ||= refreshInventory(view).finally(() => { view.refreshing = undefined; });
+    await view.refreshing;
+  }
+
+  function refreshInBackground(changed) {
+    const view = currentStockView();
+    refreshStock({ changed }).catch(error => {
+      if (view && view === currentStockView()) c.toast(error.message, "error");
+    });
+  }
   window.addEventListener("storage", event => {
-    if (event.key !== stockUpdatedKey || !currentStockView()) return;
-    refreshPending = true;
-    refreshStock();
+    if (event.key === stockUpdatedKey) refreshInBackground(true);
   });
-  c.dialog.addEventListener("close", () => { if (refreshPending) refreshStock(); });
+  document.addEventListener("close", () => { if (currentStockView()?.refreshPending) refreshInBackground(); }, true);
   const canConfigureStock = () => c.can("stock.view") && c.can("stock.adjust") && c.can("master.materials");
   const countSnapshot = stock => ({
     expectedQuantity:Number(stock.quantity), expectedUnit:stock.unit, expectedMethod:stock.stockMethod, expectedUpdatedAt:stock.updatedAt
@@ -97,13 +153,23 @@ export function createStockUi(c) {
     };
   }
 
-  async function refreshSavedStock(title) {
+  async function refreshSavedStock(title, updatedKey) {
+    const view = currentStockView();
+    const restoreScroll = view && captureStockScroll(view.page, navigation);
+    if (view) {
+      if (updatedKey) view.updatedRows.add(updatedKey);
+      view.refreshPending = true;
+      view.refreshRequest?.abort();
+    }
     c.dialog.close();
+    restoreScroll?.(view.page);
+    signalStockUpdate();
     try {
-      await c.load();
+      await refreshStock({ changed: true });
       return title;
     } catch {
-      return { type: "warning", title, description: "Muat ulang halaman untuk melihat saldo terbaru." };
+      return { type: "warning", title, description: "Saldo terbaru belum dapat dimuat.",
+        actionLabel: "Muat saldo", onAction: () => refreshInBackground() };
     }
   }
 
@@ -224,7 +290,7 @@ export function createStockUi(c) {
       await c.api(`/api/inventory/${encodeURIComponent(stock.sku)}/count`, { method:"POST", body:JSON.stringify({
         ...values, ...countSnapshot(stock)
       }) });
-      return refreshSavedStock("Stok opname berhasil dicatat");
+      return refreshSavedStock("Stok opname berhasil dicatat", stockRowKey(stock));
     }, `stock:count:${stock.sku}`);
   }
 
@@ -270,55 +336,141 @@ export function createStockUi(c) {
     return '<option value="">Semua kategori</option>' + retained + movementCategories.map(option).join("");
   }
 
-  function renderStock({ preservePage = false } = {}) {
-    cancelMovementRequests();
-    const previousMovementSearch = c.root.querySelector("#stock-movement-search");
-    const selection = previousMovementSearch && document.activeElement === previousMovementSearch
-      ? [previousMovementSearch.selectionStart, previousMovementSearch.selectionEnd, previousMovementSearch.selectionDirection] : null;
-    const previousCountFilter = preservePage && c.root.querySelector('#stock-count-filter')?.value;
-    const { inventory, materials, inventoryCycle } = c.state;
-    const isOwner = c.state.currentUser?.role === "OWNER";
-    const actualSetup = inventoryCycle?.status === ACTUAL_STOCK_SETUP;
-    const awaiting = new Set(inventoryCycle?.openingKeys || []);
-    const counted = new Set(inventoryCycle?.countedKeys || []);
-    const legacyIds = new Set(materials.filter(material => material.lfLegacyGroup).map(material => material.id));
-    const categories = [...new Set(inventory.map(stock => stock.category || "Lainnya"))].sort(compareMasterNames);
-    const sortedStock = [...inventory].sort((a, b) => compareMasterNames(a.productName, b.productName) || compareMasterNames(a.sku, b.sku));
+  function stockRow({ stock, key, legacy, countStatus }, { actualSetup, allowActions, allowSetup }) {
+    const category = h(stock.category || "Lainnya");
+    const sku = h(stock.sku);
+    const unit = h(stock.unit);
+    const pending = stock.stockNeedsCount;
+    const lowStock = !actualSetup && !pending && Number(stock.quantity) <= Number(stock.minStock || 0);
+    const [updateDate, updateTime] = timestamp(stock.updatedAt).split(", ");
+    return `<tr data-stock-row="${h(key)}">
+      <td class="stock-item"><strong>${h(stock.productName)}</strong><small>${sku}</small>
+        ${legacy ? '<small>Bahan generik lama · saldo belum dibagi</small>' : ""}
+        ${stock.rollWidthCm ? `<small>Lebar ${h(stock.rollWidthCm)} cm</small>` : ""}
+        ${stock.productId ? '<small>Barang Dagangan</small>' : ""}</td>
+      <td><span class="mini-chip stock-category">${category}</span></td>
+      <td class="stock-balance${lowStock ? " stock-negative" : ""}">${formatted(stock.quantity)} ${unit}${pending ? "<small>Saldo lama</small>" : ""}${countStatus ? `<small>${countStatus === "counted" ? "Sudah dihitung" : "Belum dihitung"}</small>` : ""}</td>
+      <td class="stock-minimum">${formatted(stock.minStock)} ${unit}</td>
+      <td class="stock-method">${stockMethodLabel(stock.stockMethod)}${pending ? "<small>Perlu stok opname roll</small>" : ""}</td>
+      <td class="stock-updated">${h(updateDate)}${updateTime ? `,<br>${h(updateTime)}` : ""}</td>
+      ${allowActions ? `<td><div class="stock-actions">${actualSetup ? countStatus ?
+        `<button type="button" class="secondary" data-stock-opening="${h(inventoryRowKey(stock))}" aria-haspopup="dialog">${countStatus === "counted" ? "Koreksi saldo awal" : "Tetapkan saldo awal"}</button>` : "" : `
+        ${pending ? "" : `<button type="button" class="primary" data-stock-movement="${sku}" aria-haspopup="dialog">Stok Masuk / Keluar</button>`}
+        ${!pending || allowSetup && stock.materialId ? `<button type="button" class="${pending ? "primary" : "secondary"}" data-stock-count="${sku}" aria-haspopup="dialog">Stok Opname</button>` : ""}
+        `}</div></td>` : ""}
+    </tr>`;
+  }
+
+  function bindStockList(view) {
+    const page = view.page;
+    const search = page.querySelector("#stock-search");
+    const category = page.querySelector("#stock-category");
+    const countFilter = page.querySelector("#stock-count-filter");
+    const count = page.querySelector("[data-stock-list-count]");
+    const empty = page.querySelector("#stock-empty");
+    const table = page.querySelector(".stock-table");
+    const body = table.tBodies[0];
+    const actionHeader = table.querySelector("[data-stock-action-header]");
+    const filters = listPreferences.read("stock", { search: "", category: "", count: "" });
+    search.value = filters.search;
+    countFilter.value = filters.count;
+    let settings, rows, rowsByKey, categorySignature;
+    let versions = new Map();
+
+    function applyFilters() {
+      const query = filters.search.trim().toLowerCase();
+      const status = settings.actualSetup ? filters.count : "";
+      const visible = rows.filter(row => row.search.includes(query) &&
+        (!filters.category || row.category === filters.category) && (!status || row.countStatus === status));
+      versions = updateStockRows(body, versions, visible, row => stockRow(row, settings));
+      empty.classList.toggle("hidden", visible.length > 0);
+      const total = formatted(rows.length);
+      count.textContent = visible.length === rows.length ? `${total} SKU` : `${formatted(visible.length)} dari ${total} SKU`;
+      scheduleHeader();
+    }
+
+    const bindFilter = (control, name, event) => control.addEventListener(event, () => {
+      filters[name] = control.value;
+      listPreferences.write("stock", filters);
+      applyFilters();
+    });
+    bindFilter(search, "search", "input");
+    bindFilter(category, "category", "change");
+    bindFilter(countFilter, "count", "change");
+    body.addEventListener("animationend", event => {
+      if (event.animationName === "stock-row-update") event.target.classList.remove("stock-row-updated");
+    });
+    body.onclick = async event => {
+      const button = event.target.closest("button");
+      if (!button || dialogOpen()) return;
+      const { stockMovement, stockCount, stockOpening } = button.dataset;
+      const stock = rowsByKey.get(button.closest("tr").dataset.stockRow)?.stock;
+      if (stockMovement) openStockEntry(stock);
+      if (stockCount) openStockCount(stock);
+      if (!stockOpening || button.disabled) return;
+      button.disabled = true;
+      try { await view.openOpeningBalance(stockOpening, button); }
+      catch (error) { if (button.isConnected) c.toast(error.message, "error"); }
+      finally { button.disabled = false; }
+    };
+
+    return () => {
+      const { inventory, materials, inventoryCycle } = c.state;
+      const actualSetup = inventoryCycle?.status === ACTUAL_STOCK_SETUP;
+      const allowActions = actualSetup ? c.state.currentUser?.role === "OWNER" : c.can("stock.adjust");
+      const allowSetup = canConfigureStock();
+      settings = { actualSetup, allowActions, allowSetup };
+      actionHeader.hidden = !allowActions;
+      table.classList.toggle("stock-table-actions", allowActions);
+      countFilter.hidden = countFilter.disabled = !actualSetup;
+      const awaiting = new Set(inventoryCycle?.openingKeys || []);
+      const counted = new Set(inventoryCycle?.countedKeys || []);
+      const legacyIds = new Set(materials.filter(material => material.lfLegacyGroup).map(material => material.id));
+      rowsByKey = new Map();
+      rows = [...inventory].sort((a, b) => compareMasterNames(a.productName, b.productName) || compareMasterNames(a.sku, b.sku))
+        .map(stock => {
+          const identity = inventoryRowKey(stock);
+          const preferredKey = stockRowKey(stock);
+          const key = rowsByKey.has(preferredKey) ? `sku:${stock.sku}` : preferredKey;
+          const legacy = legacyIds.has(stock.materialId);
+          const countStatus = actualSetup && awaiting.has(identity) ? (counted.has(identity) ? "counted" : "pending") : "";
+          const version = JSON.stringify([stock.sku, stock.productName, stock.category, stock.unit, stock.quantity,
+            stock.minStock, stock.stockMethod, stock.stockNeedsCount, stock.updatedAt, stock.rollWidthCm,
+            stock.productId, stock.materialId, legacy, countStatus, actualSetup, allowActions, allowSetup]);
+          const row = { stock, key, legacy, countStatus, version, category: stock.category || "Lainnya",
+            search: `${stock.productName} ${stock.sku}`.toLowerCase() };
+          rowsByKey.set(key, row);
+          return row;
+        });
+      const categories = [...new Set(rows.map(row => row.category))].sort(compareMasterNames);
+      const signature = JSON.stringify(categories);
+      if (signature !== categorySignature) {
+        categorySignature = signature;
+        const retained = filters.category && !categories.includes(filters.category)
+          ? `<option value="${h(filters.category)}" hidden>${h(filters.category)}</option>` : "";
+        category.innerHTML = '<option value="">Semua kategori</option>' + retained +
+          categories.map(value => `<option value="${h(value)}">${h(value)}</option>`).join("");
+        category.value = filters.category;
+      }
+      applyFilters();
+    };
+  }
+
+  function renderStock() {
+    const previous = currentStockView();
+    const restoreScroll = previous && captureStockScroll(previous.page, navigation);
+    const active = document.activeElement;
+    const focusedId = previous?.page.contains(active) ? active.id : "";
+    const selection = focusedId && active.type === "search"
+      ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+    unmount();
     const movementFilters = movementPreferences.read("list", { date: "", category: "", search: "" });
     const savedDate = Date.parse(`${movementFilters.date}T00:00:00+08:00`);
     if (!Number.isFinite(savedDate) || witaDay(savedDate) !== movementFilters.date) {
       movementFilters.date = witaDay();
       movementPreferences.write("list", movementFilters);
     }
-    const allowActions = actualSetup ? isOwner : c.can("stock.adjust");
-    const allowSetup = canConfigureStock();
     const scanAccess = stockScanAccess(c.state.currentUser);
-    const stockRow = stock => {
-      const category = h(stock.category || "Lainnya");
-      const sku = h(stock.sku);
-      const unit = h(stock.unit);
-      const pending = stock.stockNeedsCount;
-      const key = inventoryRowKey(stock);
-      const lowStock = !actualSetup && !pending && Number(stock.quantity) <= Number(stock.minStock || 0);
-      const countStatus = actualSetup && awaiting.has(key) ? (counted.has(key) ? "Sudah dihitung" : "Belum dihitung") : "";
-      const [updateDate, updateTime] = timestamp(stock.updatedAt).split(", ");
-      return `<tr data-stock-row data-search="${h(`${stock.productName} ${stock.sku}`.toLowerCase())}" data-category="${category}">
-        <td class="stock-item"><strong>${h(stock.productName)}</strong><small>${sku}</small>
-          ${legacyIds.has(stock.materialId) ? '<small>Bahan generik lama · saldo belum dibagi</small>' : ""}
-          ${stock.rollWidthCm ? `<small>Lebar ${h(stock.rollWidthCm)} cm</small>` : ""}
-          ${stock.productId ? '<small>Barang Dagangan</small>' : ""}</td>
-        <td><span class="mini-chip stock-category">${category}</span></td>
-        <td class="stock-balance${lowStock ? " stock-negative" : ""}">${formatted(stock.quantity)} ${unit}${pending ? "<small>Saldo lama</small>" : ""}${countStatus ? `<small>${countStatus}</small>` : ""}</td>
-        <td class="stock-minimum">${formatted(stock.minStock)} ${unit}</td>
-        <td class="stock-method">${stockMethodLabel(stock.stockMethod)}${pending ? "<small>Perlu stok opname roll</small>" : ""}</td>
-        <td class="stock-updated">${h(updateDate)}${updateTime ? `,<br>${h(updateTime)}` : ""}</td>
-        ${allowActions ? `<td><div class="stock-actions">${actualSetup ? awaiting.has(key) ?
-          `<button type="button" class="secondary" data-stock-opening="${h(key)}" aria-haspopup="dialog">${counted.has(key) ? "Koreksi saldo awal" : "Tetapkan saldo awal"}</button>` : "" : `
-          ${pending ? "" : `<button type="button" class="primary" data-stock-movement="${sku}" aria-haspopup="dialog">Stok Masuk / Keluar</button>`}
-          ${!pending || allowSetup && stock.materialId ? `<button type="button" class="${pending ? "primary" : "secondary"}" data-stock-count="${sku}" aria-haspopup="dialog">Stok Opname</button>` : ""}
-          `}</div></td>` : ""}
-      </tr>`;
-    };
     c.root.innerHTML = `<div class="stock-page unified-page">
       <header class="page-toolbar"><h1>Stok Bahan</h1>
         <div class="stock-scan-links">
@@ -326,21 +478,21 @@ export function createStockUi(c) {
           ${scanAccess.scan ? '<a class="primary" href="/stock/scan">Stock Scan</a>' : ""}
         </div>
       </header>
-      ${inventoryCycleHtml(inventoryCycle, isOwner, timestamp, h)}
+      <div data-stock-cycle></div>
       <div class="stock-grid">
         <section class="panel stock-list" aria-labelledby="stock-list-title">
-          <div class="panel-head stock-list-head"><h2 id="stock-list-title">Daftar Bahan</h2>
-            <div class="stock-filters"><input id="stock-search" type="search" class="search" value="${h(c.state.stockSearch)}" aria-label="Cari bahan atau SKU" placeholder="Cari bahan atau SKU">
-              <select id="stock-category" class="filter-select" aria-label="Kategori bahan"><option value="">Semua kategori</option>${categories.map(category => `<option value="${h(category)}" ${category === c.state.stockCategory ? "selected" : ""}>${h(category)}</option>`).join("")}</select>
-              ${actualSetup ? '<select id="stock-count-filter" class="filter-select" aria-label="Status penghitungan"><option value="">Semua saldo</option><option value="pending">Belum dihitung</option><option value="counted">Sudah dihitung</option></select>' : ''}
+          <div class="panel-head stock-list-head">
+            <div class="stock-list-heading"><h2 id="stock-list-title">Daftar Bahan</h2><small data-stock-list-count aria-live="polite"></small></div>
+            <div class="stock-filters"><input id="stock-search" type="search" class="search" aria-label="Cari bahan atau SKU" placeholder="Cari bahan atau SKU">
+              <select id="stock-category" class="filter-select" aria-label="Kategori bahan"></select>
+              <select id="stock-count-filter" class="filter-select" aria-label="Status penghitungan" hidden disabled><option value="">Semua saldo</option><option value="pending">Belum dihitung</option><option value="counted">Sudah dihitung</option></select>
             </div>
           </div>
-          <div class="table-wrap"><table class="stock-table" aria-labelledby="stock-list-title"><thead><tr>
+          <div class="table-wrap stock-table-wrap"><table class="stock-table" aria-labelledby="stock-list-title"><thead><tr>
             <th scope="col">Bahan</th><th scope="col">Kategori</th><th scope="col">Stok</th><th scope="col">Minimum</th>
-            <th scope="col">Metode</th><th scope="col">Update</th>${allowActions ? '<th scope="col">Aksi</th>' : ""}
+            <th scope="col">Metode</th><th scope="col">Update</th><th scope="col" data-stock-action-header hidden>Aksi</th>
           </tr></thead><tbody></tbody></table></div>
           <div id="stock-empty" class="cart-empty hidden">Bahan tidak ditemukan.</div>
-          <div class="stock-page-controls" hidden><span data-stock-page-label></span><button type="button" class="secondary" data-stock-prev>Sebelumnya</button><button type="button" class="secondary" data-stock-next>Berikutnya</button></div>
         </section>
         <aside class="panel stock-movement-panel" aria-labelledby="stock-movement-title">
           <div class="panel-head stock-movement-head">
@@ -366,60 +518,30 @@ export function createStockUi(c) {
         </aside>
       </div>
     </div>`;
-    const search = c.root.querySelector("#stock-search");
-    const category = c.root.querySelector("#stock-category");
-    const countFilter = c.root.querySelector("#stock-count-filter");
-    const empty = c.root.querySelector("#stock-empty");
-    const body = c.root.querySelector(".stock-table tbody");
-    const pageSize = 40;
-    let page = preservePage ? listPage : 0;
-    if (countFilter && previousCountFilter) countFilter.value = previousCountFilter;
-    const pager = c.root.querySelector(".stock-page-controls");
-    const previous = pager.querySelector("[data-stock-prev]"), next = pager.querySelector("[data-stock-next]");
-    const apply = () => {
-      const query = search.value.trim().toLowerCase();
-      const visible = sortedStock.filter(row => {
-        const key = inventoryRowKey(row);
-        return `${row.productName} ${row.sku}`.toLowerCase().includes(query) && (!category.value || (row.category || "Lainnya") === category.value) &&
-          (!countFilter?.value || awaiting.has(key) && counted.has(key) === (countFilter.value === "counted"));
-      });
-      page = Math.min(page, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
-      listPage = page;
-      const start = page * pageSize;
-      body.innerHTML = visible.slice(start, start + pageSize).map(stockRow).join("");
-      empty.classList.toggle("hidden", visible.length > 0);
-      pager.hidden = visible.length <= pageSize;
-      pager.querySelector("[data-stock-page-label]").textContent = `${start + 1}–${Math.min(start + pageSize, visible.length)} dari ${visible.length} SKU`;
-      previous.disabled = page === 0;
-      next.disabled = start + pageSize >= visible.length;
-      c.state.stockSearch = search.value;
-      c.state.stockCategory = category.value;
+    const page = c.root.querySelector(".stock-page");
+    const wrap = page.querySelector(".stock-table-wrap");
+    const view = stockView = { page, wrap, userId: c.state.currentUser?.id, updatedRows: new Set() };
+    const cycle = page.querySelector("[data-stock-cycle]");
+    let cycleHtml;
+    view.updateCycle = () => {
+      const html = inventoryCycleHtml(c.state.inventoryCycle, c.state.currentUser?.role === "OWNER", timestamp, h);
+      if (html === cycleHtml) return;
+      cycleHtml = cycle.innerHTML = html;
+      view.openOpeningBalance = bindInventoryCycle(c, bindSave, refreshSavedStock);
     };
-    const changeFilters = () => { page = 0; apply(); };
-    search.oninput = category.onchange = changeFilters;
-    if (countFilter) countFilter.onchange = changeFilters;
-    previous.onclick = () => { if (page) page--; apply(); };
-    next.onclick = () => { if (!next.disabled) page++; apply(); };
-    apply();
-    const openOpeningBalance = bindInventoryCycle(c, bindSave, refreshSavedStock);
-    body.onclick = async event => {
-      const button = event.target.closest("button");
-      if (!button || c.dialog.open) return;
-      const { stockMovement, stockCount, stockOpening } = button.dataset;
-      if (stockMovement) openStockEntry(inventory.find(stock => stock.sku === stockMovement));
-      if (stockCount) openStockCount(inventory.find(stock => stock.sku === stockCount));
-      if (!stockOpening || button.disabled) return;
-      button.disabled = true;
-      try { await openOpeningBalance(stockOpening, button); }
-      catch (error) { if (button.isConnected) c.toast(error.message, "error"); }
-      finally { button.disabled = false; }
-    };
-    bindStockMovements(movementFilters);
-    if (selection) {
-      const movementSearch = c.root.querySelector("#stock-movement-search");
-      movementSearch.focus({ preventScroll: true });
-      movementSearch.setSelectionRange(...selection);
+    view.updateList = bindStockList(view);
+    view.updateList();
+    view.updateCycle();
+    view.movements = bindStockMovements(movementFilters);
+    if (focusedId) {
+      const control = document.getElementById(focusedId);
+      control?.focus({ preventScroll: true });
+      if (selection) control?.setSelectionRange(...selection);
     }
+    restoreScroll?.(page);
+    headerResize.observe(wrap);
+    if (navigation) headerResize.observe(navigation);
+    updateHeader();
   }
 
   function bindStockMovements(filters) {
@@ -441,7 +563,6 @@ export function createStockUi(c) {
       request?.abort();
       request = undefined;
     };
-    cancelMovementRequests = cancel;
 
     movementList.onclick = async event => {
       const correct = event.target.closest("[data-stock-correct]");
@@ -470,7 +591,7 @@ export function createStockUi(c) {
       }
     };
 
-    async function loadPage() {
+    async function loadPage({ keepVisible = false } = {}) {
       if (request || !current()) return;
       const controller = new AbortController();
       request = controller;
@@ -478,7 +599,7 @@ export function createStockUi(c) {
       const active = () => request === controller && current();
       more.disabled = true;
       movementList.setAttribute("aria-busy", "true");
-      if (!pageOffset) {
+      if (!pageOffset && !keepVisible) {
         more.hidden = true;
         movementList.innerHTML = status("Memuat mutasi stok…");
       }
@@ -501,7 +622,7 @@ export function createStockUi(c) {
         more.hidden = !hasMore;
       } catch (error) {
         if (!active()) return;
-        if (pageOffset) c.toast(error.message, "error");
+        if (pageOffset || keepVisible) c.toast(error.message, "error");
         else movementList.innerHTML = status(error.message);
         more.textContent = "Coba lagi";
         more.hidden = false;
@@ -532,8 +653,9 @@ export function createStockUi(c) {
     };
     categoryPicker.onchange = () => changeFilter("category", categoryPicker.value);
     search.oninput = () => changeFilter("search", search.value);
-    more.onclick = loadPage;
+    more.onclick = () => loadPage();
     loadPage();
+    return { cancel, refresh() { cancel(); offset = 0; void loadPage({ keepVisible: true }); } };
   }
 
   async function openScanCorrection(button) {
@@ -583,10 +705,7 @@ export function createStockUi(c) {
         }
         throw error;
       }
-      refreshPending = true;
-      c.dialog.close();
-      signalStockUpdate();
-      return "Koreksi stok tersimpan";
+      return refreshSavedStock("Koreksi stok tersimpan", stockRowKey(original));
     }, `stock:correction:${button.dataset.stockCorrect}`);
   }
   function openStockEntry(stock) {
@@ -641,8 +760,8 @@ export function createStockUi(c) {
         change: direction === "out" ? -quantity : quantity, movementDate, reason, reversalOf, physicalReturned: physicalReturned === "on",
         requestId, expectedUnit: stock.unit, expectedMethod: stock.stockMethod
       }) });
-      return refreshSavedStock(reversalOf ? "Koreksi mutasi stok berhasil dicatat" : direction === "out" ? "Stok berhasil dikurangi" : "Stok berhasil ditambahkan");
+      return refreshSavedStock(reversalOf ? "Koreksi mutasi stok berhasil dicatat" : direction === "out" ? "Stok berhasil dikurangi" : "Stok berhasil ditambahkan", stockRowKey(stock));
     }, `stock:entry:${stock.sku}`);
   }
-  return { openMaterialForm, renderStock };
+  return { openMaterialForm, renderStock, refreshStock, unmount };
 }

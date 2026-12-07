@@ -132,7 +132,6 @@ const state = {
   posBarcodeEnabled: false, posBarcodeCodes: [],
   cart: [], view: location.hash === "#stock" ? "stock" : "pos", selectedProduct: null, selectedCategory: "all", atkGroup: "Semua", editingOrderId: null,
   masterTab: "products", categorySettingsKind: "products", projectView: "list", projectSearch: "", projectStatus: "all", projectDeadlineSort: "nearest",
-  stockSearch: "", stockCategory: "",
   projectCollapsed: new Set(["DIAMBIL"]),
   draft: { customerName: "", phone: "", deadline: "", fileStatus: "SIAP_CETAK", fileReadiness: "UNCONFIRMED" }
 };
@@ -308,11 +307,10 @@ const requestCartReview = (items, editingOrderId, includeCatalog = false) => api
   method: 'POST', signal: AbortSignal.timeout(10_000), body: JSON.stringify({ items, editingOrderId, review: true, includeCatalog })
 });
 
-function paintRefresh(view, stockUi) {
+function paintRefresh(view) {
   refreshPreservingView(root, () => {
     if (view === 'pos') renderPos({ preserveCheckout: true });
     if (view === 'master') renderMaster();
-    if (view === 'stock') stockUi.renderStock({ preservePage: true });
   });
 }
 
@@ -320,8 +318,13 @@ async function applyAutomaticRefresh(view, groups, observed) {
   if (groups.includes('cancellations') && await cancellationUI.recoverRevision(observed)) {
     dataSync.accept(observed, { groupNames: ['cancellations'], view });
   }
-  if (!safeDataRefresh()) return;
   const identity = state.currentUser?.id;
+  if (view === 'stock' && groups.some(group => group === 'inventory' || group === 'production')) {
+    const ui = await getStockUi();
+    if (view === state.view && identity === state.currentUser?.id) await ui.refreshStock();
+    return;
+  }
+  if (!safeDataRefresh()) return;
   const valid = () => identity === state.currentUser?.id && view === state.view && safeDataRefresh();
   if (view === 'order-history' && groups.includes('orders')) return orderHistory.refresh();
   if (groups.includes('customers')) {
@@ -330,15 +333,10 @@ async function applyAutomaticRefresh(view, groups, observed) {
     if (!valid()) return;
     if (customerSnapshot !== undefined) dataSync.accept(customerSnapshot || observed, { groupNames: ['customers'] });
   }
-  if (groups.some(group => group === 'inventory' || group === 'production' && view === 'stock')) {
+  if (groups.includes('inventory')) {
     const snapshot = await refreshSection(view, 'inventory');
     if (!valid()) return;
     Object.assign(state, snapshot.data);
-    if (view === 'stock') {
-      const ui = await getStockUi();
-      if (!valid()) return;
-      paintRefresh(view, ui);
-    }
     if (view === 'master' && state.masterTab === 'materials') paintRefresh(view);
     dataSync.accept(snapshot.revision);
   }
@@ -363,12 +361,10 @@ async function applyManualRefresh(view, options) {
     if (view === 'reports') { await reportsUI.mount(); return; }
     if (view === 'order-history') return { revision: await orderHistory.refresh() };
     if (view === 'stock') {
-      const snapshot = await refreshSection(view, 'inventory');
       const ui = await getStockUi();
       if (!valid()) return { deferred: true };
-      Object.assign(state, snapshot.data);
-      paintRefresh(view, ui);
-      return { revision: snapshot.revision };
+      await ui.refreshStock();
+      return;
     }
     if (view === 'master' && state.masterTab === 'customers') {
       customersUI.invalidate();
@@ -431,6 +427,7 @@ async function applyManualRefresh(view, options) {
 }
 
 function showLogin() {
+  stockUi?.unmount();
   dataSync.stop();
   resetCartReview();
   state.recordVersions = {};
@@ -511,6 +508,7 @@ function render() {
     productSearchCleanup?.();
     productSearchCleanup = null;
   }
+  if (state.view !== "stock") stockUi?.unmount();
   document.querySelectorAll(".nav-item").forEach((button) => {
     const active = button.dataset.view === state.view;
     button.classList.toggle("active", active);
@@ -2848,8 +2846,14 @@ function switchHtml(name, checked, label = "Aktif") {
   return `<label class="switch-row"><input type="checkbox" name="${name}" ${checked ? "checked" : ""}><span class="switch"></span><b>${label}</b></label>`;
 }
 
-let stockUiPromise;
-function getStockUi() { return stockUiPromise ||= import("./stock-ui.js").then(({ createStockUi }) => createStockUi({ state, root, dialog, api, escapeHtml, dateFormat, showMasterDialog, showOrderDetail, switchHtml, deleteButtonHtml, bindDeleteRecord, can, load, toast })); }
+let stockUi, stockUiPromise;
+function getStockUi() {
+  return stockUiPromise ||= import("./stock-ui.js").then(({ createStockUi }) => {
+    stockUi = createStockUi({ state, root, dialog, api, escapeHtml, dateFormat, showMasterDialog, showOrderDetail,
+      switchHtml, deleteButtonHtml, bindDeleteRecord, can, load, toast, acceptRevision: dataSync.accept });
+    return stockUi;
+  });
+}
 function openMaterialForm(material = null) { return getStockUi().then(ui => ui.openMaterialForm(material)); }
 
 function finishingTierRowHtml(tier = {}) {
