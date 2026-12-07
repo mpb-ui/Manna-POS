@@ -96,8 +96,8 @@ export function invoiceReceiptHtml(order, payment = null, latestPayment = null) 
   const v = receiptView(order,payment,latestPayment), p = v.latest;
   const items = (order.items || []).map(item => thermalItem(item)).join('');
   const warning = v.isCancelled ? 'PESANAN DIBATALKAN' : v.draft ? 'DRAFT · BELUM DIKONFIRMASI' : '';
-  const paymentRows = p ? totalRow('Sudah Bayar (sebelumnya)',p.paidBefore)
-    + totalRow('Bayar (pembayaran ini)',p.amount)
+  const paymentRows = p ? (p.paidBefore > 0 ? totalRow('Sudah Bayar',p.paidBefore) : '')
+    + totalRow('Bayar',p.amount)
     + (v.historical && p.taxWithheld ? totalRow('Potongan pajak',p.taxWithheld) : '')
     + (p.depositUsed ? totalRow('Termasuk deposit',p.depositUsed) : '')
     + (p.tenderKnown ? totalRow('Uang diterima',p.amountReceived) + totalRow('Kembali',p.changeAmount || 0) : '')

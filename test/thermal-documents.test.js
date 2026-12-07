@@ -5,6 +5,7 @@ import { invoiceReceiptHtml, receiptView, thermalItem, thermalDate, workOrderHtm
 import { paymentReceiptHtml } from '../public/payment-documents.js';
 import { prepareThermalPrint } from '../public/thermal-print.js';
 import { initializeCustomers, appendDeposit, allocateCustomerPayment } from '../lib/customer-deposits.js';
+import { printDocumentData } from '../lib/print-document.js';
 const user={id:'cashier',name:'Kasir Asal',role:'OWNER'};
 const order=()=>({id:'o',code:'INV-101926-010',customerId:'c',customerName:'Smoke House',phone:'1172',createdByName:'Pembuat Pesanan',createdAt:'2026-10-19T01:49:00Z',deadline:'2026-10-20T01:00:00Z',confirmed:true,paymentConfirmed:true,status:'DESAIN',total:100000,grossTotal:125000,invoiceDiscount:{amount:25000},paidAmount:0,payments:[],items:[{productName:'Sablon Kaos',quantity:1,unitName:'pcs',priceBasis:'unit',subtotal:125000,productionNote:'Logo depan'}]});
 function fixture() {const o=order(),s={customers:[{id:'c',name:o.customerName,phone:o.phone}],orders:[o]};initializeCustomers(s);return {o,s};}
@@ -43,6 +44,34 @@ test('historical DP keeps its original balance, discount and receiving cashier; 
  assert.equal(receiptView(o).total,200000);
  delete dp.actor;assert.equal(receiptView(o,dp).cashier,'Tidak tercatat');
  o.status='BATAL';const cancelled=paymentReceiptHtml(o,dp);assert.match(cancelled,/PESANAN DIBATALKAN/);assert.match(cancelled,/Sisa saat transaksi/);assert.match(cancelled,/80.000/);
+});
+
+test('browser dan Helper menampilkan Sudah Bayar hanya setelah pembayaran pertama', () => {
+  const { o, s } = fixture();
+  o.printRole = 'OWNER';
+  function assertPaymentRows(expected, payment = null) {
+    const html = invoiceReceiptHtml(o, payment);
+    assert.doesNotMatch(html, /Sudah Bayar \(sebelumnya\)|Bayar \(pembayaran ini\)/);
+    const browserRows = [...html.matchAll(/<span>(Sudah Bayar|Bayar)<\/span><span class="thermal-money"><span>Rp<\/span><span>([^<]+)<\/span>/g)]
+      .map(([, label, value]) => [label, `Rp${value}`]);
+    assert.deepEqual(browserRows, expected);
+    for (const layout of [undefined, 2]) {
+      const document = printDocumentData(o, payment ? 'payment' : 'invoice', payment?.id, [], layout);
+      const rows = document.rows.filter(({ label }) => /^(Sudah Bayar|Bayar)\b/.test(label));
+      assert.deepEqual(rows.map(({ label, value }) => [label, value.replace(/\s/g, '')]), expected);
+    }
+  }
+
+  assertPaymentRows([]);
+  appendDeposit(s, 'c', 5000, 'OPENING', user);
+  pay(s, o, { amount: 10000, depositAmount: 5000 });
+  assertPaymentRows([['Bayar', 'Rp15.000']]);
+  pay(s, o, { amount: 85000, method: 'QRIS' });
+  const [first, second] = paymentReceipts(o);
+  const settlement = [['Sudah Bayar', 'Rp15.000'], ['Bayar', 'Rp85.000']];
+  assertPaymentRows([['Bayar', 'Rp15.000']], first);
+  assertPaymentRows(settlement, second);
+  assertPaymentRows(settlement);
 });
 
 test('unpaid, PO, zero-discount invoice, draft and cancelled order cannot invent payment receipts',()=>{
