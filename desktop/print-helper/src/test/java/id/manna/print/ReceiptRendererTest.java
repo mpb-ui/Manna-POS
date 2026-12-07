@@ -3,6 +3,7 @@ import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
 import net.sf.jasperreports.engine.*;
 import net.sf.jasperreports.engine.type.HorizontalTextAlignEnum;
+import net.sf.jasperreports.engine.type.LineStyleEnum;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -30,6 +31,65 @@ class ReceiptRendererTest {
   ObjectNode d=fixture();d.put("kind","work-order").put("deadline","01 Nov 2026, 09:00 WITA");JasperPrint r=new ReceiptRenderer().render(d);StringBuilder text=new StringBuilder();
   for(JRPrintElement e:r.getPages().get(0).getElements())if(e instanceof JRPrintText t)text.append(t.getFullText());
   assertTrue(text.toString().contains("WORK ORDER"));assertTrue(text.toString().contains("Kalender Dinding"));assertFalse(text.toString().contains("Rp"));assertFalse(text.toString().contains("Cashier"));assertFalse(text.toString().contains("Grand Total"));
+ }
+ @Test void workOrderMeasuresFullWidthDetailsAndBorderForLongProductionNotes() throws Exception {
+  ObjectNode doc = fixture();
+  doc.put("kind", "work-order").put("customerName", "Koperasi Usaha Kreatif Labuan Bajo Cabang Komodo").put("deadline", "Lihat per item");
+  ArrayNode items = (ArrayNode) doc.path("items");
+  ObjectNode first = (ObjectNode) items.get(0);
+  first.put("name", "Sticker A3+ White Matte Edisi Festival Flores untuk Kemasan Produk Lokal").put("quantity", "1.000 lbr")
+    .put("note", "Jangan potong tepi putih.\n\n" + "Lepaskan satu per satu dan susun sesuai kelompok. ".repeat(8) + "Baris terakhir tetap terbaca.");
+  first.putArray("details").add("+ Mata Ayam × 12 titik").add("Deadline: 7 Des, 14.00 WITA");
+  items.addObject().put("name", "Mug Custom").put("quantity", "3 pcs").put("note", "  \n  ");
+
+  JasperPrint report = new ReceiptRenderer().render(doc);
+  assertEquals(1, report.getPages().size());
+  var elements = report.getPages().get(0).getElements();
+  var fields = elements.stream().filter(JRPrintText.class::isInstance).map(JRPrintText.class::cast).toList();
+  JRPrintText customer = findText(fields, "Koperasi Usaha");
+  JRPrintText product = findText(fields, "Sticker A3+");
+  JRPrintText quantity = findText(fields, "1.000 lbr");
+  JRPrintText detail = findText(fields, "+ Mata Ayam");
+  JRPrintText noteLabel = findText(fields, "Catatan:");
+  JRPrintText note = findText(fields, "Jangan potong");
+  assertEquals(17.25f, customer.getFontSize());
+  assertTrue(customer.getFullText().contains("\n"));
+  assertEquals(8.25f, findText(fields, "WORK ORDER").getFontSize());
+  for (String label : List.of("Deadline", "Lihat per item")) {
+   var deadline = fields.stream().filter(field -> field.getFullText().equals(label)).findFirst().orElseThrow();
+   assertEquals(9f, deadline.getFontSize());
+   assertEquals("Roboto Mono Bold", deadline.getFontName());
+  }
+  assertEquals(9.75f, product.getFontSize());
+  assertTrue(product.getFullText().contains("\n"));
+  assertEquals(12f, quantity.getFontSize());
+  assertEquals("Roboto Mono Bold", quantity.getFontName());
+  assertEquals(HorizontalTextAlignEnum.RIGHT, quantity.getHorizontalTextAlign());
+  assertEquals(product.getY(), quantity.getY());
+  assertTrue(product.getX() + product.getWidth() < quantity.getX());
+  assertEquals(ReceiptRenderer.LEFT + ReceiptRenderer.WIDTH, quantity.getX() + quantity.getWidth());
+  assertEquals(ReceiptRenderer.LEFT, detail.getX());
+  assertEquals(ReceiptRenderer.WIDTH, detail.getWidth());
+  assertTrue(detail.getY() > product.getY() + product.getHeight());
+  assertEquals(1, fields.stream().filter(field -> field.getFullText().equals("Catatan:")).count());
+  assertEquals("Roboto Mono Bold", noteLabel.getFontName());
+  assertEquals("Roboto Mono Medium", note.getFontName());
+  assertTrue(note.getFullText().contains("\n\n"));
+  assertTrue(note.getFullText().replaceAll("\\s+", " ").contains("Baris terakhir tetap terbaca."));
+
+  var lines = elements.stream().filter(JRPrintLine.class::isInstance).map(JRPrintLine.class::cast).toList();
+  var border = lines.stream().filter(line -> line.getWidth() == 1 && line.getHeight() > 1).findFirst().orElseThrow();
+  assertEquals(noteLabel.getY(), border.getY());
+  assertEquals(note.getY() + note.getHeight(), border.getY() + border.getHeight());
+  assertEquals(1.5f, border.getLinePen().getLineWidth());
+  assertEquals(1, lines.stream().filter(line -> line.getLinePen().getLineStyle() == LineStyleEnum.DASHED).count());
+  var closingRule = lines.get(lines.size() - 1);
+  assertEquals(LineStyleEnum.SOLID, closingRule.getLinePen().getLineStyle());
+  assertEquals(report.getPageHeight() - 11, closingRule.getY());
+ }
+
+ private JRPrintText findText(List<JRPrintText> fields, String start) {
+  return fields.stream().filter(field -> field.getFullText().startsWith(start)).findFirst().orElseThrow();
  }
  @Test void invoiceAndPaymentUseBoldBlackGrandTotalWithoutSolidBackground() throws Exception {
   for(String kind:new String[]{"invoice","payment"}){

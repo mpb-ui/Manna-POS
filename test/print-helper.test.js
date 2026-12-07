@@ -20,12 +20,14 @@ async function setup(t){
  return {state,req,create,advance:()=>{at+=6000;}};
 }
 test('jobs require login, enforce role permissions and never include money in Work Order',async t=>{
- const {create,req,state}=await setup(t);const before=structuredClone(state);
+ const {create,req,state}=await setup(t);
+ state.orders[0].items.push({productName:'Barang jual uji',quantity:1,unitName:'pcs',stockTiming:'SALE',subtotal:99000});
+ const before=structuredClone(state);
  assert.equal((await req('/api/print-jobs',{kind:'invoice',orderId:'o'},'')).status,401);
  assert.equal((await req('/api/print-jobs',{kind:'invoice',orderId:'o'},'print')).status,403);
  const job=await create('work-order','print');const claimed=await req('/print-helper/claim',{},'',job.token);
  assert.equal(claimed.status,200);assert.equal(claimed.cache,'no-store');assert.equal(claimed.data.document.items.length,1);
- const doc=JSON.stringify(claimed.data.document);assert.doesNotMatch(doc,/price|subtotal|paid|total|77777|100000|120000|rows|Kasir|DEPOSIT|TUNAI/);
+ const doc=JSON.stringify(claimed.data.document);assert.doesNotMatch(doc,/price|subtotal|paid|total|77777|100000|120000|rows|Kasir|DEPOSIT|TUNAI|Barang jual uji/);
  assert.deepEqual(state,before);assert.equal((await req('/api/print-jobs/'+job.id,undefined,'cash')).status,404);
 });
 test('capability redemption is one use even concurrently; status cannot reveal report again',async t=>{

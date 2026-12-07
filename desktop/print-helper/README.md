@@ -1,4 +1,4 @@
-# Manna Print Helper 1.0.3
+# Manna Print Helper 1.0.4
 
 On-demand Windows 11 x64 protocol handler for Manna POS. Bundles Java 17,
 JasperReports 7.0.8, JasperViewer, Roboto Mono and the supplied Manna logo.
@@ -6,7 +6,7 @@ No always-on service, local HTTP listener, database login or browser cookie.
 
 ## User installation
 
-The stable GitHub release is `print-helper-v1.0.2`. The 1.0.3 Windows package
+The stable GitHub release is `print-helper-v1.0.2`. The 1.0.4 Windows package
 is a workflow artifact for testing. Use the ZIP and checksum provided together,
 extract all files, and double-click `Install.cmd`.
 Installation is per Windows user under `%LOCALAPPDATA%\MannaPrintHelper\app`.
@@ -107,3 +107,11 @@ New Helpers opt in to `receiptLayout: 2` during claim. See
 [schema compatibility and rollout](../../docs/print-helper.md) and
 [thermal printing](../../docs/thermal-printing.md) for the snapshot rules,
 font source, simulated driver scaling and physical verification.
+
+## 1.0.4 Work Order layout
+
+Work Orders use a full-width product layout with a prominent customer name,
+right-aligned quantity, bold deadline metadata and measured production notes.
+The server continues sending schema 1 with `name`, `quantity`, `details`, and
+`note`. Older installed Helpers can print the production details through their
+existing layout. Install the 1.0.4 Windows package to use the new Jasper layout.

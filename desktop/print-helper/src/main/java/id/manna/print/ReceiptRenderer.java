@@ -217,14 +217,61 @@ public final class ReceiptRenderer {
         amountRow("Total item", value(item, "itemTotal"), BODY, Weight.BOLD, Weight.BOLD, 0);
     }
 
-    private void workItem(JsonNode item) {
-        int left = text(value(item, "quantity"), LEFT, y, 38, BODY, Weight.SEMIBOLD, LEFT_ALIGN);
-        int right = text(value(item, "name"), LEFT + 44, y, WIDTH - 44, BODY, Weight.SEMIBOLD, LEFT_ALIGN);
+    private void workHeading(String leading, String trailing, float leftSize, float rightSize, Weight weight) {
+        int rightWidth = Math.min(WIDTH / 2, (int) Math.ceil(width(trailing, weight, rightSize)) + 2);
+        int left = text(leading, LEFT, y, WIDTH - rightWidth - 6, leftSize, weight, LEFT_ALIGN);
+        int right = text(trailing, LEFT + WIDTH - rightWidth, y, rightWidth, rightSize, weight, RIGHT);
         y += Math.max(left, right);
-        for (JsonNode detail : item.path("details")) y += text(detail.asText(), LEFT + 44, y, WIDTH - 44, BODY, Weight.MEDIUM, LEFT_ALIGN);
+    }
+
+    private void workMeta(String label, String value, Weight weight) {
+        int left = text(label, LEFT, y, 56, BODY, weight, LEFT_ALIGN);
+        int right = text(value, LEFT + 62, y, WIDTH - 62, BODY, weight, RIGHT);
+        y += Math.max(left, right) + 3;
+    }
+
+    private void workNote(String note) {
+        y += 8;
+        int top = y;
+        y += text("Catatan:", LEFT + 8, y, WIDTH - 8, BODY, Weight.BOLD, LEFT_ALIGN);
+        y += text(note, LEFT + 8, y, WIDTH - 8, BODY, Weight.MEDIUM, LEFT_ALIGN);
+        JRBasePrintLine border = new JRBasePrintLine(report.getDefaultStyleProvider());
+        border.setX(LEFT + 1);
+        border.setY(top);
+        border.setWidth(1); // Jasper draws a one-unit line box as a vertical stroke.
+        border.setHeight(y - top);
+        border.getLinePen().setLineColor(Color.BLACK);
+        border.getLinePen().setLineWidth(1.5f);
+        page.addElement(border);
+    }
+
+    private void workItem(JsonNode item) {
+        workHeading(value(item, "name"), value(item, "quantity"), ITEM_NAME, TOTAL, Weight.BOLD);
+        JsonNode details = item.path("details");
+        if (!details.isEmpty()) y += 5;
+        for (JsonNode detail : details) paragraph(detail.asText(), BODY, Weight.MEDIUM, LEFT_ALIGN);
         String note = value(item, "note");
-        if (!note.isEmpty()) y += text("Catatan: " + note, LEFT + 44, y, WIDTH - 44, BODY, Weight.MEDIUM, LEFT_ALIGN);
+        if (!note.isBlank()) workNote(note);
+    }
+
+    private void workOrder(JsonNode data) {
+        workHeading(value(data, "code"), "WORK ORDER", SMALL, SMALL, Weight.SEMIBOLD);
         y += 5;
+        paragraph(value(data, "customerName"), 17.25f, Weight.BOLD, LEFT_ALIGN);
+        paragraph(value(data, "warning"), BODY, Weight.BOLD, CENTER);
+        rule(false, 9, 5);
+        workMeta("Tgl Order", value(data, "date"), Weight.MEDIUM);
+        workMeta("Deadline", value(data, "deadline"), Weight.BOLD);
+        workMeta("Telp", value(data, "phone"), Weight.MEDIUM);
+        JsonNode items = data.path("items");
+        rule(false, 2, items.isEmpty() ? 0 : 9);
+        boolean first = true;
+        for (JsonNode item : items) {
+            if (!first) rule(true, 9, 9);
+            workItem(item);
+            first = false;
+        }
+        if (!first) rule(false, 9, 0);
     }
 
     private void amountRow(String label, String amount, float size, Weight labelWeight, Weight amountWeight, int indent) {
@@ -263,45 +310,31 @@ public final class ReceiptRenderer {
         boolean modern = data.path("receiptLayout").asInt() == 2;
         report.setName(value(data, "code") + (work ? "-WO" : "-Nota"));
         if (work) {
-            int left = text(value(data, "code"), LEFT, y, 125, 10, Weight.MEDIUM, LEFT_ALIGN);
-            int right = text("WORK ORDER", LEFT + 130, y, 74, BODY, Weight.MEDIUM, RIGHT);
-            y += Math.max(left, right) + 4;
-            paragraph(value(data, "customerName"), 16, Weight.BOLD, LEFT_ALIGN);
+            workOrder(data);
         } else {
             logo();
             paragraph(value(data, "shopName"), ITEM_NAME, Weight.BOLD, CENTER);
             y += 2;
             paragraph(value(data, "shopAddress"), SMALL, Weight.MEDIUM, CENTER);
-        }
-        paragraph(value(data, "warning"), BODY, Weight.BOLD, CENTER);
-        rule(false);
-        if (work) {
-            meta("Tgl Order", value(data, "date"), false);
-            meta("Deadline", value(data, "deadline"), true);
-            meta("Telp", value(data, "phone"), false);
-        } else {
+            paragraph(value(data, "warning"), BODY, Weight.BOLD, CENTER);
+            rule(false);
             meta("Nota", value(data, "code"), false);
             meta("Tanggal", value(data, "date"), false);
             meta("Telp", value(data, "phone"), false);
             meta("Customer", value(data, "customerName"), false);
-        }
-        rule(false);
-        if (!work && !data.path("items").isEmpty()) {
-            columns("HARGA", "JUMLAH", "SUBTOTAL", true);
-            rule(false, 3, 6);
-        }
-        boolean first = true;
-        for (JsonNode item : data.path("items")) {
-            if (work) {
-                if (!first) rule(true);
-                workItem(item);
-            } else {
+            rule(false);
+            if (!data.path("items").isEmpty()) {
+                columns("HARGA", "JUMLAH", "SUBTOTAL", true);
+                rule(false, 3, 6);
+            }
+            boolean first = true;
+            for (JsonNode item : data.path("items")) {
                 if (!first) y += 12;
                 receiptItem(item, modern);
+                first = false;
             }
-            first = false;
+            receiptSummary(data);
         }
-        if (!work) receiptSummary(data);
         if (y > MAX_HEIGHT) throw new IOException("Dokumen melebihi panjang yang didukung. Hubungi Owner.");
         report.setPageHeight(y + 11);
         return report;

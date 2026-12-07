@@ -1,7 +1,7 @@
 # Struk Nota dan Work Order 80 mm
 
 Nota Ulang dan Cetak Bukti pada Riwayat Pembayaran memakai satu template struk.
-Print SPK menghasilkan Work Order berisi seluruh item invoice, tanpa nominal atau
+Print SPK menghasilkan Work Order berisi item produksi pada invoice, tanpa nominal atau
 informasi pembayaran. Print Tanda Terima, bukti mutasi deposit, bukti penerimaan /
 pengembalian uang, PO PDF, laporan, dan slip gaji tetap dokumen terpisah.
 
@@ -51,9 +51,13 @@ fisik tanpa dialog belum menjadi bagian alur ini.
   historis tetap memakai tanggal pesanan sesuai keputusan produk.
 - Nota menampilkan nama produk, varian dan ukuran yang relevan untuk pelanggan,
   finishing, biaya tambahan yang perlu dirinci, serta catatan produksi bila ada.
-- Work Order memakai ukuran gambar/akhir dan penempatan fisik; panjang tertagih
-  yang dibulatkan tidak dijadikan ukuran gambar. Deadline item dicetak jika
-  berbeda dari deadline invoice. Varian Ukuran tetap label pilihan biasa.
+- Work Order memakai ukuran gambar/akhir dan penempatan fisik. Panjang tertagih
+  yang dibulatkan tidak dijadikan ukuran gambar. Jika deadline berbeda, metadata
+  menampilkan “Lihat per item” dan masing-masing item mencetak deadline-nya.
+- Work Order pada browser dan Helper 1.0.4 menampilkan jumlah di kanan heading
+  produk dan menyediakan lebar penuh untuk spesifikasi. Garis vertikal mengikuti
+  tinggi catatan. Finishing memakai jumlah dan satuan yang tersimpan. Total objek
+  dicetak saat snapshot kalkulator memuat jumlah objek yang dipesan.
 - Nota Ulang menampilkan total dan saldo terkini. Bukti pembayaran memakai
   total, diskon, saldo sebelum/sesudah, serta petugas dari transaksi yang dipilih.
   Entri deposit dan uang masuk dengan `transactionId` sama menjadi satu nomor

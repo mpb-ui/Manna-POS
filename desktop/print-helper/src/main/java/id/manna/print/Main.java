@@ -67,7 +67,18 @@ public final class Main {
             }
             if(args.length==2&&args[0].equals("--self-test")){
                 Path out=Path.of(args[1]);Files.createDirectories(out);
-                JsonNode data=JSON.readTree("{\"schemaVersion\":1,\"kind\":\"work-order\",\"code\":\"SELF-TEST\",\"customerName\":\"Manna Print Helper\",\"date\":\"6 Des 2026, 09:00 WITA\",\"deadline\":\"7 Des 2026, 09:00 WITA\",\"phone\":\"1172\",\"items\":[{\"name\":\"Tes Work Order\",\"quantity\":\"2 pcs\",\"details\":[\"Roboto Mono × ²\"],\"note\":\"Dokumen pengujian\"}]}");
+                JsonNode data=JSON.readTree("""
+                    {"schemaVersion":1,"kind":"work-order","code":"SELF-TEST","customerName":"Bajo Creative",
+                     "date":"6 Des 2026, 09:00 WITA","deadline":"Lihat per item","phone":"1172","items":[
+                      {"name":"Print A3+ AP150","quantity":"10 lbr",
+                       "details":["Cetak 1 Sisi","+ Laminating A3","Deadline: 7 Des, 09.00 WITA"],
+                       "note":"Jangan potong tepi putih.\\nSimpan hasil cetak di meja finishing."},
+                      {"name":"FL 280 Glossy","quantity":"2 lbr",
+                       "details":["Ukuran gambar: 300 × 200 cm","+ Mata Ayam × 12 titik","Deadline: 7 Des, 14.00 WITA"]},
+                      {"name":"Sticker A3+ White Matte untuk Label Produk","quantity":"5 lbr",
+                       "details":["Objek: 5 × 5 cm","52 pcs/lembar","Deadline: 7 Des, 14.00 WITA"]}
+                     ]}
+                    """);
                 JasperPrint report=new ReceiptRenderer().render(data);JRSaver.saveObject(report,out.resolve("self-test.jrprint").toFile());
                 net.sf.jasperreports.engine.JasperExportManager.exportReportToPdfFile(report,out.resolve("self-test.pdf").toString());
                 final ThermalViewer[] window=new ThermalViewer[1];
@@ -76,11 +87,11 @@ public final class Main {
                 javax.imageio.ImageIO.write(new java.awt.Robot().createScreenCapture(window[0].getBounds()),"png",out.resolve("self-test.png").toFile());
                 SwingUtilities.invokeAndWait(()->window[0].dispose());
                 var invoice=(com.fasterxml.jackson.databind.node.ObjectNode)data.deepCopy();
-                invoice.put("kind","invoice").put("receiptLayout",2).put("shopName","Manna Print").put("shopAddress","Jl. Mangga Golek, Labuan Bajo | WA: 082247299578").put("status","Belum Lunas").put("cashier","Kasir")
+                invoice.put("kind","invoice").put("customerName","Manna Print Helper").put("receiptLayout",2).put("shopName","Manna Print").put("shopAddress","Jl. Mangga Golek, Labuan Bajo | WA: 082247299578").put("status","Belum Lunas").put("cashier","Kasir")
                     .put("footer","Harap bawa nota ini saat pengambilan barang.\nBarang yang sudah dibeli tidak dapat ditukar atau dikembalikan.")
                     .put("slogan","Print apa saja, di Manna aja!");
-                var item=(com.fasterxml.jackson.databind.node.ObjectNode)invoice.path("items").get(0);
-                item.put("name","Print A3+ AP150").put("quantity","10 lbr").put("unitPrice","11.000").put("productSubtotal","110.000").put("itemTotal","135.000");
+                var item=invoice.putArray("items").addObject();
+                item.put("name","Print A3+ AP150").put("quantity","10 lbr").put("unitPrice","11.000").put("productSubtotal","110.000").put("itemTotal","135.000").put("note","Dokumen pengujian");
                 item.putArray("details").add("+ Laminating A3");
                 item.putArray("additionalCharges").addObject().put("name","Biaya Design A").put("subtotal","25.000").put("calculation","25.000 × 1 desain");
                 invoice.putArray("rows").addObject().put("label","Grand Total").put("value","Rp 135.000").put("style","grand");

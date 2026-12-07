@@ -1,4 +1,4 @@
-MANNA PRINT HELPER 1.0.3 - Windows 11 x64
+MANNA PRINT HELPER 1.0.4 - Windows 11 x64
 
 PEMASANGAN / UPDATE
 Tutup jendela error dan JasperViewer versi lama sebelum memasang update.
@@ -27,7 +27,7 @@ pembukaan JasperViewer tidak menjamin penyelesaian gangguan fisik printer.
 DOKUMEN
 Nota Ulang menampilkan kondisi invoice terkini.
 Cetak Bukti mempertahankan saldo dan pembayaran pada transaksi yang dipilih.
-Print SPK berisi seluruh item invoice tanpa informasi pembayaran.
+Print SPK berisi seluruh item produksi pada invoice, tanpa informasi pembayaran.
 File .jrprint sementara disimpan pada:
 %LOCALAPPDATA%\MannaPrintHelper\documents
 File sementara berusia di atas 24 jam dibersihkan saat helper dipanggil berikutnya.
