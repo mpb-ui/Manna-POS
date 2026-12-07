@@ -5,8 +5,8 @@ The existing HTML print remains an explicit fallback in the launch dialog.
 Print Tanda Terima and deposit/PO/report/payroll print flows remain separate.
 
 POST `/api/print-jobs` requires the current browser login. It validates document
-kind and existing role permissions, reads the whole invoice, and prepares an
-immutable document projection. Work Order contains no financial fields. Invoice
+kind and existing role permissions, reads the whole invoice, and prepares a
+document projection for the stable Helper. Work Order contains no financial fields. Invoice
 and payment proof permissions match their existing actions. Historical proofs
 retain original payment totals/discount/balance and order creation date in WITA.
 
@@ -18,6 +18,19 @@ URL. User activity, session version, permissions and order revision are rechecke
 before redemption. Duplicate concurrent redemption cannot return two documents.
 Memory bounds and per-user creation limits prevent an unbounded print queue.
 Nothing is persisted to the orders, payments, customer balance or stock tables.
+
+Helper 1.0.3 sends `{"receiptLayout":2}` in the claim body. The server sends the
+hybrid receipt projection only on that explicit opt-in, using the order with
+the job's validated revision. Schema 1, existing required fields and the Work
+Order projection remain valid. An older Helper gets the original receipt from
+the new server. A new Helper can display an older server's receipt, using the
+original subtotal and an em dash for the unavailable unit price.
+
+Deploy the compatible server first when the Owner approves rollout. Keep the
+stable 1.0.2 download until the 1.0.3 GitHub Release exists and its Windows ZIP
+and checksum are verified. Test the new Helper on a cashier workstation before
+updating the remaining computers. Close all Helper windows and rerun the
+previous verified `Install.cmd` to roll a workstation back to 1.0.2.
 
 `/print-helper/status` accepts an acknowledgement after redemption. Authenticated
 GET `/api/print-jobs/:id` exposes status only to its creating session. All document

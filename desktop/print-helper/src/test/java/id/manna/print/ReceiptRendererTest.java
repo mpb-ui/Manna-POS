@@ -2,12 +2,16 @@ package id.manna.print;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
 import net.sf.jasperreports.engine.*;
+import net.sf.jasperreports.engine.type.HorizontalTextAlignEnum;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class ReceiptRendererTest {
  final ObjectMapper json=new ObjectMapper();
  ObjectNode fixture(){
-  ObjectNode d=json.createObjectNode();d.put("schemaVersion",1).put("kind","invoice").put("code","INV-103126-001").put("customerName","Smoke House").put("phone","1172").put("date","31 Okt 2026, 09:00 WITA").put("shopName","Manna Print").put("shopAddress","Jl. Mangga Golek, Labuan Bajo | WA: 082247299578").put("status","Belum Lunas").put("cashier","Kasir").put("sequence",1).put("footer","Harap bawa nota ini saat pengambilan barang.\nRetur barang defect mengikuti ketentuan toko.").put("slogan","Print apa saja, di Manna aja!");
+  ObjectNode d=json.createObjectNode();d.put("schemaVersion",1).put("kind","invoice").put("code","INV-103126-001").put("customerName","Smoke House").put("phone","1172").put("date","31 Okt 2026, 09:00 WITA").put("shopName","Manna Print").put("shopAddress","Jl. Mangga Golek, Labuan Bajo | WA: 082247299578").put("status","Belum Lunas").put("cashier","Kasir").put("sequence",1)
+   .put("footer","Harap bawa nota ini saat pengambilan barang.\nBarang yang sudah dibeli tidak dapat ditukar atau dikembalikan.")
+   .put("slogan","Print apa saja, di Manna aja!");
   d.putArray("items").addObject().put("name","Kalender Dinding").put("quantity","2 pcs").put("price","Rp 220.000").put("note","12 lembar + 1 cover").putArray("details").add("Ukuran A3");
   d.putArray("rows").addObject().put("label","Grand Total").put("value","Rp 220.000").put("style","grand");return d;
  }
@@ -19,6 +23,7 @@ class ReceiptRendererTest {
    assertTrue(e.getX()>=0&&e.getX()+e.getWidth()<=report.getPageWidth());assertTrue(e.getY()+e.getHeight()<=report.getPageHeight());
    if(e instanceof JRPrintText text)texts.append(text.getFullText());
   }
+  assertTrue(texts.toString().replaceAll("\\s+", " ").contains(d.path("footer").asText().replace('\n', ' ')));
   assertTrue(texts.toString().contains("Manna aja!"));assertTrue(texts.toString().contains("Grand Total"));assertTrue(texts.toString().contains("29"));
  }
  @Test void workOrderUsesOnlyProductionFieldsEvenIfMoneyIsPresent() throws Exception{
@@ -34,13 +39,34 @@ class ReceiptRendererTest {
     if(e instanceof JRPrintRectangle)assertNotEquals(net.sf.jasperreports.engine.type.ModeEnum.OPAQUE,e.getMode());
     if(e instanceof JRPrintText t){
      assertEquals(java.awt.Color.BLACK,t.getForecolor());
-     if(t.getFullText().equals("Grand Total")||t.getFullText().equals("Rp 220.000")&&Boolean.TRUE.equals(t.isBold())){
-      assertEquals(Boolean.TRUE,t.isBold());assertEquals(11f,t.getFontSize());grandTexts++;
+     assertFalse(Boolean.TRUE.equals(t.isBold()));
+     assertFalse(Boolean.TRUE.equals(t.isItalic()));
+     if(t.getFullText().equals("Grand Total")||t.getFullText().equals("Rp 220.000")){
+      assertEquals("Roboto Mono Bold",t.getFontName());assertEquals(12f,t.getFontSize());grandTexts++;
      }
     }
    }
    assertEquals(2,grandTexts,kind);
   }
+ }
+ @Test void hybridReceiptUsesFullWidthAndOneHeaderAndAlignsChargeTotals() throws Exception {
+  ObjectNode d=fixture();d.put("receiptLayout",2);
+  ObjectNode first=(ObjectNode)d.path("items").get(0);
+  first.put("unitPrice","110.000").put("productSubtotal","220.000").put("itemTotal","245.000");
+  first.putArray("additionalCharges").addObject().put("name","Biaya Design A").put("calculation","25.000 × 1 desain").put("subtotal","25.000");
+  ((ArrayNode)d.path("items")).addObject().put("name","Mug").put("unitPrice","40.000").put("quantity","3 pcs").put("productSubtotal","120.000");
+  var report=new ReceiptRenderer().render(d);
+  List<JRPrintText> fields=report.getPages().get(0).getElements().stream().filter(JRPrintText.class::isInstance).map(JRPrintText.class::cast).toList();
+  for(String value:List.of("HARGA","JUMLAH","SUBTOTAL","Total item"))assertEquals(1,fields.stream().filter(t->t.getFullText().equals(value)).count(),value);
+  JRPrintText name=fields.stream().filter(t->t.getFullText().equals("Kalender Dinding")).findFirst().orElseThrow();
+  assertEquals(ReceiptRenderer.WIDTH,name.getWidth());assertEquals(9.75f,name.getFontSize());
+  for(String value:List.of("220.000","25.000","245.000")){
+   JRPrintText t=fields.stream().filter(x->x.getFullText().equals(value)).findFirst().orElseThrow();
+   assertEquals(HorizontalTextAlignEnum.RIGHT,t.getHorizontalTextAlign());
+   assertEquals(ReceiptRenderer.LEFT+ReceiptRenderer.WIDTH,t.getX()+t.getWidth());
+  }
+  assertTrue(fields.stream().anyMatch(t->t.getFullText().equals("25.000 × 1 desain")&&t.getX()==ReceiptRenderer.LEFT+15));
+  assertEquals(3,fields.stream().map(JRPrintText::getFontName).distinct().count());
  }
  @Test void protocolAcceptsBrowserAndWindowsEquivalentUris(){
   String t="Aa0-_"+"b".repeat(38);

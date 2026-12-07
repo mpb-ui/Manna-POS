@@ -173,11 +173,11 @@ test('sumber jumlah eksplisit mengalahkan fallback lama dalam katalog apa pun', 
   const legacyRoll = {id:'fin-lf-kiss',name:'Kisscut LF',rule:'area'};
   assert.equal(finishingQuantitySource(legacyRoll,matte), 'size');
   assert.equal(finishingQuantitySource(legacyRoll,matte,{legacyLine:true}), 'manual');
-  assert.deepEqual(calculateFinishingQuantity(legacyRoll,matte,dimensions,2,{units:2.5}), {units:2.5});
-  assert.deepEqual(calculateFinishingQuantity({rule:'area'},matte,dimensions,2,{units:1}), {units:6});
+  assert.deepEqual(calculateFinishingQuantity(legacyRoll,matte,dimensions,2,{units:2.5}), {units:2.5,quantitySource:'manual'});
+  assert.deepEqual(calculateFinishingQuantity({rule:'area'},matte,dimensions,2,{units:1}), {units:6,quantitySource:'size'});
   const measured = calculateFinishingQuantity(legacyRoll,matte,dimensions,2,{unitsPerProduct:1});
   assert.deepEqual([measured.units, Number(measured.unitsPerProduct.toFixed(4))], [3.3,1.65]);
-  assert.deepEqual(calculateFinishingQuantity({...legacy,quantitySource:'product'},unclassified,dimensions,4,{units:99}), {units:4,unitsPerProduct:1});
+  assert.deepEqual(calculateFinishingQuantity({...legacy,quantitySource:'product'},unclassified,dimensions,4,{units:99}), {units:4,unitsPerProduct:1,quantitySource:'product'});
   assert.equal(calculateFinishingQuantity({rule:'area',quantitySource:'size'},matte,dimensions,2,{units:99}).units, 3.3);
   for (const [rule, perProduct] of [['length',1.5],['width',1.1],['top_bottom',2.2],['left_right',3],['perimeter',5.2]]) {
     const amount = calculateFinishingQuantity({rule,quantitySource:'size'},matte,dimensions,2,{unitsPerProduct:99});

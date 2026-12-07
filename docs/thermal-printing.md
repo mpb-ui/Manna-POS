@@ -25,12 +25,10 @@ Helper menyertakan Java, JasperReports, JasperViewer, font dan logo. Tidak perlu
 memasang Java atau font secara terpisah. Helper aktif saat ada permintaan cetak,
 tanpa layanan permanen atau port HTTP lokal, lalu menampilkan JasperViewer.
 
-Mulai Helper **1.0.2**, Grand Total memakai teks hitam tebal di latar putih pada
-kedua jalur cetak. Cetak native menyesuaikan dokumen dengan lebar area cetak dan
-margin driver yang dipilih di dialog printer. Jika driver membatasi panjang
-roll, bagian berikutnya diteruskan tanpa mengulang header. Pasang ulang helper
-dari paket terbaru agar perubahan native berlaku; refresh POS untuk jalur
-browser. Bersihkan antrean cetak yang gagal sebelum menguji pembaruan.
+Grand Total memakai teks hitam tebal di latar putih. Helper **1.0.3** memakai
+Roboto Mono dan tabel tiga kolom. Refresh POS untuk jalur browser. Pasang
+paket Helper baru pada akun Windows kasir setelah versi tersebut dirilis.
+Bersihkan antrean cetak yang gagal sebelum menguji pembaruan.
 
 Jika memakai pilihan **Cetak melalui browser** pada dialog peluncuran, pilih
 roll 80 mm, skala 100%, matikan header/footer browser dan aktifkan grafis latar.
@@ -42,15 +40,17 @@ fisik tanpa dialog belum menjadi bagian alur ini.
 
 - Logo menggunakan file PNG yang diberikan pengguna, `manna-receipt-logo.png`.
   CSS cetak mengubahnya menjadi hitam untuk thermal monokrom.
-- IBM Plex Sans Regular 400, SemiBold 600, Bold 700 dan Italic 400 disajikan dari
-  aplikasi. Sumber resmi `@ibm/plex-sans` 1.1.0; lisensi OFL ada bersama font.
-  Font dan logo ditunggu sebelum dialog cetak dibuka. Kegagalan aset menghentikan
-  cetak dan menampilkan pesan agar nota tidak diam-diam memakai font pengganti.
+- Nota, bukti pembayaran, dan SPK memakai Roboto Mono 3.001. Browser memuat
+  WOFF2 lokal. Helper membundel tiga TTF statis dengan nama PostScript
+  `RobotoMono-Medium`, `RobotoMono-SemiBold`, dan `RobotoMono-Bold`.
+  Ketiganya berasal dari weight asli 500, 600, dan 700 pada font resmi yang sama.
+  [Sumber font](https://github.com/googlefonts/RobotoMono/tree/7bf0b33178844cc7d0c9915b746ece1be7f46bea/fonts) · [Lisensi SIL OFL](../public/fonts/roboto-mono/OFL.txt)
+- Ketiga weight dan logo harus selesai dimuat sebelum dialog cetak browser
+  dibuka. Kegagalan aset menghentikan cetak dan menampilkan pesan.
 - Tanggal kedua dokumen mengikuti tanggal pesanan, dalam WITA. Bukti pembayaran
   historis tetap memakai tanggal pesanan sesuai keputusan produk.
-- Item memakai snapshot pesanan, termasuk varian, kombinasi warna/ukuran DTF,
-  finishing, layanan desain, catatan, kalkulator lembar dan ukuran produksi.
-  Subtotal sudah mencakup finishing/desain; rincian tidak ditambahkan ulang.
+- Nota menampilkan nama produk, varian dan ukuran yang relevan untuk pelanggan,
+  finishing, biaya tambahan yang perlu dirinci, serta catatan produksi bila ada.
 - Work Order memakai ukuran gambar/akhir dan penempatan fisik; panjang tertagih
   yang dibulatkan tidak dijadikan ukuran gambar. Deadline item dicetak jika
   berbeda dari deadline invoice. Varian Ukuran tetap label pilihan biasa.
@@ -68,6 +68,44 @@ fisik tanpa dialog belum menjadi bagian alur ini.
 - Membuka dan mencetak dokumen tidak menulis pesanan, stok atau saldo deposit.
   Bukti pembayaran tetap hanya untuk Owner, Manager, dan Kasir yang memiliki
   izin orders.view serta projects.money.
+
+## Sumber dan rekonsiliasi harga item
+
+| Data snapshot | Pemakaian pada nota |
+| --- | --- |
+| `baseTotal`, `unitPrice`, `originalUnitPrice`, `priceBasis` | `baseTotal` memuat harga jual hasil pilihan varian, ukuran, sisi, opsi, grosir dan diskon produk yang sudah diterapkan. Harga tarif `unitPrice` bisa berlaku per m² atau meter lari. |
+| `quantity`, `unitName`, `saleUnit`, `shirtVariantSubtotals` | Bagi subtotal komponen per unit dengan jumlah fisik terjual. Tampilkan `—` apabila harga per kombinasi kaos berbeda. |
+| `finishing[].subtotal`, `unitPrice`, `units`, `unitsPerProduct`, `quantitySource`, `rule` | Finishing otomatis per jumlah atau ukuran yang melekat per unit masuk harga satuan. Finishing manual tampil terpisah dengan tarif, jumlah dan satuan yang tersimpan. `rule` ditambahkan untuk snapshot baru agar unit manual tetap terbaca setelah katalog berubah. |
+| `fileServiceTotal`, `fileService`, `templateDesignTotal`, `templateDesignQuantity` | Biaya Design dan Design Template tampil sebagai biaya terpisah. Total item hanya dicetak jika ada biaya tambahan. |
+| `subtotal`, `invoiceDiscount`, snapshot pembayaran | Cek komponen terhadap subtotal yang tercatat. Diskon invoice dan pajak tetap di ringkasan pembayaran. |
+
+Browser dan Helper memakai `public/receipt-item.js`. Saat subtotal komponen
+tidak dapat direkonsiliasi atau basis finishing lama ambigu, nota tetap mencetak
+nama produk, finishing yang diketahui, jumlah, subtotal asli dan tanda `—` di
+kolom harga. Untuk angka pecahan, `≈` menandai harga satuan yang ditampilkan
+dengan maksimal empat desimal. Tanda itu tidak memengaruhi subtotal. Cetak ulang
+membaca snapshot invoice, tanpa mengambil harga, nama, atau status produk dari
+katalog terkini. Field snapshot baru dicatat pada item yang dibuat atau dikutip ulang.
+
+## Skala driver dan batas verifikasi digital
+
+Jasper menyimpan halaman 227 pt (~80 mm) dengan konten 204 pt (~72 mm).
+Driver menentukan lebar dan posisi area cetak. Helper memakai skala maksimal
+100% terhadap **lebar konten** dan meletakkannya di dalam margin driver. Lebar
+ink dibatasi oleh seluruh elemen halaman. Panjang roll yang dibatasi driver
+tetap ditangani dengan potongan halaman berurutan dan satu kali pengiriman.
+
+| Lebar area cetak driver (simulasi) | Skala 1.0.2 | Skala 1.0.3 | Ukuran efektif isi 9 pt pada 1.0.3 |
+| --- | ---: | ---: | ---: |
+| 204 pt | 89,87% | 100% | 9,00 pt |
+| 190 pt | 83,70% | 93,14% | 8,38 pt |
+| 183 pt | 80,62% | 89,71% | 8,07 pt |
+
+Uji fisik iware J82BT perlu memakai kertas, density dan speed yang sama untuk
+membandingkan spesimen IBM Plex Sans 400 dan Roboto Mono 500/600/700. Periksa
+angka `0123456789`, bentuk `O0 I1 lL 5S 8B`, nominal besar, tepi kanan, nota
+panjang, footer, jarak potong, dua jalur cetak dan kelengkapan informasi SPK.
+Preview dan simulasi driver belum mengukur ketajaman, feed, atau cutter printer.
 
 ## Verifikasi implementasi
 

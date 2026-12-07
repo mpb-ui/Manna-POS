@@ -76,15 +76,19 @@ export function calculateFinishingQuantity(finish, product, dimensions, quantity
     const unitsPerProduct = finishingUnitsPerProduct(finish, product, dimensions, input.unitsPerProduct ?? 1);
     const units = totalFinishingUnits(unitsPerProduct, quantity);
     if (!Number.isFinite(units) || units <= 0) throw new Error('Jumlah finishing tidak valid');
-    return { units, unitsPerProduct };
+    return { units, unitsPerProduct, quantitySource: finishingQuantitySource(finish, product) };
   }
   // Orders and older clients can carry totals instead of quantities per product.
   let units;
+  let quantitySource = 'manual';
   if (manualAreaFinishing(finish) || finish.rule === 'free') units = Math.max(1, Number(input.units || 1));
-  else if (finish.rule === 'area') units = totalFinishingUnits(dimensions.area, quantity);
+  else if (finish.rule === 'area') {
+    units = totalFinishingUnits(dimensions.area, quantity);
+    quantitySource = 'size';
+  }
   else units = Math.max(0, Number(input.units || 0));
   if (!Number.isFinite(units)) throw new Error('Jumlah finishing tidak valid');
-  return { units };
+  return { units, quantitySource };
 }
 
 export function normalizeFinishingTiers(value = []) {

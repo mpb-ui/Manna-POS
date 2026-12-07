@@ -7,7 +7,7 @@ import net.sf.jasperreports.engine.*;
 import net.sf.jasperreports.engine.export.JRGraphics2DExporter;
 import net.sf.jasperreports.export.*;
 
-/** Fit the entire receipt to the selected driver's printable width, including its margins. */
+/** Fit the receipt content to the selected driver's imageable area. */
 final class ThermalPrinter {
     private ThermalPrinter() {}
 
@@ -40,6 +40,7 @@ final class ThermalPrinter {
     static final class RollPages implements Pageable, Printable {
         private final JasperPrint report;
         private final PageFormat format;
+        private final int contentLeft, contentTop, contentWidth;
         final double scale;
         private final int count;
 
@@ -51,8 +52,23 @@ final class ThermalPrinter {
                 throw new PrinterException("Area cetak printer tidak valid. Pilih driver dan kertas 80 mm.");
             this.report = report;
             this.format = (PageFormat) format.clone();
-            scale = Math.min(1, width / report.getPageWidth());
-            count = Math.max(1, (int) Math.ceil(report.getPageHeight() * scale / height));
+            int left = report.getLeftMargin(), top = report.getTopMargin();
+            int right = report.getPageWidth() - report.getRightMargin();
+            int bottom = report.getPageHeight() - report.getBottomMargin();
+            // The driver already reserves its margins. Keep any element outside
+            // the nominal content area in the fit, rather than clipping it.
+            for (JRPrintElement element : report.getPages().get(0).getElements()) {
+                left = Math.min(left, element.getX());
+                top = Math.min(top, element.getY());
+                right = Math.max(right, element.getX() + element.getWidth());
+                bottom = Math.max(bottom, element.getY() + element.getHeight());
+            }
+            contentLeft = left;
+            contentTop = top;
+            contentWidth = right - left;
+            if (contentWidth <= 0 || bottom <= top) throw new PrinterException("Area konten struk tidak valid.");
+            scale = Math.min(1, width / contentWidth);
+            count = Math.max(1, (int) Math.ceil((bottom - top) * scale / height));
         }
 
         @Override public int getNumberOfPages() { return count; }
@@ -68,8 +84,8 @@ final class ThermalPrinter {
             Graphics2D g = (Graphics2D) graphics.create();
             try {
                 g.clip(new java.awt.geom.Rectangle2D.Double(page.getImageableX(), page.getImageableY(), page.getImageableWidth(), page.getImageableHeight()));
-                g.translate(page.getImageableX() + (page.getImageableWidth() - report.getPageWidth() * scale) / 2,
-                    page.getImageableY() - index * page.getImageableHeight());
+                g.translate(page.getImageableX() + (page.getImageableWidth() - contentWidth * scale) / 2 - contentLeft * scale,
+                    page.getImageableY() - index * page.getImageableHeight() - contentTop * scale);
                 g.scale(scale, scale);
                 JRGraphics2DExporter exporter = new JRGraphics2DExporter();
                 exporter.setExporterInput(new SimpleExporterInput(report));

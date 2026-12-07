@@ -1,18 +1,19 @@
-# Manna Print Helper 1.0.2
+# Manna Print Helper 1.0.3
 
 On-demand Windows 11 x64 protocol handler for Manna POS. Bundles Java 17,
-JasperReports 7.0.8, JasperViewer, IBM Plex Sans and the supplied Manna logo.
+JasperReports 7.0.8, JasperViewer, Roboto Mono and the supplied Manna logo.
 No always-on service, local HTTP listener, database login or browser cookie.
 
 ## User installation
 
-Download `MannaPrintHelper-Windows-x64.zip` from GitHub release
-`print-helper-v1.0.2`, extract all files, and double-click `Install.cmd`.
+The stable GitHub release is `print-helper-v1.0.2`. The 1.0.3 Windows package
+is a workflow artifact for testing. Use the ZIP and checksum provided together,
+extract all files, and double-click `Install.cmd`.
 Installation is per Windows user under `%LOCALAPPDATA%\MannaPrintHelper\app`.
 It registers `mannaprint://` under HKCU; administrator rights are not needed.
 For an update, close existing helper/JasperViewer windows and run the new
-package's `Install.cmd` again; no Java reinstall is needed.
-The package is unsigned; verify its SHA256 against the release checksum.
+package's `Install.cmd` again. Java and Roboto Mono are bundled.
+Verify the unsigned ZIP's SHA256 against `SHA256SUMS.txt` before installing.
 
 POS buttons issue a short-lived, one-use print capability. The native application
 redeems it over HTTPS to the fixed Manna POS origin, renders a single JasperPrint
@@ -40,9 +41,9 @@ python desktop/print-helper/build-resources.py
 mvn -B -f desktop/print-helper/pom.xml verify
 ```
 
-`build-resources.py` converts the existing OFL-licensed WOFF2 fonts to JVM TTF
-resources without changing font outlines. Compiled binaries and generated font
-resources remain under ignored `target/`.
+`build-resources.py` instantiates Medium, SemiBold, and Bold as static JVM TTF
+resources from the same official Roboto Mono variable font used by the browser.
+Compiled binaries and generated font resources remain under ignored `target/`.
 
 Headless rendering smoke test:
 
@@ -53,8 +54,8 @@ java -Djava.awt.headless=true -jar desktop/print-helper/target/manna-print-helpe
 On Windows, the GitHub workflow builds a `jpackage --type app-image`, includes
 its Java runtime, tests per-user protocol installation and opens a native
 JasperViewer using `--self-test output-folder`. Dummy self-test PDF, JRPRINT and
-screenshot are retained as CI artifacts. A tagged release includes the ZIP and
-SHA256 checksum; changing the software requires a new version/tag.
+screenshot are retained as CI artifacts. An approved, manually dispatched build
+on `main` can publish the tested ZIP and SHA256 checksum as a tagged release.
 
 `--self-test` and `--render-test` are developer command-line modes. Incoming
 protocol invocations accept exactly one fixed-scheme URI containing a 43-character
@@ -73,7 +74,7 @@ Server restarts discard pending jobs; clicking print again creates a new job.
 - JasperReports: https://github.com/Jaspersoft/jasperreports — license notices
   remain in its unmodified dependency JARs.
 - Eclipse Temurin/OpenJDK: bundled runtime includes its license/legal files.
-- IBM Plex Sans 1.1.0: OFL license is included with the generated font resources.
+- The Roboto Mono SIL OFL is included with the JAR and beside the Windows installer.
 - Other Java dependencies: license notices remain inside their JARs.
 
 ## 1.0.1 protocol correction
@@ -99,3 +100,10 @@ There is one submission per Print click and no application-level retry. Native
 self-tests cover both invoice and Work Order previews; automated printer tests
 use nonzero margins, narrower drivers, long receipts, cancellation and failure.
 Physical output still needs a test on the cashier's iWare J82BT after reinstall.
+
+## 1.0.3 hybrid receipt
+
+New Helpers opt in to `receiptLayout: 2` during claim. See
+[schema compatibility and rollout](../../docs/print-helper.md) and
+[thermal printing](../../docs/thermal-printing.md) for the snapshot rules,
+font source, simulated driver scaling and physical verification.
