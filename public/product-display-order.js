@@ -1,6 +1,7 @@
 import { a3CategoryKind } from './a3-selection.js';
 
 export const PRODUCT_DISPLAY_ORDER_VERSION_KEY = 'products/display-order';
+export const HOME_FEATURED_GROUP = { id: 'home/featured', label: 'Produk Terlaris', mode: 'home' };
 
 export function productCategoryId(options, label) {
   return options?.categoryKeys?.[label] || String(label || '').toLowerCase().normalize('NFKD')
@@ -21,16 +22,23 @@ export function manualProductOrderCategories(options) {
   }).filter(category => category.mode === 'cards' || category.mode === 'a3');
 }
 
+export function manualProductOrderGroups(options) {
+  return [HOME_FEATURED_GROUP, ...manualProductOrderCategories(options)];
+}
+
+export const homeFeaturedMember = product => !product.deletedAt && Boolean(product.featured);
+
 export function productDisplayGroup(product, options) {
   const id = productCategoryId(options, product.category);
   const mode = productCatalogMode(id);
   return mode === 'cards' || mode === 'a3' ? id : null;
 }
 
-export function productDisplayGroups(products, options, categories = manualProductOrderCategories(options)) {
+export function productDisplayGroups(products, options, categories = manualProductOrderGroups(options)) {
   const groups = new Map(categories.map(({ id }) => [id, []]));
   for (const product of products) {
     if (!product.deletedAt) groups.get(productDisplayGroup(product, options))?.push(product);
+    if (homeFeaturedMember(product)) groups.get(HOME_FEATURED_GROUP.id)?.push(product);
   }
   return groups;
 }
@@ -52,11 +60,19 @@ export function sortProductsByDisplayOrder(products, ids) {
   return [...products].sort((a, b) => (ranks.get(a.id) ?? ids.length) - (ranks.get(b.id) ?? ids.length));
 }
 
+export function reconciledHomeFeaturedOrder(products, members, saved) {
+  const existing = new Set(products.filter(product => !product.deletedAt).map(product => product.id));
+  const previous = Array.isArray(saved) ? saved.filter(id => existing.has(id)) : [];
+  return [...new Set([...previous, ...members.map(product => product.id)])];
+}
+
 export function productDisplayOrder(products, options, saved = {}) {
   const order = [];
   for (const [key, rows] of productDisplayGroups(products, options)) {
-    if (!rows.length) continue;
-    order.push([key, [...new Set(sortProductsByDisplayOrder(rows, saved?.[key]).map(product => product.id))]]);
+    const ids = key === HOME_FEATURED_GROUP.id
+      ? reconciledHomeFeaturedOrder(products, rows, saved?.[key])
+      : [...new Set(sortProductsByDisplayOrder(rows, saved?.[key]).map(product => product.id))];
+    if (ids.length) order.push([key, ids]);
   }
   return Object.fromEntries(order);
 }

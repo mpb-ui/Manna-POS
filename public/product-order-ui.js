@@ -1,15 +1,15 @@
 import { bindDisplayOrderDrag } from './display-order-drag.js';
 import { isA3CatalogProduct } from './a3-selection.js';
+import { homeProductSection } from './pos-home.js';
 import {
-  duplicateProductIds, manualProductOrderCategories, productDisplayGroups, sortProductsByDisplayOrder
+  duplicateProductIds, manualProductOrderGroups, productDisplayGroups, sortProductsByDisplayOrder
 } from './product-display-order.js';
 
 export function openProductDisplayOrder({
-  products, catalogOptions, order, selectedCategoryId, dialog, showDialog, saveOrder, renderCards, renderA3, escapeHtml: escape, money, toast
+  products, catalogOptions, order, selectedCategoryId, dialog, showDialog, saveOrder, renderCards, renderA3, renderFeatured,
+  escapeHtml: escape, money, toast
 }) {
-  const categories = manualProductOrderCategories(catalogOptions);
-  if (!categories.length) return toast('Belum ada kategori yang bisa diatur urutannya.', 'error');
-
+  const categories = manualProductOrderGroups(catalogOptions);
   const groups = productDisplayGroups(products, catalogOptions, categories);
   const original = new Map([...groups].map(([key, rows]) => [key, sortProductsByDisplayOrder(rows, order[key])]));
   const drafts = new Map();
@@ -26,7 +26,7 @@ export function openProductDisplayOrder({
       <div class="finishing-order-layout">
         <div>
           <p class="finishing-order-help">Seret pegangan atau gunakan tombol naik dan turun.</p>
-          <p class="form-error" data-product-order-duplicate role="alert" hidden>Kategori ini memiliki ID produk duplikat. Periksa ID dan SKU sebelum menyimpan urutan.</p>
+          <p class="form-error" data-product-order-duplicate role="alert" hidden>Pilihan ini memiliki ID produk duplikat. Periksa ID dan SKU sebelum menyimpan urutan.</p>
           <ol class="finishing-order-rows" aria-label="Urutan produk"></ol>
         </div>
         <section class="finishing-order-preview product-order-preview" aria-label="Pratinjau POS">
@@ -58,7 +58,12 @@ export function openProductDisplayOrder({
   function draw() {
     const rows = rowsForCurrentGroup();
     const isA3 = category.mode === 'a3';
-    const active = isA3 ? groups.get(category.id).filter(isA3CatalogProduct) : rows.filter(product => product.active !== false);
+    const isHome = category.mode === 'home';
+    const at = new Date();
+    let active;
+    if (isA3) active = groups.get(category.id).filter(isA3CatalogProduct);
+    else if (isHome) active = rows.filter(product => homeProductSection(product, at) === 'featured');
+    else active = rows.filter(product => product.active !== false);
     const locked = !editable();
     form.querySelector('[data-product-order-a3-help]').hidden = !isA3;
     form.querySelector('[data-product-order-duplicate]').hidden = !ambiguous();
@@ -66,7 +71,11 @@ export function openProductDisplayOrder({
     form.querySelector('[data-product-order-preview-count]').textContent = `${active.length.toLocaleString('id-ID')} aktif`;
     list.innerHTML = rows.map((product, index) => {
       const id = escape(product.id), name = escape(product.name);
-      const notes = [product.active === false ? 'Nonaktif' : '', duplicateIds.has(product.id) ? `${escape(product.sku)} · ID duplikat` : ''].filter(Boolean);
+      const onPromo = isHome && homeProductSection(product, at) === 'promo';
+      const notes = [
+        product.active === false ? 'Nonaktif' : '', onPromo ? 'Sedang Promo' : '',
+        duplicateIds.has(product.id) ? `${escape(product.sku)} · ID duplikat` : ''
+      ].filter(Boolean);
       return `<li data-product-order-id="${id}">
         <span class="finishing-order-grip" draggable="${!locked}" data-product-order-grip aria-hidden="true">⠿</span>
         <span class="finishing-order-position">${index + 1}</span>
@@ -78,10 +87,12 @@ export function openProductDisplayOrder({
         </div>
       </li>`;
     }).join('') || '<li class="empty-inline">Belum ada produk pada pilihan ini.</li>';
-    preview.classList.toggle('product-grid', !isA3);
+    preview.classList.toggle('product-grid', !isA3 && !isHome);
+    preview.classList.toggle('pos-home', isHome);
     const rank = drafts.has(category.id) ? rows.map(product => product.id) : order[category.id];
-    preview.innerHTML = isA3 ? renderA3(active, category.id, rank)
-      : active.length ? renderCards(active) : '<p class="empty-inline">Belum ada produk aktif untuk ditampilkan.</p>';
+    if (isA3) preview.innerHTML = renderA3(active, category.id, rank);
+    else if (!active.length) preview.innerHTML = '<p class="empty-inline">Belum ada produk aktif untuk ditampilkan.</p>';
+    else preview.innerHTML = isHome ? renderFeatured(active) : renderCards(active);
     save.disabled = saving || !drafts.size;
     categoryInput.disabled = cancel.disabled = saving;
   }

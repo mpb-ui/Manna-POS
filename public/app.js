@@ -18,7 +18,7 @@ import {bindBackdropClose,trackDialogMutation} from './dialog-dismiss.js';
 import {A3_STICKER_CATEGORY,A3_STICKER_CATEGORY_ID,a3CategoryKind,a3Choices,a3QuickProducts,isA3CatalogProduct} from './a3-selection.js';
 import { isPaperProductCategory } from './paper-product-tabs.js';
 import {
-  productCatalogMode, productCategoryId, PRODUCT_DISPLAY_ORDER_VERSION_KEY, sortProductsByDisplayOrder
+  HOME_FEATURED_GROUP, productCatalogMode, productCategoryId, PRODUCT_DISPLAY_ORDER_VERSION_KEY, sortProductsByDisplayOrder
 } from './product-display-order.js';
 import { openProductDisplayOrder } from './product-order-ui.js';
 import { isMerchandise, isQuickSale } from './product-kind.js';
@@ -37,7 +37,7 @@ import { bindPaymentDiscount } from './payment-discount-ui.js';
 import { installFormValidation, setFieldRequired } from './form-validation.js';
 import { paymentDialogHtml } from './payment-dialog.js';
 import { createHomeCampaignUI } from './home-campaign-ui.js';
-import { homeProductsHtml } from './pos-home.js';
+import { homeFeaturedSectionHtml, homeProductsHtml } from './pos-home.js';
 import { productCardContent } from './product-card.js';
 import { minimumQuantity, minimumError, purchaseUnit, purchaseMultiple, firstPurchaseQuantity, roundPurchaseQuantity, purchaseMultipleError, spandukTemplatePrintPrice, templateDesignUnits, wholesaleBasis, wholesaleUnits, wholesaleGroupKey, tierForUnits, usesPrintAreaTier } from './product-pricing.js';
 import { returnableRetailItem } from "./goods-return-rules.js";
@@ -751,7 +751,7 @@ function mountPosHome() {
 
   let currentHtml = '';
   const refreshProducts = () => {
-    const nextHtml = homeProductsHtml(state.products, productCardFormat);
+    const nextHtml = homeProductsHtml(state.products, productCardFormat, new Date(), state.productDisplayOrder[HOME_FEATURED_GROUP.id]);
     if (nextHtml === currentHtml) return;
     const focusedProduct = catalog.contains(document.activeElement) ? document.activeElement.dataset.configProduct : null;
     catalog.innerHTML = nextHtml;
@@ -2761,6 +2761,7 @@ function openProductOrderForm() {
     selectedCategoryId: categoryId(root.querySelector('#filter-category')?.value),
     dialog, showDialog: showMasterDialog, renderCards: rows => productCardsHtml(rows, { preview: true }),
     renderA3: (rows, id, displayOrder) => a3CatalogHtml(rows, null, a3CategoryKind(id), { order: displayOrder, preview: true }),
+    renderFeatured: rows => homeFeaturedSectionHtml(rows, productCardFormat, { preview: true }),
     escapeHtml, money: amount => rupiah.format(amount), toast,
     saveOrder: async groups => {
       const saved = await api('/api/products/display-order', {
