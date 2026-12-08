@@ -39,21 +39,36 @@ final class DiagnosticPrint {
     private final PrinterBackend backend;
     private final AtomicBoolean submitting = new AtomicBoolean();
 
+    enum Kind {
+        CALIBRATION("Native Font & Kalibrasi"),
+        GRAND_TOTAL("Grand Total — Font Size");
+
+        private final String label;
+
+        Kind(String label) { this.label = label; }
+
+        @Override public String toString() { return label; }
+    }
+
     record Page(byte[] data, List<String> lines, BufferedImage logo) {}
+    record Confirmation(Page page, JPanel preview) {}
 
     DiagnosticPrint(PrinterBackend backend) { this.backend = backend; }
+
+    static Confirmation confirmation(PrinterSettings settings, Kind kind) throws IOException {
+        if (kind == Kind.GRAND_TOTAL) {
+            var test = GrandTotalDiagnostic.build(settings);
+            return new Confirmation(test.page(), GrandTotalDiagnostic.preview(test, settings.printerName()));
+        }
+        Page test = nativePage(settings);
+        return new Confirmation(test, preview(test, settings.printerName()));
+    }
 
     static Page nativePage(PrinterSettings settings) throws IOException {
         EscPosProfile profile = settings.profile();
         var selected = settings.nativeFont();
         var encoder = new EscPosEncoder(profile);
-        BufferedImage logo;
-        try (var in = DiagnosticPrint.class.getResourceAsStream("/manna-logo.png")) {
-            if (in == null) throw new IOException("Logo Manna tidak ditemukan untuk uji cetak.");
-            BufferedImage source = ImageIO.read(in);
-            if (source == null) throw new IOException("Logo Manna tidak dapat dibaca.");
-            logo = EscPosEncoder.monochrome(source, profile.contentDots() * 3 / 5);
-        }
+        BufferedImage logo = logo(profile);
         encoder.logo(logo);
         encoder.line(selected, BOLD, CENTER, TITLE);
         encoder.line(selected, NORMAL, CENTER, "Fixture lokal - 80 mm - " + profile.codePage());
@@ -99,6 +114,15 @@ final class DiagnosticPrint {
         encoder.line(selected, NORMAL, CENTER, settings.autoCutter() ? "Feed 6 baris + uji potong" : "Feed 6 baris");
         encoder.finish(settings.autoCutter());
         return new Page(encoder.bytes(), encoder.previewLines(), logo);
+    }
+
+    static BufferedImage logo(EscPosProfile profile) throws IOException {
+        try (var in = DiagnosticPrint.class.getResourceAsStream("/manna-logo.png")) {
+            if (in == null) throw new IOException("Logo Manna tidak ditemukan untuk uji cetak.");
+            BufferedImage source = ImageIO.read(in);
+            if (source == null) throw new IOException("Logo Manna tidak dapat dibaca.");
+            return EscPosEncoder.monochrome(source, profile.contentDots() * 3 / 5);
+        }
     }
 
     private static String ruler(int columns) {

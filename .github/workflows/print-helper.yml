@@ -16,6 +16,9 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2022
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,12 +37,14 @@ jobs:
           mvn -B -f desktop/print-helper/pom.xml verify
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package native application with Java runtime
+        id: package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force build/print-helper/input | Out-Null
           Copy-Item desktop/print-helper/target/manna-print-helper.jar build/print-helper/input
           Copy-Item desktop/print-helper/target/lib build/print-helper/input -Recurse
           [xml]$pom = Get-Content desktop/print-helper/pom.xml -Raw
+          "version=$($pom.project.version)" >> $env:GITHUB_OUTPUT
           jpackage --type app-image --name MannaPrintHelper --app-version $pom.project.version --vendor 'Manna Print' --input build/print-helper/input --dest build/print-helper/package --main-jar manna-print-helper.jar --main-class id.manna.print.Main --java-options '-Xmx256m'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item desktop/print-helper/windows/* build/print-helper/package
@@ -47,27 +52,64 @@ jobs:
           Compress-Archive -Path build/print-helper/package/* -DestinationPath build/print-helper/MannaPrintHelper-Windows-x64.zip
           $hash = (Get-FileHash build/print-helper/MannaPrintHelper-Windows-x64.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  MannaPrintHelper-Windows-x64.zip" | Set-Content -Encoding ascii build/print-helper/SHA256SUMS.txt
+      - name: Retrieve the verified 1.0.5 test package for the PR upgrade check
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 118 && steps.package.outputs.version == '1.0.6'
+        uses: actions/download-artifact@v4
+        with:
+          name: MannaPrintHelper-Windows-x64
+          run-id: 47830069525
+          github-token: ${{ github.token }}
+          path: build/print-helper/phase-1-reference
       - name: Verify installed Windows application
         shell: pwsh
         run: |
           if ($env:RUNNER_ARCH -ne 'X64') { throw 'Windows installer must be built on x64' }
           Start-Service -Name Spooler
+          $out = Join-Path $env:RUNNER_TEMP 'manna-self-test'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $installedSettings = Join-Path $env:LOCALAPPDATA 'MannaPrintHelper/printer-settings.json'
+          $reference = 'build/print-helper/phase-1-reference'
+          $upgradeHash = $null
+          if (Test-Path $reference) {
+            $priorZip = @(Get-ChildItem $reference -Recurse -Filter MannaPrintHelper-Windows-x64.zip -File)
+            $priorHash = @(Get-ChildItem $reference -Recurse -Filter SHA256SUMS.txt -File)
+            $priorSettings = @(Get-ChildItem $reference -Recurse -Filter printer-settings-fixture.json -File)
+            if ($priorZip.Count -ne 1 -or $priorHash.Count -ne 1 -or $priorSettings.Count -ne 1) {
+              throw 'The 1.0.5 package, checksum, or printer settings fixture is missing'
+            }
+            $expected = (Get-Content $priorHash[0].FullName).Split(' ')[0]
+            if ((Get-FileHash $priorZip[0].FullName -Algorithm SHA256).Hash.ToLower() -ne $expected) {
+              throw 'The 1.0.5 package checksum is invalid'
+            }
+            $previous = Join-Path $env:RUNNER_TEMP 'manna-print-helper-1.0.5'
+            Expand-Archive -LiteralPath $priorZip[0].FullName -DestinationPath $previous
+            & "$previous/Install.ps1" -Quiet
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Copy-Item $priorSettings[0].FullName $installedSettings
+            $upgradeHash = (Get-FileHash $installedSettings -Algorithm SHA256).Hash
+          }
           & build/print-helper/package/Install.ps1 -Quiet
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($upgradeHash) {
+            $afterUpgrade = (Get-FileHash $installedSettings -Algorithm SHA256).Hash
+            if ($afterUpgrade -ne $upgradeHash) { throw 'The 1.0.5 to 1.0.6 upgrade changed printer settings' }
+            @("Windows x64 1.0.5 to 1.0.6 upgrade", "Before SHA-256 $upgradeHash", "After SHA-256  $afterUpgrade") |
+              Set-Content -Encoding ascii "$out/upgrade-settings.txt"
+            Get-Content "$out/upgrade-settings.txt"
+          }
           $command = (Get-Item 'HKCU:\Software\Classes\mannaprint\shell\open\command').GetValue('')
           if (-not $command.Contains('MannaPrintHelper.exe')) { throw 'Protocol was not registered' }
           $exe = Join-Path $env:LOCALAPPDATA 'MannaPrintHelper/app/MannaPrintHelper.exe'
-          $out = Join-Path $env:RUNNER_TEMP 'manna-self-test'
           $process = Start-Process -FilePath $exe -ArgumentList @('--self-test', $out) -PassThru
           if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Native application timed out' }
           if ($process.ExitCode -ne 0 -or -not (Test-Path "$out/result.txt")) { throw 'Native application smoke test failed' }
           Get-Content "$out/result.txt"
-          foreach ($proof in @('printer-settings-toolbar.png', 'printer-settings.png', 'diagnostic-preview.png', 'diagnostic-layout.txt', 'diagnostic-logo.png', 'diagnostic-jasper.pdf')) {
+          foreach ($proof in @('printer-settings-toolbar.png', 'printer-settings.png', 'diagnostic-preview.png', 'diagnostic-layout.txt', 'diagnostic-logo.png', 'diagnostic-jasper.pdf',
+              'printer-settings-grand-total.png', 'grand-total-preview.png', 'grand-total-metrics.tsv', 'grand-total-B.png', 'grand-total-C.png', 'grand-total-D.png')) {
             if (-not (Test-Path (Join-Path $out $proof))) { throw "Missing smoke test evidence: $proof" }
           }
           $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Manna Print Helper.lnk'
           if (-not (Test-Path $shortcut)) { throw 'Standalone Helper shortcut is missing' }
-          $installedSettings = Join-Path $env:LOCALAPPDATA 'MannaPrintHelper/printer-settings.json'
           Copy-Item "$out/printer-settings-fixture.json" $installedSettings
           $before = (Get-FileHash $installedSettings -Algorithm SHA256).Hash
           & build/print-helper/package/Install.ps1 -Quiet

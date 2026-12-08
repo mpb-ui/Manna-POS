@@ -4,7 +4,7 @@ Windows x64 test package for the cashier's iware J82BT. Start with 80 mm paper.
 
 ## Audit
 
-The baseline is `main` at `38a4046`. Its Java Helper is 1.0.4. GitHub Releases and the production download endpoint still advertise 1.0.2. The 1.0.5 package is a GitHub Actions test artifact.
+The baseline is `main` at `38a4046`. Its Java Helper is 1.0.4. GitHub Releases and the production download endpoint advertise 1.0.2. The 1.0.5 calibration build and the 1.0.6 Grand Total build are GitHub Actions test artifacts.
 
 | Path | Baseline behavior |
 | --- | --- |
@@ -22,7 +22,7 @@ The transaction path still opens JasperViewer and prints through the Windows Pri
 
 Native Test Print renders only a synthetic fixture inside the Helper. It asks the user to confirm the named queue, rechecks that queue, and passes ESC/POS bytes through JNA to Winspool using datatype `RAW`. The print sequence opens a handle, starts the job and page, writes once, and completes the page and job. Incomplete jobs are aborted where possible and handles are closed. A partial or ambiguous submission never triggers a retry or another engine. Queue status is useful when the driver reports paper out, a jam, or offline status. A successful submission confirms spooler acceptance. [Windows RAW printing reference](https://learn.microsoft.com/en-us/windows/win32/printdocs/sending-data-directly-to-a-printer)
 
-The encoder selects native fonts with `ESC M`, bold with `ESC E`, and height or width with `GS !`. It resets style after each block. It strips control input, encodes printable single-byte text using PC437 or PC850, and checks alignment against encoded cell capacity. Unsupported multiplication signs use `x`, Unicode minus uses `-`, and unsupported text without a safe replacement stops encoding before submission. The actual Manna logo is the one raster element, converted to 1-bit monochrome on white at a size that fits the profile. The test uses centered `GS v 0`, then restores left alignment. The cutter option adds a partial-cut command `GS V 1` after a six-line feed. It defaults off. [ESC/POS commands](https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/commands.html)
+The encoder selects native fonts with `ESC M`, bold with `ESC E`, and height or width with `GS !`. It resets style after each block. It strips control input, encodes printable single-byte text using PC437 or PC850, and checks alignment against encoded cell capacity. Unsupported multiplication signs use `x`, Unicode minus uses `-`, and unsupported text without a safe replacement stops encoding before submission. In the calibration test, the original Manna logo is the raster element. The encoder sends it in monochrome using centered `GS v 0`, then restores left alignment. The cutter option adds a partial-cut command `GS V 1` after a six-line feed. It defaults off. [ESC/POS commands](https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/commands.html)
 
 The starting profile is 80 mm paper, 576 printable dots, 12-dot Font A pitch, 9-dot Font B pitch, and PC437. Those pitches yield 48 and 64 columns with zero configured margins. The listing is a starting estimate. Actual capacity, character height, margins, code-page assignments, raster support, cutter behavior and feed depend on the physical unit, firmware and queue. Calibration can adjust printable dots, margins, font pitches and code page. The 58 mm option is disabled during this test. [Published J82BT specifications](https://www.blibli.com/p/iware-printer-kasir-thermal-iw-j82bt-80mm-autocutter-usb-bluetooth/ps--RAI-70025-01364)
 
@@ -50,9 +50,61 @@ The starting profile is 80 mm paper, 576 printable dots, 12-dot Font A pitch, 9-
 
 Simpan foto atau scan kedua hasil uji. Catat status printer jika Windows menerima job tetapi kertas belum tercetak. PDF pembanding dan pratinjau diagnostik membantu menyiapkan tes ini. Bentuk karakter final ditentukan oleh hasil pada kertas.
 
+## Uji Grand Total 1.0.6
+
+**Jenis Uji Cetak** tersedia pada mode Native ESC/POS. Pilihan awal **Native Font & Kalibrasi** membuka uji Font A/B, karakter, ruler, logo, dan cutter seperti pada 1.0.5. **Grand Total — Font Size** mengirim satu struk sintetis dengan nominal yang sama pada A sampai D. Semua teks biasa dan varian A memakai Font A ukuran native 1×1. B sampai D memakai raster satu bit pada baris Grand Total. Logo memakai encoder raster yang sama dengan uji kalibrasi. Cutter mengikuti pilihan pada draft dan memotong sekali di akhir struk.
+
+### Profil ukuran
+
+Spesifikasi J82BT mencantumkan area 72 mm, 576 dot per baris, dan sel Font A 12 × 24 dot. Rasio 576 ÷ 72 menghasilkan 8 dot/mm atau 203,2 dpi. Renderer memakai profil **203 dpi**. Lebar konten, margin, lebar sel, dan code page tetap dibaca dari pengaturan printer yang sedang dipilih. [Spesifikasi iware J82BT](https://www.blibli.com/p/iware-printer-kasir-thermal-iw-j82bt-80mm-autocutter-usb-bluetooth/ps--RAI-70025-01364)
+
+Font pembanding menggunakan outline **Roboto Mono Bold** yang dibundel bersama Helper. Lebar advance angka Roboto Mono sekitar 0,6 em, sehingga pitch 12 dot memberi acuan sekitar 20 em dot atau **7,09 pt**. Renderer menghitung em dot dengan `point × DPI ÷ 72` dan meraster langsung pada ukuran tersebut. Font raster memakai hinting tanpa antialias teks dan tanpa dithering. Pratinjau menampilkan raster yang sama dengan data ESC/POS.
+
+| Variasi untuk Rp1.250.000 | Ukuran | Em dot | Tinggi tinta digital | Raster pada profil 576 dot |
+| --- | ---: | ---: | ---: | ---: |
+| A · Native Font A Bold | Native 1×1 | — | 19 dot pada raster proksi 7,09 pt | — |
+| B · Bitmap Bold +2 pt | 9,09 pt | 25,64 | 24 dot | 576 × 26 |
+| C · Bitmap Bold +3 pt | 10,09 pt | 28,46 | 27 dot | 576 × 29 |
+| D · Bitmap Bold +4 pt | 11,09 pt | 31,28 | 29 dot | 576 × 31 |
+
+Tinggi tinta mengukur rentang piksel hitam pada label dan nominal, termasuk bagian huruf yang turun di bawah baseline. Sel 12 × 24 dot memberikan pitch dan ruang karakter. Bentuk dan tinggi tinta **Font A fisik** masih perlu diukur dari varian A di kertas. Pratinjau menandai A sebagai simulasi.
+
+### Lebar dan nominal besar
+
+Raster mengikuti lebar konten setelah margin. Lebar raster dibulatkan ke bawah ke kelipatan delapan dot. Nominal diratakan kanan ke ujung kolom native yang masih berada dalam bitmap, dengan sela satu dot. Label dan nominal memakai font dan baseline yang sama pada layout satu baris.
+
+Pada profil 576 dot, Rp284.000, Rp12.500.000, Rp125.000.000, dan Rp1.250.000.000 muat satu baris pada B, C, dan D. Uji otomatis juga memakai profil 509 dot dengan margin 13 dan 19 dot. Lebar konten 477 dot menghasilkan raster 472 dot. Nominal panjang pada ukuran yang kurang lebar memakai dua baris dengan penanda **Tata letak 2 baris**. Jika label atau nominal sendiri lebih lebar dari raster, struk menandai **Fallback - Native A Bold** secara eksplisit. Formulir **Test Print** memakai draft dan pengaturan lokal tetap memakai skema 1.
+
+### Pengujian di Printer Kasir
+
+1. Tutup Manna Print Helper 1.0.5.
+2. Cocokkan SHA-256 ZIP, ekstrak paket 1.0.6, dan jalankan `Install.cmd`.
+3. Buka **Manna Print Helper** dari Start.
+4. Buka **Printer Settings**.
+5. Pilih antrean **Printer Kasir** yang menuju iware J82BT.
+6. Pilih **Native ESC/POS**.
+7. Pilih **Font A — Standard**.
+8. Pertahankan **Kalibrasi 80 mm** dan pilihan Auto Cutter yang sudah diuji.
+9. Pilih **Grand Total — Font Size**.
+10. Klik **Test Print**.
+11. Periksa nama printer pada pratinjau, lalu klik **Kirim Uji Cetak** sekali.
+12. Bandingkan A, B, C, dan D pada kertas dengan kecepatan dan density yang sama.
+
+Catat varian yang paling mudah dibaca, ketajaman dan ketebalan garis huruf, proporsi angka, rata kanan, jarak label ke nominal, serta hierarki terhadap Subtotal dan Bayar. Sertakan foto atau scan seluruh struk. Ukur tinggi tinta angka dari varian A dan B–D dengan penggaris kecil atau scan 600 dpi yang menyertakan ukuran acuan. Periksa feed dan posisi potong setelah footer. Jika status pengiriman tidak jelas, periksa antrean dan kertas sebelum mengirim ulang secara eksplisit.
+
 ## Phase 2 setelah persetujuan Owner
 
-1. Bekukan profil J82BT yang sudah diuji. Pilih font dan spacing dari hasil kertas, termasuk cara membedakan body, Grand Total dan status pembayaran.
+Nota penjualan dan Work Order direncanakan memakai Native Font A ukuran 1×1. Mode eksperimental Double Height dan Double Width tetap tersedia pada uji kalibrasi.
+
+| Elemen Sales Receipt | Keputusan tipografi |
+| --- | --- |
+| Body, informasi invoice, spesifikasi, finishing, harga satuan, jumlah, additional charges, ringkasan pembayaran, footer | Native Font A Normal |
+| Nama toko, header kolom, nama produk, Subtotal, Total item, status Lunas / Belum Lunas, slogan | Native Font A Bold |
+| Grand Total | Menunggu pilihan Owner berdasarkan hasil fisik A–D |
+
+Work Order memakai Native Font A. Nama customer, deadline, nama produk, jumlah produksi, dan label Catatan memakai Bold. Informasi lain memakai Normal.
+
+1. Bekukan profil J82BT yang sudah diuji. Terapkan spacing dan pilihan Grand Total setelah Owner menilai hasil cetak fisik.
 2. Tambahkan renderer nota dan Work Order yang mengonsumsi proyeksi server yang sama. Pertahankan tabel hybrid, additional charges Option B, total item kondisional, label pembayaran dan subjudul SPK. Jalankan validasi encoding dan layout sebelum membuat job RAW.
 3. Uji snapshot DP, pelunasan, transaksi batal, Deposit, QRIS, Transfer, Tunai, pajak dan diskon terhadap Browser dan JasperReports. Verifikasi detail produksi, deadline dan catatan panjang pada SPK.
 4. Setelah uji fisik dokumen dan approval, izinkan Print menggunakan engine lokal yang dipilih. Pertahankan dialog JasperReports, Browser Printing, kompatibilitas Helper lama dan pengiriman eksplisit per klik.

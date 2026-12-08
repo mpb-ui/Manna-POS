@@ -31,6 +31,8 @@ final class PrinterSettingsDialog extends JDialog {
     private final JRadioButton fontB = new JRadioButton("Font B — Compact");
     private final JCheckBox cutter = new JCheckBox("Potong kertas setelah selesai mencetak");
     private final JButton calibration = new JButton("Kalibrasi...");
+    private final JComboBox<DiagnosticPrint.Kind> diagnosticKind = new JComboBox<>(DiagnosticPrint.Kind.values());
+    private final JLabel grandTotalHint = new JLabel("Membandingkan ukuran Grand Total Native Bold, +2 pt, +3 pt, dan +4 pt.");
     private final JTextArea status = new JTextArea(3, 42);
     private final JButton test = new JButton("Test Print");
     private final JButton cancel = new JButton("Batal");
@@ -103,6 +105,13 @@ final class PrinterSettingsDialog extends JDialog {
         cutter.setSelected(original.autoCutter());
         addRow(nativeOptions, cutter);
         gap(nativeOptions);
+        var testKindLabel = heading("Jenis Uji Cetak");
+        testKindLabel.setLabelFor(diagnosticKind);
+        addRow(nativeOptions, testKindLabel);
+        addRow(nativeOptions, diagnosticKind);
+        grandTotalHint.setVisible(false);
+        addRow(nativeOptions, grandTotalHint);
+        gap(nativeOptions);
         addRow(body, nativeOptions);
         addRow(body, new JLabel("Pengaturan berlaku untuk akun Windows pada komputer ini."));
         gap(body);
@@ -123,6 +132,10 @@ final class PrinterSettingsDialog extends JDialog {
 
         nativeEngine.addActionListener(event -> updateEngine());
         jasperEngine.addActionListener(event -> updateEngine());
+        diagnosticKind.addActionListener(event -> {
+            grandTotalHint.setVisible(diagnosticKind.getSelectedItem() == DiagnosticPrint.Kind.GRAND_TOTAL);
+            pack();
+        });
         printers.addActionListener(event -> updateActions());
         refresh.addActionListener(event -> reloadPrinters(selected() == null ? original.printerName() : selected(), ""));
         calibration.addActionListener(event -> calibrate());
@@ -179,6 +192,7 @@ final class PrinterSettingsDialog extends JDialog {
         fontB.setEnabled(!busy);
         cutter.setEnabled(!busy);
         calibration.setEnabled(!busy);
+        diagnosticKind.setEnabled(!busy);
     }
 
     private void reloadPrinters(String preferred, String warning) {
@@ -237,11 +251,12 @@ final class PrinterSettingsDialog extends JDialog {
         if (!test.isEnabled()) return;
         try {
             PrinterSettings choice = draft();
-            DiagnosticPrint.Page page = choice.printingEngine() == PrinterSettings.Engine.NATIVE
-                ? DiagnosticPrint.nativePage(choice) : null;
+            DiagnosticPrint.Confirmation confirmation = choice.printingEngine() == PrinterSettings.Engine.NATIVE
+                ? DiagnosticPrint.confirmation(choice, (DiagnosticPrint.Kind) diagnosticKind.getSelectedItem()) : null;
+            DiagnosticPrint.Page page = confirmation == null ? null : confirmation.page();
             busy = true;
             updateActions();
-            if (page != null && !confirmNative(page, choice.printerName())) {
+            if (confirmation != null && !confirmNative(confirmation.preview())) {
                 busy = false;
                 updateActions();
                 status.setText("Uji cetak dibatalkan. Belum ada data yang dikirim.");
@@ -267,14 +282,14 @@ final class PrinterSettingsDialog extends JDialog {
         }
     }
 
-    private static JOptionPane nativeConfirmation(DiagnosticPrint.Page page, String printer) {
+    private static JOptionPane nativeConfirmation(JComponent preview) {
         Object[] options = {"Kirim Uji Cetak", "Kembali"};
-        return new JOptionPane(DiagnosticPrint.preview(page, printer), JOptionPane.PLAIN_MESSAGE,
+        return new JOptionPane(preview, JOptionPane.PLAIN_MESSAGE,
             JOptionPane.OK_CANCEL_OPTION, null, options, options[1]);
     }
 
-    private boolean confirmNative(DiagnosticPrint.Page page, String printer) {
-        var confirm = nativeConfirmation(page, printer);
+    private boolean confirmNative(JComponent preview) {
+        var confirm = nativeConfirmation(preview);
         var dialog = confirm.createDialog(this, "Uji Cetak Native ESC/POS");
         try {
             dialog.setVisible(true);

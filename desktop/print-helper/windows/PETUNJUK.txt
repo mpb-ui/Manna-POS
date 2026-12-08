@@ -1,4 +1,4 @@
-MANNA PRINT HELPER 1.0.5 - Paket Uji Phase 1 - Windows x64
+MANNA PRINT HELPER 1.0.6 - Paket Uji Grand Total - Windows x64
 
 PEMASANGAN / UPDATE
 Tutup jendela error dan JasperViewer versi lama sebelum memasang update.
@@ -18,20 +18,34 @@ PENGATURAN PRINTER
 Gunakan driver iWare yang telah terpasang, kertas 80 mm, skala 100%.
 Lebar dokumen 80 mm, isi sekitar 72 mm, dan panjang mengikuti seluruh isi.
 Nota memakai kolom Harga, Jumlah, dan Subtotal jika server mendukung tata letak baru.
-Cetak native menyesuaikan lebar isi ke area cetak driver setelah printer dipilih.
+JasperViewer menyesuaikan lebar isi ke area cetak driver setelah printer dipilih.
 Jika driver membatasi panjang kertas, sisa isi diteruskan ke halaman berikutnya.
 Jangan aktifkan pembesaran di driver. Bersihkan antrean gagal sebelum tes ulang.
 Lakukan satu tes nota dan Work Order lengkap pada printer sebelum dipakai rutin.
 Jika printer berbunyi / menunjukkan error, periksa driver, kertas dan perangkat;
 pembukaan JasperViewer tidak menjamin penyelesaian gangguan fisik printer.
 
-UJI FISIK iWARE J82BT
+UJI GRAND TOTAL iWARE J82BT
+1. Tutup Manna Print Helper 1.0.5 dan jalankan Install.cmd dari paket baru.
+2. Buka Manna Print Helper dari Start, lalu buka Printer Settings.
+3. Pilih Printer Kasir, Native ESC/POS, dan Font A - Standard.
+4. Pertahankan pengaturan Kalibrasi 80 mm yang sudah dipakai.
+5. Pada Jenis Uji Cetak, pilih Grand Total - Font Size.
+6. Klik Test Print, periksa antrean, lalu klik Kirim Uji Cetak sekali.
+7. Bandingkan A Native Bold, B Bitmap +2 pt, C +3 pt, dan D +4 pt pada kertas.
+8. Catat ketajaman, tebal huruf, keterbacaan angka, rata kanan, clipping,
+   dan hierarki terhadap Subtotal serta Bayar. Foto atau scan seluruh struk.
+Gunakan kertas, speed, dan density yang biasa dipakai. Profil raster 203 dpi.
+Tinggi tinta Font A dan pilihan ukuran akhir ditentukan dari hasil cetak fisik.
+
+UJI NATIVE FONT & KALIBRASI iWARE J82BT
 Buka Manna Print Helper dari Start, lalu klik Printer Settings.
 - Pilih nama antrean printer iware yang sebenarnya. Gunakan printer, kertas
   80 mm, kecepatan dan density yang sama untuk semua percobaan.
 - Pilih JasperReports. Klik Test Print dan konfirmasi printer di dialog
   Windows untuk mendapat struk pembanding Roboto Mono.
-- Pilih Native ESC/POS dan Font A. Biarkan pemotong kertas nonaktif pada
+- Pilih Native ESC/POS, Font A, dan Jenis Uji Cetak Native Font & Kalibrasi.
+  Biarkan pemotong kertas nonaktif pada
   percobaan pertama. Klik Test Print, periksa antrean, lalu Kirim Uji Cetak.
 - Bandingkan blok Font A/B Normal, Bold, Double Height, Double Height + Bold,
   dan Double Width. Periksa digit, nama panjang, nominal, dan tabel.

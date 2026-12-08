@@ -1,4 +1,4 @@
-# Manna Print Helper 1.0.5
+# Manna Print Helper 1.0.6
 
 On-demand Windows 11 x64 protocol handler for Manna POS. Bundles Java 17,
 JasperReports 7.0.8, JasperViewer, Roboto Mono and the supplied Manna logo.
@@ -6,7 +6,7 @@ No always-on service, local HTTP listener, database login or browser cookie.
 
 ## User installation
 
-The stable GitHub release is `print-helper-v1.0.2`. The 1.0.5 Windows package
+The stable GitHub release is `print-helper-v1.0.2`. The 1.0.6 Windows package
 is a workflow artifact for testing. Use the ZIP and checksum provided together,
 extract all files, and double-click `Install.cmd`.
 Installation is per Windows user under `%LOCALAPPDATA%\MannaPrintHelper\app`.

@@ -8,10 +8,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import javax.imageio.ImageIO;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
+import javax.swing.JRadioButton;
 import javax.swing.SwingUtilities;
 import net.sf.jasperreports.engine.JasperPrint;
 
@@ -35,6 +38,11 @@ final class HelperSelfTest {
         var page = DiagnosticPrint.nativePage(settings);
         Files.writeString(out.resolve("diagnostic-layout.txt"), String.join("\n", page.lines()));
         ImageIO.write(page.logo(), "png", out.resolve("diagnostic-logo.png").toFile());
+        var grandTotal = GrandTotalDiagnostic.build(settings);
+        Files.writeString(out.resolve("grand-total-metrics.tsv"), grandTotal.metrics());
+        for (var sample : grandTotal.samples()) {
+            ImageIO.write(sample.line().bitmap(), "png", out.resolve("grand-total-" + sample.letter() + ".png").toFile());
+        }
         net.sf.jasperreports.engine.JasperExportManager.exportReportToPdfFile(
             DiagnosticPrint.jasperComparison(), out.resolve("diagnostic-jasper.pdf").toString());
 
@@ -66,20 +74,20 @@ final class HelperSelfTest {
                 Thread.sleep(100);
             }
             screenshot(robot, dialog.get(), out.resolve("printer-settings.png"));
-            SwingUtilities.invokeLater(() -> button(dialog.get(), "Test Print").doClick());
-            for (int retry = 0; retry < 50; retry++) {
-                SwingUtilities.invokeAndWait(() -> {
-                    for (Window child : dialog.get().getOwnedWindows()) {
-                        if (child instanceof JDialog candidate && child.isShowing()
-                                && candidate.getTitle().equals("Uji Cetak Native ESC/POS")) preview.set(candidate);
-                    }
-                });
-                if (preview.get() != null) break;
-                if (retry == 49) throw new IllegalStateException("Native confirmation did not open");
-                Thread.sleep(100);
-            }
-            screenshot(robot, preview.get(), out.resolve("diagnostic-preview.png"));
-            SwingUtilities.invokeAndWait(() -> button(preview.get(), "Kembali").doClick());
+            captureConfirmation(robot, dialog.get(), preview, out.resolve("diagnostic-preview.png"));
+            SwingUtilities.invokeAndWait(() -> {
+                JComboBox<?> kind = control(dialog.get(), JComboBox.class,
+                    combo -> combo.getItemCount() > 0 && combo.getItemAt(0) == DiagnosticPrint.Kind.CALIBRATION);
+                if (kind == null || !kind.isShowing() || kind.getSelectedItem() != DiagnosticPrint.Kind.CALIBRATION) {
+                    throw new IllegalStateException("Native calibration should be the initial test");
+                }
+                control(dialog.get(), JRadioButton.class, radio -> radio.getText().startsWith("JasperReports")).doClick();
+                if (kind.isShowing()) throw new IllegalStateException("Test type was shown on JasperReports");
+                control(dialog.get(), JRadioButton.class, radio -> radio.getText().equals("Native ESC/POS")).doClick();
+                kind.setSelectedItem(DiagnosticPrint.Kind.GRAND_TOTAL);
+            });
+            screenshot(robot, dialog.get(), out.resolve("printer-settings-grand-total.png"));
+            captureConfirmation(robot, dialog.get(), preview, out.resolve("grand-total-preview.png"));
             if (!config.load().settings().equals(settings)) throw new IllegalStateException("Diagnostic changed saved settings");
         } finally {
             SwingUtilities.invokeAndWait(() -> {
@@ -90,14 +98,38 @@ final class HelperSelfTest {
         }
         return "Winspool loaded; Windows queues enumerated=" + installedQueues + "\n"
             + "Local settings round-trip verified; diagnostic bytes prepared=" + page.data().length
+            + "; Grand Total bytes prepared=" + grandTotal.page().data().length
             + "; no physical print submitted";
     }
 
+    private static void captureConfirmation(Robot robot, PrinterSettingsDialog settings,
+                                            AtomicReference<JDialog> preview, Path output) throws Exception {
+        preview.set(null);
+        SwingUtilities.invokeLater(() -> button(settings, "Test Print").doClick());
+        for (int retry = 0; retry < 50; retry++) {
+            SwingUtilities.invokeAndWait(() -> {
+                for (Window child : settings.getOwnedWindows()) {
+                    if (child instanceof JDialog candidate && child.isShowing()
+                            && candidate.getTitle().equals("Uji Cetak Native ESC/POS")) preview.set(candidate);
+                }
+            });
+            if (preview.get() != null) break;
+            if (retry == 49) throw new IllegalStateException("Native confirmation did not open");
+            Thread.sleep(100);
+        }
+        screenshot(robot, preview.get(), output);
+        SwingUtilities.invokeAndWait(() -> button(preview.get(), "Kembali").doClick());
+    }
+
     private static JButton button(Component component, String name) {
-        if (component instanceof JButton button && name.equals(button.getText())) return button;
+        return control(component, JButton.class, button -> name.equals(button.getText()));
+    }
+
+    private static <T extends Component> T control(Component component, Class<T> type, Predicate<T> matches) {
+        if (type.isInstance(component) && matches.test(type.cast(component))) return type.cast(component);
         if (component instanceof Container parent) {
             for (Component child : parent.getComponents()) {
-                JButton found = button(child, name);
+                T found = control(child, type, matches);
                 if (found != null) return found;
             }
         }

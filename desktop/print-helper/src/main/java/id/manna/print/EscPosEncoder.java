@@ -16,9 +16,10 @@ final class EscPosEncoder {
     static final int ESC = 0x1b, GS = 0x1d;
     private final EscPosProfile profile;
     private final ByteArrayOutputStream output = new ByteArrayOutputStream();
-    private final List<String> preview = new ArrayList<>();
+    private final List<PreviewLine> preview = new ArrayList<>();
 
     enum Align { LEFT, CENTER, RIGHT }
+    record PreviewLine(String text, Style style) {}
     enum Style {
         NORMAL(1, 1, false), BOLD(1, 1, true), DOUBLE_HEIGHT(1, 2, false),
         DOUBLE_HEIGHT_BOLD(1, 2, true), DOUBLE_WIDTH(2, 1, false);
@@ -41,7 +42,8 @@ final class EscPosEncoder {
     }
 
     byte[] bytes() { return output.toByteArray(); }
-    List<String> previewLines() { return List.copyOf(preview); }
+    List<String> previewLines() { return preview.stream().map(PreviewLine::text).toList(); }
+    List<PreviewLine> styledPreviewLines() { return List.copyOf(preview); }
 
     private void command(int... values) {
         for (int value : values) output.write(value);
@@ -64,13 +66,13 @@ final class EscPosEncoder {
         mode(font, style);
         align(alignment);
         for (byte[] row : wrap(encode(profile.codePage(), text), capacity)) {
-            emitLine(row, capacity, alignment);
+            emitLine(row, capacity, alignment, style);
         }
         align(Align.LEFT);
         mode(EscPosProfile.Font.A, Style.NORMAL);
     }
 
-    private void emitLine(byte[] row, int capacity, Align alignment) {
+    private void emitLine(byte[] row, int capacity, Align alignment, Style style) {
         output.writeBytes(row);
         output.write('\n');
         int free = capacity - row.length;
@@ -79,7 +81,7 @@ final class EscPosEncoder {
             case CENTER -> free / 2;
             case RIGHT -> free;
         };
-        preview.add(" ".repeat(offset) + new String(row, profile.codePage().charset));
+        preview.add(new PreviewLine(" ".repeat(offset) + new String(row, profile.codePage().charset), style));
     }
 
     void columns(EscPosProfile.Font font, Style style, String left, String center, String right) {
@@ -102,7 +104,7 @@ final class EscPosEncoder {
         System.arraycopy(c, 0, row, startC, c.length);
         mode(font, style);
         align(Align.LEFT);
-        emitLine(row, width, Align.LEFT);
+        emitLine(row, width, Align.LEFT, style);
         mode(EscPosProfile.Font.A, Style.NORMAL);
     }
 
@@ -120,11 +122,22 @@ final class EscPosEncoder {
     }
 
     void logo(BufferedImage image) {
+        raster(image, Align.CENTER);
+        align(Align.LEFT);
+    }
+
+    void grandTotalRaster(BufferedImage image) {
+        mode(EscPosProfile.Font.A, Style.NORMAL);
+        raster(image, Align.LEFT);
+        mode(EscPosProfile.Font.A, Style.NORMAL);
+    }
+
+    private void raster(BufferedImage image, Align alignment) {
         int width = image.getWidth(), height = image.getHeight(), stride = (width + 7) / 8;
         if (stride * 8 > profile.contentDots() || height > 65535) {
-            throw new IllegalArgumentException("Logo melebihi area cetak.");
+            throw new IllegalArgumentException("Bitmap melebihi area cetak.");
         }
-        align(Align.CENTER);
+        align(alignment);
         command(GS, 'v', '0', 0, stride & 0xff, stride >> 8, height & 0xff, height >> 8);
         for (int y = 0; y < height; y++) {
             for (int group = 0; group < stride; group++) {
@@ -136,7 +149,6 @@ final class EscPosEncoder {
                 output.write(bits);
             }
         }
-        align(Align.LEFT);
     }
 
     static BufferedImage monochrome(BufferedImage logo, int maxWidth) {
