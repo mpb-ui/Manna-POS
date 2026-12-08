@@ -22,17 +22,17 @@ class GrandTotalDiagnosticTest {
     @TempDir Path temp;
 
     @Test void matchesReferencePitchAndIncreasesActualMonochromeInkHeightAtEachPointSize() throws Exception {
-        var render = GrandTotalRaster.load();
+        var render = HybridBitmapText.load();
         assertEquals("Roboto Mono Bold", render.fontName());
-        assertEquals(20, GrandTotalRaster.pointToDots(render.referencePoints()), .05);
-        assertEquals(5.6389, GrandTotalRaster.pointToDots(2), .0001);
-        assertEquals(8.4583, GrandTotalRaster.pointToDots(3), .0001);
-        assertEquals(11.2778, GrandTotalRaster.pointToDots(4), .0001);
+        assertEquals(20, HybridBitmapText.pointToDots(render.referencePoints()), .05);
+        assertEquals(5.6389, HybridBitmapText.pointToDots(2), .0001);
+        assertEquals(8.4583, HybridBitmapText.pointToDots(3), .0001);
+        assertEquals(11.2778, HybridBitmapText.pointToDots(4), .0001);
         int lastInk = render.render(EscPosProfile.J82BT_TEST, 0, GrandTotalDiagnostic.AMOUNT).glyphHeightDots();
         for (int offset : new int[]{2, 3, 4}) {
             var line = render.render(EscPosProfile.J82BT_TEST, offset, GrandTotalDiagnostic.AMOUNT);
             assertEquals(render.referencePoints() + offset, line.points());
-            assertEquals(GrandTotalRaster.Layout.SINGLE_LINE, line.layout());
+            assertEquals(HybridBitmapText.Layout.SINGLE_LINE, line.layout());
             assertEquals(1, line.bitmap().getColorModel().getPixelSize());
             assertEquals(576, line.bitmap().getWidth());
             assertEquals(line.glyphHeightDots(), actualInk(line.bitmap()).height);
@@ -43,15 +43,15 @@ class GrandTotalDiagnosticTest {
     }
 
     @Test void alignsLargeNominalsWithinTheCalibratedMarginsAndUsesExplicitFallbacks() throws Exception {
-        var render = GrandTotalRaster.load();
+        var render = HybridBitmapText.load();
         var profile = new EscPosProfile(509, 13, 19, 12, 9, EscPosProfile.CodePage.PC850);
         long[] amounts = {284_000, 12_500_000, 125_000_000, 1_250_000_000};
         assertEquals(List.of("Rp284.000", "Rp12.500.000", "Rp125.000.000", "Rp1.250.000.000"),
-            Arrays.stream(amounts).mapToObj(GrandTotalRaster::rupiah).toList());
+            Arrays.stream(amounts).mapToObj(HybridBitmapText::rupiah).toList());
         for (long amount : amounts) {
             for (int offset : new int[]{2, 3, 4}) {
                 var whole = render.render(EscPosProfile.J82BT_TEST, offset, amount);
-                assertEquals(GrandTotalRaster.Layout.SINGLE_LINE, whole.layout());
+                assertEquals(HybridBitmapText.Layout.SINGLE_LINE, whole.layout());
                 var line = render.render(profile, offset, amount);
                 assertNotNull(line.bitmap());
                 assertEquals(472, line.bitmap().getWidth());
@@ -70,12 +70,12 @@ class GrandTotalDiagnosticTest {
 
         var narrow = new EscPosProfile(311, 8, 6, 12, 9, EscPosProfile.CodePage.PC850);
         var split = render.render(narrow, 4, 1_250_000_000);
-        assertEquals(GrandTotalRaster.Layout.TWO_LINES, split.layout());
+        assertEquals(HybridBitmapText.Layout.TWO_LINES, split.layout());
         assertTrue(split.labelInk().getMaxY() < split.amountInk().y);
         assertSameInk(render.render(EscPosProfile.J82BT_TEST, 4, 1_250_000_000), split);
         var extreme = new EscPosProfile(200, 0, 0, 8, 8, EscPosProfile.CodePage.PC437);
         var nativeLine = render.render(extreme, 4, 1_250_000_000);
-        assertEquals(GrandTotalRaster.Layout.NATIVE_BOLD, nativeLine.layout());
+        assertEquals(HybridBitmapText.Layout.NATIVE_BOLD, nativeLine.layout());
         assertNull(nativeLine.bitmap());
         assertTrue(GrandTotalDiagnostic.build(settings(extreme, false)).page().lines().stream()
             .anyMatch(line -> line.contains("Fallback - Native A Bold")));
@@ -187,7 +187,7 @@ class GrandTotalDiagnosticTest {
         return bounds;
     }
 
-    private static void assertSameInk(GrandTotalRaster.Line reference, GrandTotalRaster.Line adjusted) {
+    private static void assertSameInk(HybridBitmapText.Line reference, HybridBitmapText.Line adjusted) {
         for (int group = 0; group < 2; group++) {
             Rectangle a = group == 0 ? reference.labelInk() : reference.amountInk();
             Rectangle b = group == 0 ? adjusted.labelInk() : adjusted.amountInk();

@@ -14,20 +14,28 @@ export const RECEIPT_FOOTER = {
   slogan: 'Print apa saja, di Manna aja!'
 };
 
+export const RECEIPT_SHOP = { name: 'Manna Print', address: 'Jl. Mangga Golek, Labuan Bajo', whatsapp: '082247299578' };
+
 const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const n = value => Number(value || 0).toLocaleString('id-ID', {maximumFractionDigits:4});
 const money = value => `<span class="thermal-money"><span>Rp</span><span>${n(value)}</span></span>`;
+const dateFormatter = new Intl.DateTimeFormat('id-ID', { day:'numeric', month:'short', year:'numeric',
+  hour:'2-digit', minute:'2-digit', hourCycle:'h23', timeZone:'Asia/Makassar' });
 export function thermalDate(value, short = false) {
   if (!value || !Number.isFinite(Date.parse(value))) return '—';
-  return new Intl.DateTimeFormat('id-ID', {day:'numeric',month:'short',...(!short ? {year:'numeric'} : {}),hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Makassar'}).format(new Date(value));
+  const { day, month, year, hour, minute } = Object.fromEntries(dateFormatter.formatToParts(new Date(value)).map(({ type, value }) => [type, value]));
+  return `${day} ${month}${short ? '' : ` ${year}`}, ${hour}:${minute}`;
 }
 const meta = (label, value, bold = false) => `<div class="thermal-meta-row"><span>${e(label)}</span><${bold ? 'strong' : 'span'}>${e(value || '—')}</${bold ? 'strong' : 'span'}></div>`;
+function documentMeta(label, value, bold = false) {
+  const tag = bold ? 'strong' : 'span';
+  return `<div class="thermal-meta-row"><${tag}>${e(label)}</${tag}><${tag}>:</${tag}><${tag}>${e(value || '—')}</${tag}></div>`;
+}
 const totalRow = (label, value, extra = '') => `<div class="thermal-total-row ${extra}"><span>${e(label)}</span>${money(value)}</div>`;
 const unique = values => [...new Set(values.filter(Boolean))];
 
 const specificationKey = value => String(value).toLocaleLowerCase('id-ID')
   .replace(/(\d)\s*[×x]\s*(?=\d)/g, '$1×').replace(/[^\p{L}\p{N}+×.,]+/gu, ' ').trim().replace(/ cm$/, '');
-const workSchedule = value => value && Number.isFinite(Date.parse(value)) ? `${thermalDate(value, true)} WITA` : '—';
 const itemDeadline = (item, fallback) => Object.hasOwn(item, 'deadline') ? item.deadline : fallback;
 
 function workSheetDetails(snapshot) {
@@ -70,7 +78,7 @@ export function thermalItemData(item, {work = false, deadline, showItemDeadline 
   for (const f of item.finishing || []) detail.push(work ? workFinishing(f) : `${f.name}${Number(f.units) > 1 ? ` × ${n(f.units)}` : ''}${f.note ? ` (${f.note})` : ''}`);
   if (item.templateDesign) detail.push(`Design Template ${item.templateDesign}`);
   else if (item.fileService?.id && item.fileService.id !== 'READY') detail.push(`${work ? String(item.fileService.name).replace(/^Biaya\s+/i,'') : item.fileService.name}${Number(item.fileService.quantity) > 1 ? ` × ${n(item.fileService.quantity)}` : ''}${item.fileService.note ? ` (${item.fileService.note})` : ''}`);
-  if (work && showItemDeadline) detail.push(`Deadline: ${workSchedule(itemDeadline(item, deadline))}`);
+  if (work && showItemDeadline) detail.push(`Deadline: ${thermalDate(itemDeadline(item, deadline))}`);
   const measured = work && ['sqm', 'linear_m'].includes(item.priceBasis);
   const tariffUnit = /^(m²|m2|m|m lari|meter lari)$/i.test(item.unitName || item.saleUnit || '');
   const purchase = measured && tariffUnit ? { ...item, unitName: undefined, saleUnit: undefined } : item;
@@ -127,9 +135,9 @@ export function invoiceReceiptHtml(order, payment = null, latestPayment = null) 
     + (p.depositAmount ? totalRow('Disimpan ke deposit',p.depositAmount) : '')
     + meta('Metode',p.method || '—') : meta('Metode','—');
   return `<article class="thermal-slip thermal-invoice">
-    <header class="thermal-shop"><img class="thermal-logo" src="/manna-receipt-logo.png" alt="Manna" width="210" height="34"><strong>Manna Print</strong><div>Jl. Mangga Golek, Labuan Bajo | WA: 082247299578</div></header>
+    <header class="thermal-shop"><img class="thermal-logo" src="/manna-receipt-logo.png" alt="Manna" width="210" height="34"><strong>${e(RECEIPT_SHOP.name)}</strong><div>${e(RECEIPT_SHOP.address)}</div><div>WA: ${e(RECEIPT_SHOP.whatsapp.replace(/^(\d{4})(\d{4})(\d{4})$/, '$1 $2 $3'))}</div></header>
     ${warning ? `<div class="thermal-warning">${e(warning)}</div>` : ''}
-    <div class="thermal-rule"></div><div class="thermal-meta">${meta('Nota',order.code)}${meta('Tanggal',thermalDate(order.createdAt)+' WITA')}${meta('Telp',order.phone)}${meta('Customer',order.customerName)}</div><div class="thermal-rule"></div>
+    <div class="thermal-rule"></div><div class="thermal-meta thermal-document-meta">${documentMeta('Nota',order.code)}${documentMeta('Tanggal',thermalDate(order.createdAt))}${documentMeta('Telp',order.phone)}${documentMeta('Customer',order.customerName)}</div><div class="thermal-rule"></div>
     <div class="thermal-items">${items ? receiptColumns + items : ''}</div>
     <div class="thermal-rule dashed"></div><section class="thermal-summary">
     ${v.discount || v.adjustment ? totalRow('Total Pesanan',v.gross) : ''}
@@ -153,10 +161,10 @@ export function workOrderData(order) {
   const items = (order.items || []).filter(item => item.stockTiming !== 'SALE' && needsProduction(item, item));
   const deadlines = items.map(item => itemDeadline(item, order.deadline));
   const separateDeadlines = new Set(deadlines.map(value => Date.parse(value))).size > 1;
-  const deadline = separateDeadlines ? 'Lihat per item' : workSchedule(items.length ? deadlines[0] : order.deadline);
+  const deadline = separateDeadlines ? 'Lihat per item' : thermalDate(items.length ? deadlines[0] : order.deadline);
   const warning = cancelled(order) ? 'PESANAN DIBATALKAN' : historyDraft(order) ? 'DRAFT · BELUM DIKONFIRMASI' : '';
   return { code: order.code, customerName: order.customerName || '—', phone: order.phone || '—',
-    date: workSchedule(order.createdAt), deadline, warning,
+    date: thermalDate(order.createdAt), deadline, warning,
     items: items.map(item => thermalItemData(item, { work: true, deadline: order.deadline, showItemDeadline: separateDeadlines })) };
 }
 
@@ -169,18 +177,13 @@ function workItemHtml(item) {
   </section>`;
 }
 
-function workMeta(label, value, bold = false) {
-  const tag = bold ? 'strong' : 'span';
-  return `<div class="thermal-meta-row"><${tag}>${label}</${tag}><${tag}>${e(value)}</${tag}></div>`;
-}
-
 export function workOrderHtml(order) {
   const data = workOrderData(order);
   const items = data.items.map(workItemHtml).join('');
   return `<article class="thermal-slip thermal-work-order">
     <header><div class="thermal-work-title"><span>${e(data.code)}</span><span>WORK ORDER</span></div><h1>${e(data.customerName)}</h1></header>
     ${data.warning ? `<div class="thermal-warning">${e(data.warning)}</div>` : ''}
-    <div class="thermal-work-meta">${workMeta('Tgl Order', data.date)}${workMeta('Deadline', data.deadline, true)}${workMeta('Telp', data.phone)}</div>
+    <div class="thermal-work-meta thermal-document-meta">${documentMeta('Tgl Order', data.date)}${documentMeta('Deadline', data.deadline, true)}${documentMeta('Telp', data.phone)}</div>
     ${items ? `<div class="thermal-work-items">${items}</div>` : ''}
   </article>`;
 }

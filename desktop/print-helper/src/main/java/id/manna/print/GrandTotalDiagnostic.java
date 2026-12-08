@@ -31,20 +31,20 @@ final class GrandTotalDiagnostic {
 
     private GrandTotalDiagnostic() {}
 
-    record Sample(char letter, int offset, int beforeLine, GrandTotalRaster.Line line) {}
+    record Sample(char letter, int offset, int beforeLine, HybridBitmapText.Line line) {}
 
     record Test(DiagnosticPrint.Page page, EscPosProfile profile, List<EscPosEncoder.PreviewLine> lines,
                 String fontName, double referencePoints, int referenceInkDots, List<Sample> samples) {
         String metrics() {
             var text = new StringBuilder(String.format(Locale.ROOT,
                 "DPI\t%d%nFont\t%s%nReference pt\t%.3f%nNative A proxy ink dots\t%d%n",
-                GrandTotalRaster.DPI, fontName, referencePoints, referenceInkDots));
+                HybridBitmapText.DPI, fontName, referencePoints, referenceInkDots));
             text.append("Variant\tPoints\tEm dots\tInk dots\tRaster width\tRaster height\tLayout\n");
             for (var sample : samples) {
                 var line = sample.line();
                 var bitmap = line.bitmap();
                 text.append(String.format(Locale.ROOT, "%c\t%.3f\t%.2f\t%d\t%d\t%d\t%s%n",
-                    sample.letter(), line.points(), GrandTotalRaster.pointToDots(line.points()),
+                    sample.letter(), line.points(), HybridBitmapText.pointToDots(line.points()),
                     line.glyphHeightDots(), bitmap == null ? 0 : bitmap.getWidth(),
                     bitmap == null ? 0 : bitmap.getHeight(), line.layout()));
             }
@@ -54,7 +54,7 @@ final class GrandTotalDiagnostic {
 
     static Test build(PrinterSettings settings) throws IOException {
         EscPosProfile profile = settings.profile();
-        var raster = GrandTotalRaster.load();
+        var raster = HybridBitmapText.load();
         var encoder = new EscPosEncoder(profile);
         var logo = DiagnosticPrint.logo(profile);
         encoder.logo(logo);
@@ -62,9 +62,9 @@ final class GrandTotalDiagnostic {
         encoder.line(A, NORMAL, CENTER, "Native Font A");
 
         String rule = "-".repeat(profile.columns(A, 1));
-        String amount = GrandTotalRaster.rupiah(AMOUNT);
+        String amount = HybridBitmapText.rupiah(AMOUNT);
         heading(encoder, rule, "A - NATIVE FONT A BOLD", amount);
-        encoder.columns(A, BOLD, GrandTotalRaster.LABEL, "", amount);
+        encoder.columns(A, BOLD, HybridBitmapText.LABEL, "", amount);
         encoder.columns(A, NORMAL, PAID, "", amount);
 
         var samples = new ArrayList<Sample>();
@@ -73,11 +73,11 @@ final class GrandTotalDiagnostic {
             heading(encoder, rule, letter + " - BITMAP BOLD +" + offset + " PT", amount);
             var line = raster.render(profile, offset, AMOUNT);
             int beforeLine = encoder.styledPreviewLines().size();
-            if (line.layout() == GrandTotalRaster.Layout.NATIVE_BOLD) {
+            if (line.layout() == HybridBitmapText.Layout.NATIVE_BOLD) {
                 encoder.line(A, NORMAL, LEFT, "Fallback - Native A Bold");
-                encoder.columns(A, BOLD, GrandTotalRaster.LABEL, "", amount);
+                encoder.columns(A, BOLD, HybridBitmapText.LABEL, "", amount);
             } else {
-                if (line.layout() == GrandTotalRaster.Layout.TWO_LINES) {
+                if (line.layout() == HybridBitmapText.Layout.TWO_LINES) {
                     encoder.line(A, NORMAL, LEFT, "Tata letak 2 baris");
                     beforeLine++;
                 }
@@ -112,7 +112,7 @@ final class GrandTotalDiagnostic {
         var details = new JTextArea(String.format(Locale.forLanguageTag("id-ID"),
             "Printer %s%nLebar %d dot · konten %d dot · profil %d dpi%n%s · acuan %.2f pt%n%s%n"
                 + "A adalah simulasi Font A Bold. Nilai bentuk dan ketajaman native dari hasil cetak fisik.",
-            queue, settings.printableDots(), settings.contentDots(), GrandTotalRaster.DPI,
+            queue, settings.printableDots(), settings.contentDots(), HybridBitmapText.DPI,
             test.fontName(), test.referencePoints(), String.join(" · ", sizes)));
         details.setFont(UIManager.getFont("Label.font"));
         details.setEditable(false);

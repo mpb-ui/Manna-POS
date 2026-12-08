@@ -13,17 +13,17 @@ test('SPK browser dan Helper menampilkan produksi lengkap dari invoice campuran 
   assert.ok(view.items.some(item => item.name === 'Mug Custom'));
   assert.deepEqual(printDocumentData(order, 'work-order'), { schemaVersion: 1, kind: 'work-order', ...view });
   assert.deepEqual(printDocumentData(order, 'work-order', undefined, [], 2), printDocumentData(order, 'work-order'));
-  assert.match(view.date, /6 Des, 10\.30 WITA/);
+  assert.equal(view.date, '6 Des 2026, 10:30');
   assert.equal(view.deadline, 'Lihat per item');
   assert.deepEqual(view.items.slice(0, 4).map(item => item.details.at(-1)), [
-    'Deadline: 7 Des, 10.00 WITA', 'Deadline: 7 Des, 14.00 WITA', 'Deadline: 7 Des, 14.00 WITA', 'Deadline: —'
+    'Deadline: 7 Des 2026, 10:00', 'Deadline: 7 Des 2026, 14:00', 'Deadline: 7 Des 2026, 14:00', 'Deadline: —'
   ]);
   assert.deepEqual(view.items[0].details.slice(0, 3), ['Cetak 1 Sisi', '+ Laminating A3 × 10 lembar', '+ Potong Pas Gambar × 10']);
   assert.equal(view.items[4].details.includes('Ukuran: 60 × 160 cm'), false);
   assert.ok(view.items[4].details.includes('PVC'));
   assert.equal(view.items[5].quantity, '2 lbr');
   assert.equal(view.items[7].quantity, '1.000 lbr');
-  assert.deepEqual(view.items[7].details, ['Cream', 'Deadline: 7 Des, 10.00 WITA']);
+  assert.deepEqual(view.items[7].details, ['Cream', 'Deadline: 7 Des 2026, 10:00']);
   assert.equal(view.items[2].note, '');
   assert.equal(view.items[0].note, order.items[0].productionNote);
 
@@ -34,7 +34,7 @@ test('SPK browser dan Helper menampilkan produksi lengkap dari invoice campuran 
     assert.ok(html.includes(detail), detail);
   }
   assert.equal((html.match(/<div class="thermal-work-note">/g) || []).length, 2);
-  assert.match(html, /<strong>Deadline<\/strong><strong>Lihat per item<\/strong>/);
+  assert.match(html, /<strong>Deadline<\/strong><strong>:<\/strong><strong>Lihat per item<\/strong>/);
   assert.match(html, /<strong>Catatan:<\/strong><div class="thermal-note">Jangan potong tepi putih\.\nSimpan di meja finishing\.<\/div>/);
   for (const content of [html, JSON.stringify(view)]) {
     assert.doesNotMatch(content, /Akrilik A4 Portrait|Map Plastik A4|Grand Total|Rp|subtotal|unitPrice|Bayar|Total objek/);
@@ -47,7 +47,7 @@ test('deadlines distinguish explicit blanks from inherited dates and compare the
   const one = { ...order.items[0], deadline: earlyDeadline };
   const equivalent = { ...order.items[1], deadline: '2026-12-07T10:00:00+08:00' };
   const shared = workOrderData({ ...order, deadline: lateDeadline, items: [one, equivalent] });
-  assert.equal(shared.deadline, '7 Des, 10.00 WITA');
+  assert.equal(shared.deadline, '7 Des 2026, 10:00');
   assert.ok(shared.items.every(item => item.details.every(detail => !detail.startsWith('Deadline:'))));
 
   const none = { ...order, items: [{ ...one, deadline: null, productionNote: '  \n ' }] };
@@ -57,7 +57,7 @@ test('deadlines distinguish explicit blanks from inherited dates and compare the
   assert.doesNotMatch(workOrderHtml(none), /thermal-work-note|Lihat per item/);
   const legacy = { ...one };
   delete legacy.deadline;
-  assert.equal(workOrderData({ ...order, items: [legacy] }).deadline, '7 Des, 10.00 WITA');
+  assert.equal(workOrderData({ ...order, items: [legacy] }).deadline, '7 Des 2026, 10:00');
 });
 
 test('SPK mempertahankan jumlah objek legacy, catatan panjang, dan instruksi template dari snapshot', () => {

@@ -92,19 +92,29 @@ Pada profil 576 dot, Rp284.000, Rp12.500.000, Rp125.000.000, dan Rp1.250.000.000
 
 Catat varian yang paling mudah dibaca, ketajaman dan ketebalan garis huruf, proporsi angka, rata kanan, jarak label ke nominal, serta hierarki terhadap Subtotal dan Bayar. Sertakan foto atau scan seluruh struk. Ukur tinggi tinta angka dari varian A dan B–D dengan penggaris kecil atau scan 600 dpi yang menyertakan ukuran acuan. Periksa feed dan posisi potong setelah footer. Jika status pengiriman tidak jelas, periksa antrean dan kertas sebelum mengirim ulang secara eksplisit.
 
-## Phase 2 setelah persetujuan Owner
+## Uji layout final 1.0.7
 
-Nota penjualan dan Work Order direncanakan memakai Native Font A ukuran 1×1. Mode eksperimental Double Height dan Double Width tetap tersedia pada uji kalibrasi.
+Owner memilih Font A Standard dan Option C setelah uji fisik 1.0.6. Renderer dokumen memakai Native Font A 1×1. Grand Total dan nama customer SPK berbagi raster 1-bit Roboto Mono Bold +3 pt. Pada profil 203 dpi, Option C setara **10,09 pt** atau **28,46 em dot**. Baris Grand Total Rp1.250.000 menghasilkan area tinta **27 dot** pada profil uji 576 dot.
 
-| Elemen Sales Receipt | Keputusan tipografi |
+| Bagian | Bentuk pada paket uji |
 | --- | --- |
-| Body, informasi invoice, spesifikasi, finishing, harga satuan, jumlah, additional charges, ringkasan pembayaran, footer | Native Font A Normal |
-| Nama toko, header kolom, nama produk, Subtotal, Total item, status Lunas / Belum Lunas, slogan | Native Font A Bold |
-| Grand Total | Menunggu pilihan Owner berdasarkan hasil fisik A–D |
+| Nota | Logo asli, nama toko satu kali, alamat, dan `WA: 0822 4729 9578` dengan rata tengah. Metadata rata kiri dengan titik dua sejajar dan tanggal `D MMM YYYY, HH:mm` dalam zona Asia/Makassar. |
+| Tabel nota | Harga satuan dan jumlah normal. Subtotal bold pada baris yang sama. Additional Charges tetap memakai indentasi dan Total item mengikuti payload. |
+| Grand Total | Label kiri dan nominal kanan. Profil sempit memakai dua baris Option C bila perlu. Native Bold menjadi fallback bila satu elemen pun tidak muat pada ukuran bitmap. |
+| Work Order | Nama customer memakai raster kiri dan wrap menurut metrik font. Deadline, judul SPK, nama produk, jumlah, dan label Catatan bold. Ukuran, roll, finishing, deadline per item, dan catatan berasal dari payload produksi. |
 
-Work Order memakai Native Font A. Nama customer, deadline, nama produk, jumlah produksi, dan label Catatan memakai Bold. Informasi lain memakai Normal.
+### Bitmap dan feed
 
-1. Bekukan profil J82BT yang sudah diuji. Terapkan spacing dan pilihan Grand Total setelah Owner menilai hasil cetak fisik.
-2. Tambahkan renderer nota dan Work Order yang mengonsumsi proyeksi server yang sama. Pertahankan tabel hybrid, additional charges Option B, total item kondisional, label pembayaran dan subjudul SPK. Jalankan validasi encoding dan layout sebelum membuat job RAW.
-3. Uji snapshot DP, pelunasan, transaksi batal, Deposit, QRIS, Transfer, Tunai, pajak dan diskon terhadap Browser dan JasperReports. Verifikasi detail produksi, deadline dan catatan panjang pada SPK.
-4. Setelah uji fisik dokumen dan approval, izinkan Print menggunakan engine lokal yang dipilih. Pertahankan dialog JasperReports, Browser Printing, kompatibilitas Helper lama dan pengiriman eksplisit per klik.
+Komando raster membawa dimensi gambar aktual dalam mode 1×1. Setelah raster, Helper mengembalikan alignment kiri dan mengirim `ESC J` sebanyak 12 unit vertikal setelah logo atau 6 unit setelah raster teks. Ini menambah sela pendek setelah feed yang dilakukan oleh komando raster. Spasi baris kembali ke standar sebelum teks berikutnya. Pada 203 dpi, perkiraan sela tambahannya sekitar 1,5 mm dan 0,75 mm. Ukur sela tersebut pada J82BT saat uji fisik. [Referensi raster](https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/gs_lv_0.html) · [Referensi feed](https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/esc_cj.html)
+
+### Pengujian dengan printer kasir
+
+1. Tutup Helper 1.0.6. Cocokkan SHA-256 ZIP 1.0.7 lalu ekstrak dan jalankan `Install.cmd`.
+2. Buka **Manna Print Helper** dari Start. Di **Printer Settings**, periksa antrean dan kalibrasi lokal yang terbawa dari versi lama.
+3. Pilih **Native ESC/POS**, **Font A — Standard** dan **80 mm** pada antrean printer yang menuju J82BT. Pertahankan paper, density, speed, dan profil sebelumnya.
+4. Pada **Jenis Uji Cetak**, pilih **Nota Penjualan — Layout Final**, periksa antrean melalui **Test Print**, lalu tekan **Kirim Uji Cetak** sekali.
+5. Ulangi untuk **Nota Penjualan — Nominal Besar**, **Work Order — Layout Final**, dan **Work Order — Nama Panjang**. Semua contoh menggunakan data sintetis lokal.
+6. Bandingkan Grand Total dengan hasil Option C. Periksa jarak logo, ketepatan titik dua, nominal besar, nama dan catatan panjang SPK, deadline, serta jumlah dan finishing pada kertas.
+7. Periksa feed dan lakukan satu uji cutter eksplisit jika didukung. Foto atau scan hasilnya bersama pengaturan printer. Periksa antrean dan hasil cetak sebelum mengulang job yang statusnya tidak pasti.
+
+Bentuk tinta Font A, sela raster, lebar aktual, cutter, dan kualitas nama multiline masih menunggu verifikasi fisik dokumen final. Pratinjau memakai raster aktual dan simulasi teks native. Helper uji menjaga Print transaksi memakai JasperReports dengan Windows Print Dialog. Browser Printing tetap tersedia, dan rilis berikutnya menunggu persetujuan Owner.

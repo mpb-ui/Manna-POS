@@ -17,9 +17,14 @@ final class EscPosEncoder {
     private final EscPosProfile profile;
     private final ByteArrayOutputStream output = new ByteArrayOutputStream();
     private final List<PreviewLine> preview = new ArrayList<>();
+    private final List<PreviewRaster> previewRasters = new ArrayList<>();
 
     enum Align { LEFT, CENTER, RIGHT }
-    record PreviewLine(String text, Style style) {}
+    record PreviewLine(String text, Style style, int boldFrom) {
+        PreviewLine(String text, Style style) { this(text, style, text.length()); }
+        boolean boldAt(int column) { return style.bold || column >= boldFrom; }
+    }
+    record PreviewRaster(int beforeLine, BufferedImage image, Align alignment, int feedDots) {}
     enum Style {
         NORMAL(1, 1, false), BOLD(1, 1, true), DOUBLE_HEIGHT(1, 2, false),
         DOUBLE_HEIGHT_BOLD(1, 2, true), DOUBLE_WIDTH(2, 1, false);
@@ -44,6 +49,7 @@ final class EscPosEncoder {
     byte[] bytes() { return output.toByteArray(); }
     List<String> previewLines() { return preview.stream().map(PreviewLine::text).toList(); }
     List<PreviewLine> styledPreviewLines() { return List.copyOf(preview); }
+    List<PreviewRaster> previewRasters() { return List.copyOf(previewRasters); }
 
     private void command(int... values) {
         for (int value : values) output.write(value);
@@ -73,7 +79,15 @@ final class EscPosEncoder {
     }
 
     private void emitLine(byte[] row, int capacity, Align alignment, Style style) {
-        output.writeBytes(row);
+        emitLine(row, capacity, alignment, style, row.length);
+    }
+
+    private void emitLine(byte[] row, int capacity, Align alignment, Style style, int boldFrom) {
+        output.write(row, 0, boldFrom);
+        if (boldFrom < row.length) {
+            command(ESC, 'E', 1);
+            output.write(row, boldFrom, row.length - boldFrom);
+        }
         output.write('\n');
         int free = capacity - row.length;
         int offset = switch (alignment) {
@@ -81,10 +95,14 @@ final class EscPosEncoder {
             case CENTER -> free / 2;
             case RIGHT -> free;
         };
-        preview.add(new PreviewLine(" ".repeat(offset) + new String(row, profile.codePage().charset), style));
+        preview.add(new PreviewLine(" ".repeat(offset) + new String(row, profile.codePage().charset), style, offset + boldFrom));
     }
 
     void columns(EscPosProfile.Font font, Style style, String left, String center, String right) {
+        columns(font, style, left, center, right, false);
+    }
+
+    void columns(EscPosProfile.Font font, Style style, String left, String center, String right, boolean boldRight) {
         byte[] a = encode(profile.codePage(), left);
         byte[] b = encode(profile.codePage(), center);
         byte[] c = encode(profile.codePage(), right);
@@ -94,7 +112,7 @@ final class EscPosEncoder {
                 || (b.length == 0 && a.length >= startC)) {
             line(font, style, Align.LEFT, left);
             if (!center.isEmpty()) line(font, style, Align.CENTER, center);
-            line(font, style, Align.RIGHT, right);
+            line(font, boldRight ? Style.BOLD : style, Align.RIGHT, right);
             return;
         }
         byte[] row = new byte[width];
@@ -104,9 +122,32 @@ final class EscPosEncoder {
         System.arraycopy(c, 0, row, startC, c.length);
         mode(font, style);
         align(Align.LEFT);
-        emitLine(row, width, Align.LEFT, style);
+        emitLine(row, width, Align.LEFT, style, boldRight && !style.bold ? startC : width);
         mode(EscPosProfile.Font.A, Style.NORMAL);
     }
+
+    void heading(Style style, String left, String right, boolean boldRight) {
+        var font = EscPosProfile.Font.A;
+        int room = profile.columns(font, 1) - encode(profile.codePage(), right).length - 1;
+        if (room < 1) {
+            columns(font, style, left, "", right, boldRight);
+            return;
+        }
+        var rows = wrap(encode(profile.codePage(), left), room);
+        columns(font, style, decode(rows.get(0)), "", right, boldRight);
+        for (int i = 1; i < rows.size(); i++) line(font, style, Align.LEFT, decode(rows.get(i)));
+    }
+
+    void prefixedLines(Style style, String prefix, String continuation, String value) {
+        var font = EscPosProfile.Font.A;
+        int room = profile.columns(font, 1) - encode(profile.codePage(), prefix).length;
+        var rows = wrap(encode(profile.codePage(), value), room);
+        for (int i = 0; i < rows.size(); i++) {
+            line(font, style, Align.LEFT, (i == 0 ? prefix : continuation) + decode(rows.get(i)));
+        }
+    }
+
+    private String decode(byte[] row) { return new String(row, profile.codePage().charset); }
 
     void spacing(int dots) {
         if (dots < 1 || dots > 255) throw new IllegalArgumentException("Jarak baris tidak valid.");
@@ -130,6 +171,16 @@ final class EscPosEncoder {
         mode(EscPosProfile.Font.A, Style.NORMAL);
         raster(image, Align.LEFT);
         mode(EscPosProfile.Font.A, Style.NORMAL);
+    }
+
+    void documentRaster(BufferedImage image, Align alignment, int feedDots) {
+        if (feedDots < 1 || feedDots > 255) throw new IllegalArgumentException("Feed bitmap tidak valid.");
+        mode(EscPosProfile.Font.A, Style.NORMAL);
+        raster(image, alignment);
+        align(Align.LEFT);
+        command(ESC, 'J', feedDots);
+        resetLineSpacing();
+        previewRasters.add(new PreviewRaster(preview.size(), image, alignment, feedDots));
     }
 
     private void raster(BufferedImage image, Align alignment) {
@@ -205,6 +256,7 @@ final class EscPosEncoder {
     }
 
     private static List<byte[]> wrap(byte[] text, int capacity) {
+        if (capacity < 1) throw new IllegalArgumentException("Area teks melebihi lebar cetak.");
         List<byte[]> lines = new ArrayList<>();
         int start = 0;
         while (text.length - start > capacity) {

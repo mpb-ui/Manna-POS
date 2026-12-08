@@ -26,6 +26,7 @@ import net.sf.jasperreports.engine.type.ScaleImageEnum;
 import net.sf.jasperreports.engine.type.VerticalTextAlignEnum;
 import net.sf.jasperreports.renderers.SimpleDataRenderer;
 
+import static id.manna.print.ThermalDocumentText.value;
 import static net.sf.jasperreports.engine.type.HorizontalTextAlignEnum.*;
 
 /** A measured 80 mm Jasper page with a 72 mm content area. */
@@ -70,10 +71,6 @@ public final class ReceiptRenderer {
         report.setTopMargin(11);
         report.setBottomMargin(11);
         report.addPage(page);
-    }
-
-    private static String value(JsonNode node, String key) {
-        return node.path(key).asText("");
     }
 
     private Font font(Weight weight, float size) {
@@ -156,10 +153,19 @@ public final class ReceiptRenderer {
         rule(dashed, 6, 7);
     }
 
-    private void meta(String label, String value, boolean bold) {
-        int left = text(label, LEFT, y, 55, BODY, Weight.MEDIUM, LEFT_ALIGN);
-        int right = text(value, LEFT + 60, y, WIDTH - 60, BODY, bold ? Weight.BOLD : Weight.MEDIUM, RIGHT);
-        y += Math.max(left, right) + 2;
+    private void metadata(JsonNode data, boolean work) {
+        var rows = ThermalDocumentText.metadata(data, work);
+        int labelCells = rows.stream().mapToInt(row -> row.label().length()).max().orElseThrow();
+        int cellWidth = (int) Math.ceil(width("0", Weight.MEDIUM, BODY));
+        int colonOffset = (labelCells + 1) * cellWidth;
+        int valueOffset = colonOffset + 2 * cellWidth;
+        for (var row : rows) {
+            Weight weight = row.bold() ? Weight.BOLD : Weight.MEDIUM;
+            int labelHeight = text(row.label(), LEFT, y, colonOffset, BODY, weight, LEFT_ALIGN);
+            text(":", LEFT + colonOffset, y, cellWidth + 1, BODY, weight, LEFT_ALIGN);
+            int valueHeight = text(row.value(), LEFT + valueOffset, y, WIDTH - valueOffset, BODY, weight, LEFT_ALIGN);
+            y += Math.max(labelHeight, valueHeight) + (work ? 3 : 2);
+        }
     }
 
     private static final HorizontalTextAlignEnum LEFT_ALIGN = HorizontalTextAlignEnum.LEFT;
@@ -202,8 +208,8 @@ public final class ReceiptRenderer {
         for (JsonNode detail : item.path("details")) paragraph(detail.asText(), BODY, Weight.MEDIUM, LEFT_ALIGN);
         if (!note.isEmpty()) paragraph("Catatan: " + note, BODY, Weight.MEDIUM, LEFT_ALIGN);
         y += 5;
-        columns(modern ? value(item, "unitPrice") : "—", value(item, "quantity"),
-            modern ? value(item, "productSubtotal") : value(item, "price").replaceFirst("^Rp[\\p{Zs}\\s]*", ""), false);
+        var prices = ThermalDocumentText.itemPrices(item, modern);
+        columns(prices.unitPrice(), value(item, "quantity"), prices.subtotal(), false);
         if (!modern || item.path("additionalCharges").isEmpty()) return;
         for (JsonNode charge : item.path("additionalCharges")) {
             y += 6;
@@ -222,12 +228,6 @@ public final class ReceiptRenderer {
         int left = text(leading, LEFT, y, WIDTH - rightWidth - 6, leftSize, weight, LEFT_ALIGN);
         int right = text(trailing, LEFT + WIDTH - rightWidth, y, rightWidth, rightSize, weight, RIGHT);
         y += Math.max(left, right);
-    }
-
-    private void workMeta(String label, String value, Weight weight) {
-        int left = text(label, LEFT, y, 56, BODY, weight, LEFT_ALIGN);
-        int right = text(value, LEFT + 62, y, WIDTH - 62, BODY, weight, RIGHT);
-        y += Math.max(left, right) + 3;
     }
 
     private void workNote(String note) {
@@ -260,9 +260,7 @@ public final class ReceiptRenderer {
         paragraph(value(data, "customerName"), 17.25f, Weight.BOLD, LEFT_ALIGN);
         paragraph(value(data, "warning"), BODY, Weight.BOLD, CENTER);
         rule(false, 9, 5);
-        workMeta("Tgl Order", value(data, "date"), Weight.MEDIUM);
-        workMeta("Deadline", value(data, "deadline"), Weight.BOLD);
-        workMeta("Telp", value(data, "phone"), Weight.MEDIUM);
+        metadata(data, true);
         JsonNode items = data.path("items");
         rule(false, 2, items.isEmpty() ? 0 : 9);
         boolean first = true;
@@ -304,24 +302,21 @@ public final class ReceiptRenderer {
     }
 
     public JasperPrint render(JsonNode data) throws Exception {
-        if (data.path("schemaVersion").asInt() != 1) throw new IOException("Versi dokumen tidak didukung");
-        if (!List.of("invoice", "payment", "work-order").contains(value(data, "kind"))) throw new IOException("Jenis dokumen tidak didukung");
-        boolean work = value(data, "kind").equals("work-order");
+        boolean work = ThermalDocumentText.isWorkOrder(data);
         boolean modern = data.path("receiptLayout").asInt() == 2;
         report.setName(value(data, "code") + (work ? "-WO" : "-Nota"));
         if (work) {
             workOrder(data);
         } else {
             logo();
-            paragraph(value(data, "shopName"), ITEM_NAME, Weight.BOLD, CENTER);
+            var shop = ThermalDocumentText.shop(data);
+            paragraph(shop.name(), ITEM_NAME, Weight.BOLD, CENTER);
             y += 2;
-            paragraph(value(data, "shopAddress"), SMALL, Weight.MEDIUM, CENTER);
+            paragraph(shop.address(), SMALL, Weight.MEDIUM, CENTER);
+            paragraph(shop.whatsapp(), SMALL, Weight.MEDIUM, CENTER);
             paragraph(value(data, "warning"), BODY, Weight.BOLD, CENTER);
             rule(false);
-            meta("Nota", value(data, "code"), false);
-            meta("Tanggal", value(data, "date"), false);
-            meta("Telp", value(data, "phone"), false);
-            meta("Customer", value(data, "customerName"), false);
+            metadata(data, false);
             rule(false);
             if (!data.path("items").isEmpty()) {
                 columns("HARGA", "JUMLAH", "SUBTOTAL", true);

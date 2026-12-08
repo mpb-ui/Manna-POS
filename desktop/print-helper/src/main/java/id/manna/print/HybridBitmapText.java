@@ -6,21 +6,31 @@ import java.awt.FontFormatException;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.font.FontRenderContext;
+import java.awt.font.GlyphVector;
+import java.awt.font.LineBreakMeasurer;
+import java.awt.font.TextAttribute;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.text.AttributedString;
+import java.text.Normalizer;
 import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
-/** One synthetic Grand Total line, drawn directly in printer dots. */
-final class GrandTotalRaster {
+/** Roboto Mono Bold composed directly in calibrated printer dots. */
+final class HybridBitmapText {
     static final int DPI = 203;
     static final String LABEL = "Grand Total";
+    static final int APPROVED_INCREASE_POINTS = 3;
     private static final int NATIVE_A_CELL_DOTS = 12;
     private static final int PADDING_DOTS = 1;
     private static final int SPLIT_GAP_DOTS = 3;
     private static final FontRenderContext DOTS = new FontRenderContext(null, false, true);
     private final Font bold;
     private final double referencePoints;
+
+    private record PositionedGlyphs(GlyphVector glyphs, int left, int baseline) {}
 
     enum Layout { SINGLE_LINE, TWO_LINES, NATIVE_BOLD }
 
@@ -31,16 +41,16 @@ final class GrandTotalRaster {
         }
     }
 
-    static GrandTotalRaster load() throws IOException {
-        try (var in = GrandTotalRaster.class.getResourceAsStream("/fonts/RobotoMono-Bold.ttf")) {
+    static HybridBitmapText load() throws IOException {
+        try (var in = HybridBitmapText.class.getResourceAsStream("/fonts/RobotoMono-Bold.ttf")) {
             if (in == null) throw new IOException("Font Roboto Mono Bold tidak ditemukan.");
-            return new GrandTotalRaster(Font.createFont(Font.TRUETYPE_FONT, in));
+            return new HybridBitmapText(Font.createFont(Font.TRUETYPE_FONT, in));
         } catch (FontFormatException error) {
             throw new IOException("Font Roboto Mono Bold tidak dapat dibaca.", error);
         }
     }
 
-    private GrandTotalRaster(Font bold) {
+    private HybridBitmapText(Font bold) {
         this.bold = bold;
         // Match Roboto Mono's digit advance to the J82BT's nominal Font A pitch.
         // The resulting glyph height is a digital estimate for the firmware font.
@@ -59,16 +69,20 @@ final class GrandTotalRaster {
     }
 
     Line render(EscPosProfile profile, int extraPoints, long amount) {
+        return total(profile, extraPoints, LABEL, rupiah(amount));
+    }
+
+    Line total(EscPosProfile profile, int extraPoints, String labelText, String amount) {
         double points = referencePoints + extraPoints;
-        Font font = bold.deriveFont((float) pointToDots(points));
-        var label = font.createGlyphVector(DOTS, LABEL);
-        var value = font.createGlyphVector(DOTS, rupiah(amount));
+        Font font = font(points);
+        var label = font.createGlyphVector(DOTS, safeText(font, labelText));
+        var value = font.createGlyphVector(DOTS, safeText(font, amount));
         Rectangle labelBounds = label.getPixelBounds(DOTS, 0, 0);
         Rectangle valueBounds = value.getPixelBounds(DOTS, 0, 0);
 
         // Raster rows are byte-aligned. Match the native columns' right edge
         // when there is space, while keeping all bytes inside the margins.
-        int width = profile.contentDots() / 8 * 8;
+        int width = rasterWidth(profile);
         int nativeRight = profile.columns(EscPosProfile.Font.A, 1) * profile.fontADots();
         int right = Math.min(width, nativeRight) - PADDING_DOTS;
         int available = right - PADDING_DOTS;
@@ -84,7 +98,60 @@ final class GrandTotalRaster {
         int valueBaseline = split ? PADDING_DOTS + labelBounds.height + SPLIT_GAP_DOTS - valueBounds.y : labelBaseline;
         int labelX = PADDING_DOTS - labelBounds.x;
         int valueX = right - valueBounds.width - valueBounds.x;
-        var image = new BufferedImage(width, inkHeight + 2 * PADDING_DOTS, BufferedImage.TYPE_BYTE_BINARY);
+        var image = paint(width, inkHeight + 2 * PADDING_DOTS,
+            List.of(new PositionedGlyphs(label, labelX, labelBaseline), new PositionedGlyphs(value, valueX, valueBaseline)));
+        labelBounds.translate(labelX, labelBaseline);
+        valueBounds.translate(valueX, valueBaseline);
+        return new Line(points, image, ink(image, labelBounds), ink(image, valueBounds),
+            split ? Layout.TWO_LINES : Layout.SINGLE_LINE);
+    }
+
+    BufferedImage customerName(EscPosProfile profile, String name) {
+        Font font = font(referencePoints + APPROVED_INCREASE_POINTS);
+        String text = safeText(font, name.isBlank() ? "—" : name);
+        if (text.isEmpty()) text = "—";
+        int width = rasterWidth(profile);
+        int available = width - 2 * PADDING_DOTS;
+        var attributed = new AttributedString(text);
+        attributed.addAttribute(TextAttribute.FONT, font);
+        var words = new LineBreakMeasurer(attributed.getIterator(), DOTS);
+        var rows = new ArrayList<PositionedGlyphs>();
+        int top = PADDING_DOTS;
+        while (words.getPosition() < text.length()) {
+            int start = words.getPosition();
+            int end = words.nextOffset(available);
+            GlyphVector glyphs;
+            Rectangle bounds;
+            do {
+                if (end <= start) throw new IllegalArgumentException("Nama customer melebihi lebar cetak.");
+                glyphs = font.createGlyphVector(DOTS, text.substring(start, end).strip());
+                bounds = glyphs.getPixelBounds(DOTS, 0, 0);
+                if (bounds.width > available) end = text.offsetByCodePoints(end, -1);
+            } while (bounds.width > available);
+            rows.add(new PositionedGlyphs(glyphs, PADDING_DOTS - bounds.x, top - bounds.y));
+            top += bounds.height + SPLIT_GAP_DOTS;
+            words.setPosition(end);
+        }
+        int height = top - SPLIT_GAP_DOTS + PADDING_DOTS;
+        if (height > 65535) throw new IllegalArgumentException("Nama customer melebihi tinggi bitmap.");
+        return paint(width, height, rows);
+    }
+
+    private Font font(double points) { return bold.deriveFont((float) pointToDots(points)); }
+
+    private static int rasterWidth(EscPosProfile profile) { return profile.contentDots() / 8 * 8; }
+
+    private static String safeText(Font font, String value) {
+        String text = Normalizer.normalize(value, Normalizer.Form.NFC)
+            .replaceAll("[\\p{Cc}\\p{Cf}\\p{Z}]+", " ").strip();
+        if (font.canDisplayUpTo(text) != -1) {
+            throw new IllegalArgumentException("Karakter bitmap tidak tersedia. Gunakan JasperReports untuk teks ini.");
+        }
+        return text;
+    }
+
+    private static BufferedImage paint(int width, int height, List<PositionedGlyphs> rows) {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_BYTE_BINARY);
         var graphics = image.createGraphics();
         try {
             graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
@@ -93,14 +160,9 @@ final class GrandTotalRaster {
             graphics.setColor(Color.WHITE);
             graphics.fillRect(0, 0, width, image.getHeight());
             graphics.setColor(Color.BLACK);
-            graphics.drawGlyphVector(label, labelX, labelBaseline);
-            graphics.drawGlyphVector(value, valueX, valueBaseline);
+            for (var row : rows) graphics.drawGlyphVector(row.glyphs(), row.left(), row.baseline());
         } finally { graphics.dispose(); }
-
-        labelBounds.translate(labelX, labelBaseline);
-        valueBounds.translate(valueX, valueBaseline);
-        return new Line(points, image, ink(image, labelBounds), ink(image, valueBounds),
-            split ? Layout.TWO_LINES : Layout.SINGLE_LINE);
+        return image;
     }
 
     private static Rectangle ink(BufferedImage bitmap, Rectangle area) {

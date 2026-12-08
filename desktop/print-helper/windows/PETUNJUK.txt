@@ -1,4 +1,4 @@
-MANNA PRINT HELPER 1.0.6 - Paket Uji Grand Total - Windows x64
+MANNA PRINT HELPER 1.0.7 - Paket Uji Nota dan Work Order Native - Windows x64
 
 PEMASANGAN / UPDATE
 Tutup jendela error dan JasperViewer versi lama sebelum memasang update.
@@ -25,18 +25,21 @@ Lakukan satu tes nota dan Work Order lengkap pada printer sebelum dipakai rutin.
 Jika printer berbunyi / menunjukkan error, periksa driver, kertas dan perangkat;
 pembukaan JasperViewer tidak menjamin penyelesaian gangguan fisik printer.
 
-UJI GRAND TOTAL iWARE J82BT
-1. Tutup Manna Print Helper 1.0.5 dan jalankan Install.cmd dari paket baru.
-2. Buka Manna Print Helper dari Start, lalu buka Printer Settings.
+UJI NOTA DAN WORK ORDER iWARE J82BT
+1. Tutup Helper 1.0.6, cocokkan SHA-256 paket 1.0.7, lalu jalankan Install.cmd.
+2. Buka Helper dari Start. Buka Printer Settings dan pastikan antrean tersimpan.
 3. Pilih Printer Kasir, Native ESC/POS, dan Font A - Standard.
-4. Pertahankan pengaturan Kalibrasi 80 mm yang sudah dipakai.
-5. Pada Jenis Uji Cetak, pilih Grand Total - Font Size.
-6. Klik Test Print, periksa antrean, lalu klik Kirim Uji Cetak sekali.
-7. Bandingkan A Native Bold, B Bitmap +2 pt, C +3 pt, dan D +4 pt pada kertas.
-8. Catat ketajaman, tebal huruf, keterbacaan angka, rata kanan, clipping,
-   dan hierarki terhadap Subtotal serta Bayar. Foto atau scan seluruh struk.
-Gunakan kertas, speed, dan density yang biasa dipakai. Profil raster 203 dpi.
-Tinggi tinta Font A dan pilihan ukuran akhir ditentukan dari hasil cetak fisik.
+4. Gunakan kalibrasi 80 mm, kertas, kecepatan, dan density yang sudah diuji.
+5. Pilih Nota Penjualan - Layout Final. Klik Test Print, periksa antrean,
+   lalu klik Kirim Uji Cetak sekali.
+6. Ulangi untuk Nota Penjualan - Nominal Besar, Work Order - Layout Final,
+   dan Work Order - Nama Panjang. Seluruh contoh memakai data sintetis.
+7. Periksa jarak logo ke nama toko, tiga baris header, titik dua sejajar,
+   ketajaman dan rata kanan Grand Total Option C, serta nama SPK yang utuh.
+8. Periksa catatan panjang, deadline per item, jumlah produksi, dan feed.
+   Lakukan satu uji cutter eksplisit jika didukung, lalu foto atau scan.
+Grand Total - Font Size tetap tersedia untuk pembanding Option C (+3 pt).
+Periksa printer dan antrean sebelum mengirim ulang bila status job belum jelas.
 
 UJI NATIVE FONT & KALIBRASI iWARE J82BT
 Buka Manna Print Helper dari Start, lalu klik Printer Settings.

@@ -22,7 +22,7 @@ import static id.manna.print.EscPosEncoder.Align.*;
 import static id.manna.print.EscPosEncoder.Style.*;
 import static id.manna.print.PrinterBackend.State.*;
 
-/** Synthetic, local Phase 1 diagnostics. Transaction printing never reaches this class. */
+/** Synthetic local diagnostics. Transaction printing never reaches this class. */
 final class DiagnosticPrint {
     private static final String TITLE = "MANNA PRINT - UJI FONT NATIVE";
     private static final String PRODUCT_1 = "Print A3+ AP150";
@@ -41,7 +41,11 @@ final class DiagnosticPrint {
 
     enum Kind {
         CALIBRATION("Native Font & Kalibrasi"),
-        GRAND_TOTAL("Grand Total — Font Size");
+        GRAND_TOTAL("Grand Total — Font Size"),
+        RECEIPT("Nota Penjualan — Layout Final"),
+        LARGE_RECEIPT("Nota Penjualan — Nominal Besar"),
+        WORK_ORDER("Work Order — Layout Final"),
+        LONG_WORK_ORDER("Work Order — Nama Panjang");
 
         private final String label;
 
@@ -56,12 +60,22 @@ final class DiagnosticPrint {
     DiagnosticPrint(PrinterBackend backend) { this.backend = backend; }
 
     static Confirmation confirmation(PrinterSettings settings, Kind kind) throws IOException {
-        if (kind == Kind.GRAND_TOTAL) {
-            var test = GrandTotalDiagnostic.build(settings);
-            return new Confirmation(test.page(), GrandTotalDiagnostic.preview(test, settings.printerName()));
-        }
-        Page test = nativePage(settings);
-        return new Confirmation(test, preview(test, settings.printerName()));
+        return switch (kind) {
+            case GRAND_TOTAL -> {
+                var test = GrandTotalDiagnostic.build(settings);
+                yield new Confirmation(test.page(), GrandTotalDiagnostic.preview(test, settings.printerName()));
+            }
+            case CALIBRATION -> {
+                Page test = nativePage(settings);
+                yield new Confirmation(test, preview(test, settings.printerName()));
+            }
+            case RECEIPT, LARGE_RECEIPT, WORK_ORDER, LONG_WORK_ORDER -> {
+                var document = NativeDocumentRenderer.render(NativeDocumentFixtures.data(kind), settings);
+                var lines = document.lines().stream().map(EscPosEncoder.PreviewLine::text).toList();
+                yield new Confirmation(new Page(document.data(), lines, null),
+                    NativeDocumentPreview.panel(document, settings.printerName()));
+            }
+        };
     }
 
     static Page nativePage(PrinterSettings settings) throws IOException {

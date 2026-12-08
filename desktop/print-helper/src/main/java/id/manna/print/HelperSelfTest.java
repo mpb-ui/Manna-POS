@@ -43,6 +43,19 @@ final class HelperSelfTest {
         for (var sample : grandTotal.samples()) {
             ImageIO.write(sample.line().bitmap(), "png", out.resolve("grand-total-" + sample.letter() + ".png").toFile());
         }
+        var documentKinds = List.of(DiagnosticPrint.Kind.RECEIPT, DiagnosticPrint.Kind.LARGE_RECEIPT,
+            DiagnosticPrint.Kind.WORK_ORDER, DiagnosticPrint.Kind.LONG_WORK_ORDER);
+        for (var kind : documentKinds) {
+            var nativeDocument = NativeDocumentRenderer.render(NativeDocumentFixtures.data(kind), settings);
+            String filename = "native-" + kind.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+            ImageIO.write(NativeDocumentPreview.image(nativeDocument), "png", out.resolve(filename + ".png").toFile());
+            Files.writeString(out.resolve(filename + ".txt"),
+                String.join("\n", nativeDocument.lines().stream().map(EscPosEncoder.PreviewLine::text).toList()));
+            for (int index = 0; index < nativeDocument.rasters().size(); index++) {
+                var raster = nativeDocument.rasters().get(index);
+                ImageIO.write(raster.image(), "png", out.resolve(filename + "-bitmap-" + (index + 1) + ".png").toFile());
+            }
+        }
         net.sf.jasperreports.engine.JasperExportManager.exportReportToPdfFile(
             DiagnosticPrint.jasperComparison(), out.resolve("diagnostic-jasper.pdf").toString());
 
@@ -88,6 +101,13 @@ final class HelperSelfTest {
             });
             screenshot(robot, dialog.get(), out.resolve("printer-settings-grand-total.png"));
             captureConfirmation(robot, dialog.get(), preview, out.resolve("grand-total-preview.png"));
+            for (var kind : List.of(DiagnosticPrint.Kind.RECEIPT, DiagnosticPrint.Kind.WORK_ORDER)) {
+                SwingUtilities.invokeAndWait(() ->
+                    control(dialog.get(), JComboBox.class, combo -> combo.getSelectedItem() instanceof DiagnosticPrint.Kind)
+                        .setSelectedItem(kind));
+                captureConfirmation(robot, dialog.get(), preview, out.resolve(
+                    kind == DiagnosticPrint.Kind.RECEIPT ? "native-receipt-dialog.png" : "native-work-order-dialog.png"));
+            }
             if (!config.load().settings().equals(settings)) throw new IllegalStateException("Diagnostic changed saved settings");
         } finally {
             SwingUtilities.invokeAndWait(() -> {
@@ -99,7 +119,7 @@ final class HelperSelfTest {
         return "Winspool loaded; Windows queues enumerated=" + installedQueues + "\n"
             + "Local settings round-trip verified; diagnostic bytes prepared=" + page.data().length
             + "; Grand Total bytes prepared=" + grandTotal.page().data().length
-            + "; no physical print submitted";
+            + "; final native examples=" + documentKinds.size() + "; no physical print submitted";
     }
 
     private static void captureConfirmation(Robot robot, PrinterSettingsDialog settings,

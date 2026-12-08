@@ -32,6 +32,42 @@ class ReceiptRendererTest {
   for(JRPrintElement e:r.getPages().get(0).getElements())if(e instanceof JRPrintText t)text.append(t.getFullText());
   assertTrue(text.toString().contains("WORK ORDER"));assertTrue(text.toString().contains("Kalender Dinding"));assertFalse(text.toString().contains("Rp"));assertFalse(text.toString().contains("Cashier"));assertFalse(text.toString().contains("Grand Total"));
  }
+ @Test void shopLinesAndMetadataShareAlignedColumnsInBothFallbackLayouts() throws Exception {
+  for (String kind : List.of("invoice", "work-order")) {
+   var doc = fixture().put("kind", kind).put("date", "8 Des 2026, 17.12 WITA")
+     .put("deadline", "9 Des 2026, 14.00 WITA")
+     .put("customerName", "PT Contoh Percetakan Nusantara Kantor Cabang Labuan Bajo");
+   var elements = new ReceiptRenderer().render(doc).getPages().get(0).getElements();
+   var fields = elements.stream().filter(JRPrintText.class::isInstance).map(JRPrintText.class::cast).toList();
+   var separators = fields.stream().filter(text -> text.getFullText().equals(":")).toList();
+   assertEquals(kind.equals("invoice") ? 4 : 3, separators.size());
+   assertEquals(1, separators.stream().map(JRPrintText::getX).distinct().count());
+   var date = findText(fields, "8 Des 2026, 17:12");
+   var phone = findText(fields, "1172");
+   assertEquals(HorizontalTextAlignEnum.LEFT, date.getHorizontalTextAlign());
+   assertEquals(HorizontalTextAlignEnum.LEFT, phone.getHorizontalTextAlign());
+   assertEquals(date.getX(), phone.getX());
+   if (kind.equals("invoice")) {
+    assertEquals(1, elements.stream().filter(JRPrintImage.class::isInstance).count());
+    assertEquals(1, fields.stream().filter(text -> text.getFullText().equals("Manna Print")).count());
+    int y = -1;
+    for (var text : List.of("Manna Print", "Jl. Mangga Golek, Labuan Bajo", "WA: 0822 4729 9578")) {
+     JRPrintText line = findText(fields, text);
+     assertEquals(text, line.getFullText());
+     assertEquals(HorizontalTextAlignEnum.CENTER, line.getHorizontalTextAlign());
+     assertTrue(line.getY() > y);
+     y = line.getY();
+    }
+    var customer = findText(fields, "PT Contoh");
+    assertEquals(date.getX(), customer.getX());
+    assertEquals(doc.path("customerName").asText(), customer.getFullText().replace('\n', ' '));
+   } else {
+    var deadline = findText(fields, "9 Des 2026, 14:00");
+    assertEquals(date.getX(), deadline.getX());
+    assertEquals("Roboto Mono Bold", deadline.getFontName());
+   }
+  }
+ }
  @Test void workOrderMeasuresFullWidthDetailsAndBorderForLongProductionNotes() throws Exception {
   ObjectNode doc = fixture();
   doc.put("kind", "work-order").put("customerName", "Koperasi Usaha Kreatif Labuan Bajo Cabang Komodo").put("deadline", "Lihat per item");
