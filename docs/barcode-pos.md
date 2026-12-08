@@ -11,6 +11,35 @@ Registrasi dan cetak label dapat dilakukan saat pengaturan OFF. Kode internal te
 
 Untuk produk satuan lama di **Akrilik** atau **Frame Foto** yang belum memiliki jenis produk, pilih **Jadikan Barang Dagangan** pada barisnya bila dijual siap pakai. SKU terhubung ke **Stok Bahan**. Masukkan saldo fisik jika stoknya belum tercatat, lalu daftarkan barcode.
 
+## Ukuran label Barang Dagangan
+
+- **Standard (40 × 30 mm)** menjadi pilihan awal. Label memuat Manna Print, nama, varian yang perlu dibedakan, garis dan nomor barcode, serta harga jika dipilih.
+- **Compact (35 × 13,5 mm)** menggunakan garis setinggi 5 mm dan margin atas serta bawah 2 mm. Gunakan untuk uji label kecil dengan kode internal Manna yang lolos validasi. Bila nama, varian, atau harga membutuhkan ruang tambahan, coba **Custom** 35 × 15, 40 × 20, atau 50 × 30 mm, mengikuti rekomendasi untuk label tersebut.
+- **Custom** menyesuaikan tata letak dengan ukuran dan format barcode. Ketik ukuran dalam milimeter dengan koma atau titik, misalnya `13,5` atau `13.5`. Mengedit Lebar atau Tinggi otomatis memilih Custom. Tampilan harga jual tetap opsional dan awalnya tidak dicentang.
+
+Setiap proses cetak memakai satu ukuran. Pratinjau menampilkan lembar pertama dan menghitung jumlah halaman untuk seluruh batch, hingga 2.000 label. Jika ada baris yang gagal validasi, dialog menunjukkan produk dan kodenya. Gunakan ukuran yang memenuhi seluruh kebutuhan atau cetak dalam batch terpisah.
+
+| Kertas | Standard | Compact |
+| --- | ---: | ---: |
+| A4 (210 × 297 mm) | 4 × 8 = 32 label | 5 × 18 = 90 label |
+| A3+ (329 × 483 mm) | 7 × 14 = 98 label | 8 × 30 = 240 label |
+
+Kapasitas memakai margin kertas 8 mm dan celah antarlabel 2 mm. Di dialog cetak browser, cocokkan jenis kertas dan pilih **100% / Ukuran aktual**. Matikan Fit to page atau pembesaran pada driver printer jika aktif, lalu ukur garis potong dengan penggaris sebelum mencetak banyak.
+
+### Format dan batas cetak
+
+Generator menggunakan JsBarcode untuk menentukan simbol dan jumlah modul aktual. Garis berupa SVG vektor dengan 12 modul putih di setiap sisi. Batas Code 128 Standard tetap 0,254 mm per modul dan tinggi 8 mm. EAN-13, EAN-8, dan UPC memakai pitch minimal 0,264 mm dengan tinggi sesuai format. Generator menyertakan garis penjaga EAN/UPC dalam tinggi SVG yang dihitung, sehingga rasio SVG sesuai dengan ukuran modul fisik. Kode pabrik yang membutuhkan ruang lebih besar dapat dicetak melalui Standard atau Custom yang lolos validasi.
+
+Contoh kode internal `MPP60598507` memiliki 123 modul dan total 147 modul setelah area putih. Lebar simbol 32,8 mm pada label 35 mm memberi pitch sekitar 0,223 mm dan area putih sekitar 2,68 mm per sisi. Batas uji 0,22 mm dan tinggi 5 mm hanya berlaku untuk kode internal Manna pada Compact atau Custom yang memerlukan ukuran kecil. Untuk contoh ini, label 32 × 15 mm ditolak dengan saran lebar minimal 34,6 mm.
+
+Pitch contoh setara sekitar 1,78 titik per modul pada 203 dpi, 2,64 pada 300 dpi, dan 5,27 pada 600 dpi. Printer meraster garis ke kisi titik fisiknya. Hasil scan juga dipengaruhi bahan, kontras, ketebalan garis, toleransi potong, dan lengkungan kemasan. Coba Standard atau Custom dengan lebar 40 mm jika pemindaian Compact kurang konsisten. Hasil pembacaan PDF bersifat verifikasi digital. Standard tetap menjadi pilihan awal sampai hasil cetak fisik disetujui Owner.
+
+### Uji Compact pada barang kecil
+
+1. Cetak PDF diagnostik pada kertas dan printer yang akan dipakai. Pilih skala 100%. Ukur label Compact 35 × 13,5 mm dan tinggi garis 5 mm. Periksa area putih setelah label dipotong.
+2. Bandingkan hasil sebelum ditempel, pada penghapus datar, bolpen dan spidol melengkung, serta kemasan plastik atau glossy. Coba orientasi berbeda pada barang silinder, beberapa sudut, dan jarak kerja biasa.
+3. Untuk setiap kondisi, pindai setidaknya 20 kali. Catat jumlah yang terbaca pada percobaan pertama, jumlah scan, dan kecocokan kode. Di staging atau data uji, cek produk, varian, serta kenaikan kuantitas saat kode yang sama dipindai kembali. Apabila tingkat keberhasilan kurang baik, coba ukuran lebih lebar atau lebih tinggi yang lolos validasi.
+
 ## Pemindaian dan stok
 
 - Gunakan mode **HID Keyboard** dengan akhiran **Enter**. Dari kategori mana pun, pindai ketika POS siap dan fokus berada di luar kolom input lain atau di pencarian produk. Jika perlu, masukkan nomor barcode di pencarian secara manual dan tekan Enter.
