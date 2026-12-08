@@ -168,9 +168,12 @@ test("Chromium Barcode POS: registrasi saat OFF, HID global, repricing, dialog, 
   await modal.getByText("5 label · Halaman 1/1").waitFor();
   assert.equal(await modal.getByLabel("Tampilkan harga jual").isChecked(), false);
   await modal.getByLabel("Lebar (mm)").fill("20");
-  await modal.getByRole("alert").getByText(/Perbesar label/).waitFor();
+  const invalidLabels = modal.getByRole("alert").getByRole("listitem");
+  await invalidLabels.first().waitFor();
+  assert.equal(await invalidLabels.count(), 3);
+  assert.ok((await invalidLabels.allTextContents()).every(message => message.includes("Perbesar label")));
   assert.equal(await modal.getByRole("button", { name: "Cetak Label", exact: true }).isDisabled(), true);
-  await modal.getByLabel("Lebar (mm)").fill("40");
+  await modal.getByLabel("Ukuran Label").selectOption("standard");
   await modal.getByText("5 label · Halaman 1/1").waitFor();
   await shot("05-pratinjau-label.png");
 

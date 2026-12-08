@@ -18,6 +18,8 @@ on:
       - 'public/order-history-ui.js'
       - 'public/order-summary.css'
       - 'public/pos-barcodes.css'
+      - 'public/pos-barcode-layout.js'
+      - 'public/pos-barcode-print.js'
       - 'public/pos-category-icons.js'
       - 'public/pos-home.js'
       - 'public/pos-search.*'
@@ -28,6 +30,7 @@ on:
       - 'public/print-finishing.js'
       - 'public/product-card.*'
       - 'public/product-configurator.css'
+      - 'public/product-configurator.js'
       - 'public/product-editor.js'
       - 'public/product-editor.css'
       - 'public/product-display-order.js'
@@ -43,13 +46,16 @@ on:
       - 'lib/customer-routes.js'
       - 'server.js'
       - 'scripts/stock-list-fixture.mjs'
+      - 'scripts/retail-barcode-print-fixture.mjs'
       - 'test/cancellation-review-browser.test.js'
       - 'test/finishing-order-shortcut-browser.test.js'
       - 'test/material-source-input-browser.test.js'
       - 'test/pos-sidebar-search-browser.test.js'
       - 'test/product-card-browser.test.js'
       - 'test/product-display-order-browser.test.js'
+      - 'test/pos-product-information-browser.test.js'
       - 'test/reports-dashboard-browser.test.js'
+      - 'test/retail-barcode-labels-browser.test.js'
       - 'test/stock-list-browser.test.js'
       - 'test/helpers/product-card-fixtures.js'
       - 'test/helpers/cancellation-review-fixture.js'
@@ -97,6 +103,18 @@ jobs:
           test/product-card-browser.test.js test/pos-sidebar-search-browser.test.js
           test/cancellation-review-browser.test.js test/stock-list-browser.test.js
           test/reports-dashboard-browser.test.js test/product-display-order-browser.test.js
+      - name: Check POS product information
+        if: ${{ !cancelled() }}
+        env:
+          TEST_PRODUCT_INFORMATION_BROWSER: ${{ matrix.engine }}
+          TEST_PRODUCT_INFORMATION_SCREENSHOTS: product-information-evidence
+        run: node --test test/pos-product-information-browser.test.js
+      - name: Check retail barcode label sizing and printing
+        if: ${{ !cancelled() }}
+        env:
+          TEST_RETAIL_LABEL_BROWSER: ${{ matrix.engine }}
+          TEST_RETAIL_LABEL_ARTIFACTS: retail-label-evidence
+        run: node --test test/retail-barcode-labels-browser.test.js
       - name: Check native source quantity control in Chrome
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
@@ -134,3 +152,13 @@ jobs:
         with:
           name: reports-${{ matrix.os }}
           path: ${{ env.TEST_REPORTS_SCREENSHOTS }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retail-labels-${{ matrix.os }}
+          path: retail-label-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-information-${{ matrix.os }}
+          path: product-information-evidence
