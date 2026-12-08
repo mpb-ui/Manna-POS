@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { startStockTestServer, stockTestLogin } from "./helpers/stock-scan-server.js";
 
 const executablePath = process.env.TEST_STOCK_SCAN_CHROME;
 const engine = process.env.TEST_RETAIL_LABEL_BROWSER || (executablePath ? "chromium" : "");
 const evidence = process.env.TEST_RETAIL_LABEL_ARTIFACTS;
 const routes = "/api/pos-barcodes";
-const fixture = fileURLToPath(new URL("../scripts/retail-barcode-print-fixture.mjs", import.meta.url));
+const fixture = new URL("../scripts/retail-barcode-print-fixture.mjs", import.meta.url).href;
 
 async function createProducts(owner) {
   const create = (sku, name, overrides) => owner.ok("/api/products", "POST", {
