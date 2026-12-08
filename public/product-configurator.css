@@ -9,8 +9,33 @@
 .product-config-dialog .configurator-head h2{margin:0 0 8px;font-size:24px;font-weight:800;line-height:30px;color:#17263C}
 .product-config-dialog .configurator-head p{margin:0;font-size:15px;font-weight:500;line-height:22px;color:#52627A}
 .product-config-dialog .detail-close{flex:0 0 32px;width:32px;height:32px;display:grid;place-items:center;padding:0;background:#F1F3F4;color:#52627A;border-radius:8px;font-size:24px;line-height:1}
-.product-config-dialog .configurator-body{padding:24px;display:flex;flex-direction:column;gap:20px;min-height:0;overflow-y:auto;scroll-padding:16px 145px;scrollbar-width:thin}
+.product-config-dialog .configurator-body{--configurator-section-gap:20px;padding:24px;display:flex;flex-direction:column;gap:var(--configurator-section-gap);min-height:0;overflow-y:auto;scroll-padding:16px 145px;scrollbar-width:thin}
 .product-config-dialog .configurator-body:has(+ .sticky-quantity-footer){scroll-padding:16px}
+.config-product-information {
+  display: grid;
+  flex: none;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  /* Include the body gap in the 20px separation from the next control. */
+  margin-bottom: calc(20px - var(--configurator-section-gap));
+  background: #E9F1FE;
+  border: 0;
+  border-radius: 8px;
+  font-family: var(--font-ui);
+  text-align: left;
+}
+.config-product-information-title { margin: 0; font-size: 12px; font-weight: 600; color: #0A68F4; }
+.config-product-information-content {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: #17263C;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .product-config-dialog :is([data-sheet-entry],[data-product-wholesale],[data-print-wholesale]):empty{display:none}
 .product-config{display:contents}
 .product-config h3{display:flex;align-items:center;gap:10px;margin:0;font-size:13px;font-weight:700;letter-spacing:.4px;line-height:20px;color:#17263C}
@@ -89,7 +114,7 @@
 .product-config-dialog .field>span,.product-config-dialog .quantity-field>span{font-size:14px;font-weight:600;line-height:17px;color:#17263C}
 .roll-dimensions input{height:44px;padding:0 36px 0 12px;border:1px solid #D7DFE9;border-radius:8px;font-size:16px;font-weight:600;color:#17263C}
 .roll-dimensions .input-with-unit>b{right:12px;font-size:12px;font-weight:500;color:#52627A}
-.outdoor-roll-dialog .configurator-body{gap:16px}
+.outdoor-roll-dialog .configurator-body{--configurator-section-gap:16px}
 .product-config-dialog .outdoor-auto-dimensions{width:100%;grid-template-columns:144px 144px 100px;gap:8px 12px}
 .product-config-dialog .outdoor-auto-size .field{gap:6px}
 .product-config-dialog .outdoor-auto-size .field>span,.product-config-dialog .outdoor-auto-size .quantity-field>span{font-size:12px;line-height:15px}
@@ -187,7 +212,7 @@
   background:#F1F3F4 url('./assets/print-config/imgX.svg') center no-repeat;
   font-size:0;
 }
-.print-config-dialog .configurator-body { gap:16px; scroll-padding:16px; }
+.print-config-dialog .configurator-body { --configurator-section-gap:16px; scroll-padding:16px; }
 .print-config-dialog .config-section { padding-bottom:16px; border-bottom:1px solid #D7DFE9; }
 .print-config-dialog .config-section-content { margin-top:12px; gap:12px; }
 .print-config-dialog .config-production-note { border:0; padding-top:16px; background:url('./assets/print-config/imgLine83.svg') left top repeat-x; }

@@ -60,7 +60,7 @@ import { currentRollCalculationVersion, supportsRollPlacement, supportsOutdoorPl
 import { hasPreviousLfCalculation, retainsLfDraftPrice } from "./lf-draft-pricing.js";
 import { rollConfigurationHtml, syncRollConfigurator, bindRollDetails } from "./roll-configurator.js";
 import { printFinishingInputs, printFinishingSections, readPrintFinishings, restorePrintFinishings, bindPrintFinishings } from "./print-finishing.js";
-import { configurationSections, configurationNotes, configurationActions, bindConfigurationNotes, usesStickyQuantityFooter } from "./product-configurator.js";
+import { configurationSections, productInformationHtml, configurationNotes, configurationActions, bindConfigurationNotes, usesStickyQuantityFooter } from "./product-configurator.js";
 import { designServiceAvailable, designServiceIssue } from './product-design-service.js';
 import { bindShirtStockSelection } from "./dtf-stock-selection.js";
 import { MAX_DTF_VARIANTS, dtfSizeSurcharge, dtfLinePrice, dtfWholesaleTier } from "./dtf-variants.js";
@@ -780,14 +780,11 @@ function configurationOptionsHtml(product, section, printConfig) {
   const options = printChoices + measurement + material + choices;
   const stickerPrice = product.a3Kind === "sticker" && product.a3Family
     ? `<p class="a3-sticker-price">${escapeHtml(product.category)} · ${rupiah.format(product.price)} ${escapeHtml(product.unitLabel || "/lembar")}</p>` : "";
-  const note = String(product.note || "");
-  const displayNote = supportsOutdoorAllowance(product) ? note.replace(/Minimum\s+1\s*[×x]\s*1\s*m\.?\s*/gi, "") : note;
-  const productNote = displayNote && !printConfig ? `<p class="product-note" id="product-note">${escapeHtml(displayNote)}</p>` : "";
   const wholesale = printConfig && (options || product.finishing?.length)
     ? '<div data-print-wholesale></div>' : '<div data-product-wholesale></div>';
   const calculatorKind = sheetCalculatorKind(product);
   const calculator = calculatorKind ? sheetCalculatorHtml(product, calculatorKind) : "";
-  const extra = stickerPrice + productNote + wholesale + calculator;
+  const extra = stickerPrice + wholesale + calculator;
   if (!options) return extra;
 
   let title = "PILIHAN VARIAN";
@@ -1594,7 +1591,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   const fixedSizePrices = (product.sizeVariants || []).map(size => spandukTemplatePrintPrice(product, size.width, size.length)).filter(price => price !== null);
   const unitLabel = product.id === 'fl-280-glossy' && printConfig ? '/m lari' : product.unitLabel;
   detail.innerHTML = `<div class="detail-head configurator-head"><div class="configurator-title"><span class="product-category">${escapeHtml(product.category)}</span><h2>${escapeHtml(product.name)}</h2><p>${fixedSizePrices.length ? `Mulai dari ${rupiah.format(Math.min(...fixedSizePrices))}` : !printConfig && discountActive(product) ? `<span class="discount-badge">DISKON</span> ${escapeHtml(discountLabel(product))}` : `${rupiah.format(product.price)} ${escapeHtml(unitLabel)}`}</p></div>${stickyQuantity && sheetCalculatorKind(product) ? '<div data-sheet-entry></div>' : ''}<button type="button" class="detail-close" aria-label="Tutup konfigurasi">×</button></div>
-    <div class="detail-body configurator-body">${designIssue ? `<p class="operation-error" role="status">${escapeHtml(designIssue)} Pilih Simpan Tanpa Biaya Design untuk memperbarui item ini.</p>` : ''}${productConfigurationHtml(product)}</div>${stickyQuantity ? configurationActions(quantitySelectorHtml(product)) : ''}`;
+    <div class="detail-body configurator-body">${designIssue ? `<p class="operation-error" role="status">${escapeHtml(designIssue)} Pilih Simpan Tanpa Biaya Design untuk memperbarui item ini.</p>` : ''}${productInformationHtml(product, escapeHtml)}${productConfigurationHtml(product)}</div>${stickyQuantity ? configurationActions(quantitySelectorHtml(product)) : ''}`;
   const saved = carryDraft || (editingLine ? {line:editingLine,fields:[],sheetDraft:cartSheetDraft(editingLine)} : configurationDrafts.get(product.id));
   if (saved) {
     if (product.dtfShirt) {

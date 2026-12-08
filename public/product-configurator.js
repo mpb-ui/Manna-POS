@@ -13,6 +13,15 @@ export function configurationSections() {
   };
 }
 
+export function productInformationHtml(product, escapeHtml) {
+  const note = String(product.note ?? "");
+  if (!note.trim()) return "";
+  return `<aside class="config-product-information" aria-labelledby="config-product-information-title">
+    <h3 id="config-product-information-title" class="config-product-information-title">Informasi Produk</h3>
+    <p class="config-product-information-content">${escapeHtml(note)}</p>
+  </aside>`;
+}
+
 export const usesStickyQuantityFooter = product => !product.dtfShirt;
 export const configurationNotes = () => '<label class="config-production-note"><textarea id="production-note" rows="1" aria-label="Catatan produksi (opsional)" placeholder="Catatan produksi (opsional)"></textarea></label>';
 export const configurationActions = (quantity = '') => `<div class="item-action-bar${quantity ? ' sticky-quantity-footer' : ''}">${quantity}
