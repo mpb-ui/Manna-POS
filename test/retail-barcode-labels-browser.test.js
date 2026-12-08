@@ -91,6 +91,9 @@ test("label eceran mendukung preset, ukuran desimal, validasi batch dan cetak sk
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
+  const barcodeScript = await page.request.get(base + "/vendor/jsbarcode-retail.min.js");
+  assert.equal(barcodeScript.status(), 200);
+  assert.match(barcodeScript.headers()["content-type"], /javascript/i);
   await page.goto(base);
   await page.locator("[data-view=master]").click();
   await page.locator("[data-master-tab=barcodes]").click();
@@ -115,7 +118,8 @@ test("label eceran mendukung preset, ukuran desimal, validasi batch dan cetak sk
     try {
       await dialog.locator('button[type="submit"]:enabled').waitFor();
     } catch (error) {
-      throw new Error("Label tidak siap. " + await warning.textContent(), { cause: error });
+      const feedback = [...await warning.allTextContents(), ...errors].filter(Boolean);
+      throw new Error("Label tidak siap. " + feedback.join(" · "), { cause: error });
     }
   };
   const open = async product => { await row(product).getByRole("button", { name: "Cetak Label", exact: true }).click(); await dialog.waitFor(); };

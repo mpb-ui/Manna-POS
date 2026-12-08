@@ -50,6 +50,7 @@ import { aggregateReport } from "./lib/reports.js";
 import { normalizeFinishingTiers, validateFinishingSource } from "./public/finishing-pricing.js";
 import { registerPayrollRoutes } from "./lib/payroll-routes.js";
 import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import { addCategory, renameCategory, deleteCategory, reorderCategories, categoryKey, materialCategoryLabels, savePic, deletePic } from "./lib/catalog-settings.js";
 import { allowedNextStatus, assertDesignServiceSelection, STATUS, STATUS_LABEL } from "./lib/domain.js";
@@ -1411,7 +1412,7 @@ app.get("/api/reports", requirePermission("reports.view"), async (req, res, next
 });
 
 app.get("/vendor/pdf-lib.min.js", (_req, res) => res.sendFile(new URL("./node_modules/pdf-lib/dist/pdf-lib.min.js", import.meta.url).pathname));
-app.get("/vendor/jsbarcode-retail.min.js", (_req, res) => res.sendFile(new URL("./node_modules/jsbarcode/dist/JsBarcode.all.min.js", import.meta.url).pathname));
+app.get("/vendor/jsbarcode-retail.min.js", (_req, res) => res.sendFile(fileURLToPath(new URL("./node_modules/jsbarcode/dist/JsBarcode.all.min.js", import.meta.url))));
 app.get(["/", "/index.html"], serveApp);
 app.use(express.static("public",{index:false,setHeaders(res,path){if(/\.(?:html|js|css)$/.test(path))res.set('Cache-Control','no-cache');}}));
 app.get("/{*path}", serveApp);
