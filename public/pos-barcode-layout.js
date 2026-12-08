@@ -156,7 +156,7 @@ export function planRetailLabel(row, entry, symbol, size, price, measure) {
     throw new Error("Perbesar lebar label untuk menampilkan harga jual.");
   }
 
-  const codeLine = Math.max(adaptive ? 2.05 : 2.22, measure(entry.code, codeFont).height);
+  const codeLine = Math.max(adaptive ? 1.85 : 2.22, measure(entry.code, codeFont).height);
   const priceLine = price ? Math.max(2.22, measure(price, priceFont).height) : 0;
   const variantSpace = variant ? variant.lines.length * variant.lineHeight : 0;
   const textHeight = name.lines.length * name.lineHeight + variantSpace + codeLine;

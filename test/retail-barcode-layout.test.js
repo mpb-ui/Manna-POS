@@ -35,6 +35,11 @@ test("hanya barcode internal Manna memakai pitch percobaan berdasarkan jumlah mo
   const fitted = planRetailLabel(envelope, internal, symbol, { preset: "compact", width: 35, height: 13.5 }, "", tallGlyphs);
   assert.equal(fitted.name.size, 6);
   assert.equal(fitted.bars.height, 5);
+  const hintedGlyphs = (text, font) => text === envelope.name ? { width: 32.25, height: 2.38 } : measure(text, font);
+  const hinted = planRetailLabel(envelope, internal, symbol, { preset: "compact", width: 35, height: 13.5 }, "", hintedGlyphs);
+  assert.equal(hinted.name.size, 6.4);
+  assert.equal(hinted.codeLine, 1.85);
+  assert.equal(hinted.bars.height, 5);
   assert.throws(() => plan("custom", 32, 15), /minimal 34,6 mm/);
   const standard = plan("standard", 40, 30);
   assert.ok(standard.bars.width / symbol.modules >= 0.254);
