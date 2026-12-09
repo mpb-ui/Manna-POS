@@ -74,6 +74,11 @@ final class HybridBitmapText {
     }
 
     Line total(EscPosProfile profile, int extraPoints, String labelText, String amount) {
+        return total(profile, EscPosProfile.Font.A, extraPoints, labelText, amount);
+    }
+
+    Line total(EscPosProfile profile, EscPosProfile.Font nativeFont, int extraPoints,
+               String labelText, String amount) {
         double points = referencePoints + extraPoints;
         Font font = font(points);
         var label = font.createGlyphVector(DOTS, safeText(font, labelText));
@@ -84,14 +89,14 @@ final class HybridBitmapText {
         // Raster rows are byte-aligned. Match the native columns' right edge
         // when there is space, while keeping all bytes inside the margins.
         int width = rasterWidth(profile);
-        int nativeRight = profile.columns(EscPosProfile.Font.A, 1) * profile.fontADots();
+        int nativeRight = profile.columns(nativeFont, 1) * profile.pitch(nativeFont);
         int right = Math.min(width, nativeRight) - PADDING_DOTS;
         int available = right - PADDING_DOTS;
         if (Math.max(labelBounds.width, valueBounds.width) > available) {
             return new Line(points, null, new Rectangle(), new Rectangle(), Layout.NATIVE_BOLD);
         }
 
-        boolean split = labelBounds.width + profile.fontADots() + valueBounds.width > available;
+        boolean split = labelBounds.width + profile.pitch(nativeFont) + valueBounds.width > available;
         int top = Math.min(labelBounds.y, valueBounds.y);
         int bottom = Math.max(labelBounds.y + labelBounds.height, valueBounds.y + valueBounds.height);
         int inkHeight = split ? labelBounds.height + SPLIT_GAP_DOTS + valueBounds.height : bottom - top;

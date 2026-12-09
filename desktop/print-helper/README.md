@@ -1,4 +1,4 @@
-# Manna Print Helper 1.0.6
+# Manna Print Helper 1.0.9
 
 On-demand Windows 11 x64 protocol handler for Manna POS. Bundles Java 17,
 JasperReports 7.0.8, JasperViewer, Roboto Mono and the supplied Manna logo.
@@ -6,20 +6,30 @@ No always-on service, local HTTP listener, database login or browser cookie.
 
 ## User installation
 
-The stable GitHub release is `print-helper-v1.0.2`. The 1.0.6 Windows package
-is a workflow artifact for testing. Use the ZIP and checksum provided together,
-extract all files, and double-click `Install.cmd`.
-Installation is per Windows user under `%LOCALAPPDATA%\MannaPrintHelper\app`.
-It registers `mannaprint://` under HKCU; administrator rights are not needed.
-For an update, close existing helper/JasperViewer windows and run the new
-package's `Install.cmd` again. Java and Roboto Mono are bundled.
-Verify the unsigned ZIP's SHA256 against `SHA256SUMS.txt` before installing.
+For the 1.0.9 physical smoke test, use the Windows x64 installer and the separate
+staging kit from the same verified GitHub Actions run. The stable POS download
+continues to use the published installer during this test. Extract the installer
+ZIP and run `Install.cmd` on the cashier's Windows account. Close existing
+Helper windows before upgrading. Installation registers `mannaprint://` under
+HKCU and replaces the app files under `%LOCALAPPDATA%\MannaPrintHelper\app`.
+The installer preserves the versioned printer settings beside the app folder.
 
-POS buttons issue a short-lived, one-use print capability. The native application
-redeems it over HTTPS to the fixed Manna POS origin, renders a single JasperPrint
-page at 80 mm with about 72 mm content width, saves a temporary `.jrprint`, then
-opens JasperViewer. Clicking the native Print button opens the Windows printer
-dialog. No physical print is sent just by opening the preview.
+POS buttons issue a short-lived, one-use print capability. The Helper claims
+the structured document over HTTPS from the fixed Manna POS origin. The
+selected engine controls the preview and the Print action.
+
+- JasperReports opens JasperViewer and uses the Windows Print Dialog with
+  Roboto Mono. It is the initial engine on a fresh install and the safe default
+  if local settings cannot be read.
+- Native ESC/POS uses the saved queue, calibration, Font A or B and cutter
+  selection for transaction previews. The Print button sends the same encoded
+  document to the confirmed queue through Windows RAW. The browser receives
+  `opened` after the preview opens. Physical output is checked at the printer.
+
+A Native ESC/POS selection saved during diagnostics now also applies to
+transactions. Check Printer Settings before printing. Reopen a document after
+saving different settings. See the [activation and rollback guide](../../docs/native-escpos-activation.md)
+for the staging workflow and release gate.
 
 The document model is an explicit server projection, with financial fields
 omitted for Work Order. Payment proofs use transaction-time snapshots and all

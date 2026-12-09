@@ -6,44 +6,45 @@ import java.util.List;
 
 import static id.manna.print.EscPosEncoder.Align.*;
 import static id.manna.print.EscPosEncoder.Style.*;
-import static id.manna.print.EscPosProfile.Font.A;
 import static id.manna.print.ThermalDocumentText.value;
 
 /** The native counterpart of ReceiptRenderer. All amounts and production details come from the print payload. */
 final class NativeDocumentRenderer {
     private static final int WORK_ORDER_BITMAP_FEED_DOTS = 6;
     private final EscPosProfile profile;
+    private final EscPosProfile.Font font;
     private final EscPosEncoder encoder;
     private final HybridBitmapText bitmap;
 
-    record Document(EscPosProfile profile, byte[] data, List<EscPosEncoder.PreviewLine> lines,
+    record Document(EscPosProfile profile, EscPosProfile.Font font, byte[] data, List<EscPosEncoder.PreviewLine> lines,
                     List<EscPosEncoder.PreviewRaster> rasters, List<EscPosEncoder.PreviewFeed> feeds) {}
 
-    private NativeDocumentRenderer(EscPosProfile profile) throws IOException {
-        this.profile = profile;
-        encoder = new EscPosEncoder(profile);
+    private NativeDocumentRenderer(PrinterSettings settings) throws IOException {
+        profile = settings.profile();
+        font = settings.nativeFont();
+        encoder = new EscPosEncoder(profile, font);
         bitmap = HybridBitmapText.load();
     }
 
     static Document render(JsonNode data, PrinterSettings settings) throws IOException {
         boolean workOrder = ThermalDocumentText.isWorkOrder(data);
-        var renderer = new NativeDocumentRenderer(settings.profile());
+        var renderer = new NativeDocumentRenderer(settings);
         if (workOrder) renderer.workOrder(data);
         else renderer.receipt(data);
         var encoder = renderer.encoder;
         encoder.finish(settings.autoCutter());
-        return new Document(settings.profile(), encoder.bytes(), encoder.styledPreviewLines(),
+        return new Document(settings.profile(), settings.nativeFont(), encoder.bytes(), encoder.styledPreviewLines(),
             encoder.previewRasters(), encoder.previewFeeds());
     }
 
     private void line(EscPosEncoder.Style style, EscPosEncoder.Align alignment, String text) {
         if (!text.isEmpty()) {
-            for (String row : text.split("\\R", -1)) encoder.line(A, style, alignment, row);
+            for (String row : text.split("\\R", -1)) encoder.line(font, style, alignment, row);
         }
     }
 
     private void rule(boolean dashed) {
-        int width = profile.columns(A, 1);
+        int width = profile.columns(font, 1);
         line(NORMAL, LEFT, dashed ? "- ".repeat((width + 1) / 2).stripTrailing() : "-".repeat(width));
     }
 
@@ -70,7 +71,7 @@ final class NativeDocumentRenderer {
         metadata(data, false);
         rule(false);
         if (!data.path("items").isEmpty()) {
-            encoder.columns(A, BOLD, "HARGA", "JUMLAH", "SUBTOTAL");
+            encoder.columns(font, BOLD, "HARGA", "JUMLAH", "SUBTOTAL");
             rule(false);
         }
         boolean modern = data.path("receiptLayout").asInt() == 2;
@@ -84,15 +85,15 @@ final class NativeDocumentRenderer {
         for (var row : data.path("rows")) {
             String label = value(row, "label"), amount = value(row, "value");
             if (value(row, "style").equals("grand")) {
-                var total = bitmap.total(profile, HybridBitmapText.APPROVED_INCREASE_POINTS, label, amount);
+                var total = bitmap.total(profile, font, HybridBitmapText.APPROVED_INCREASE_POINTS, label, amount);
                 if (total.layout() == HybridBitmapText.Layout.NATIVE_BOLD) {
-                    encoder.columns(A, BOLD, label, "", amount);
+                    encoder.columns(font, BOLD, label, "", amount);
                     encoder.documentFeed(detailGap);
                 } else {
                     encoder.documentRaster(total.bitmap(), LEFT, detailGap);
                 }
             } else {
-                encoder.columns(A, NORMAL, label, "", amount);
+                encoder.columns(font, NORMAL, label, "", amount);
             }
         }
         for (var message : data.path("messages")) line(NORMAL, LEFT, message.asText());
@@ -121,14 +122,14 @@ final class NativeDocumentRenderer {
         String note = value(item, "note").strip();
         if (!note.isEmpty()) line(NORMAL, LEFT, "Catatan: " + note);
         var prices = ThermalDocumentText.itemPrices(item, modern);
-        encoder.columns(A, NORMAL, prices.unitPrice(), value(item, "quantity"), prices.subtotal(), true);
+        encoder.columns(font, NORMAL, prices.unitPrice(), value(item, "quantity"), prices.subtotal(), true);
         if (!modern || item.path("additionalCharges").isEmpty()) return;
         for (var charge : item.path("additionalCharges")) {
-            encoder.columns(A, NORMAL, "+ " + value(charge, "name").stripLeading(), "", value(charge, "subtotal"));
+            encoder.columns(font, NORMAL, "+ " + value(charge, "name").stripLeading(), "", value(charge, "subtotal"));
             for (String key : List.of("calculation", "note")) {
                 String detail = value(charge, key);
                 if (detail.isBlank()) continue;
-                for (String paragraph : detail.split("\\R", -1)) encoder.line(A, NORMAL, LEFT, paragraph.stripLeading());
+                for (String paragraph : detail.split("\\R", -1)) encoder.line(font, NORMAL, LEFT, paragraph.stripLeading());
             }
         }
     }

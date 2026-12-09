@@ -15,6 +15,7 @@ import java.util.List;
 final class EscPosEncoder {
     static final int ESC = 0x1b, GS = 0x1d;
     private final EscPosProfile profile;
+    private final EscPosProfile.Font baseFont;
     private final ByteArrayOutputStream output = new ByteArrayOutputStream();
     private final List<PreviewLine> preview = new ArrayList<>();
     private final List<PreviewRaster> previewRasters = new ArrayList<>();
@@ -40,7 +41,12 @@ final class EscPosEncoder {
     }
 
     EscPosEncoder(EscPosProfile profile) {
+        this(profile, EscPosProfile.Font.A);
+    }
+
+    EscPosEncoder(EscPosProfile profile, EscPosProfile.Font baseFont) {
         this.profile = profile;
+        this.baseFont = baseFont;
         command(ESC, '@');
         command(ESC, 't', profile.codePage().command);
         dimension('L', profile.leftMarginDots());
@@ -78,7 +84,7 @@ final class EscPosEncoder {
             emitLine(row, capacity, alignment, style);
         }
         align(Align.LEFT);
-        mode(EscPosProfile.Font.A, Style.NORMAL);
+        mode(baseFont, Style.NORMAL);
     }
 
     private void emitLine(byte[] row, int capacity, Align alignment, Style style) {
@@ -126,11 +132,11 @@ final class EscPosEncoder {
         mode(font, style);
         align(Align.LEFT);
         emitLine(row, width, Align.LEFT, style, boldRight && !style.bold ? startC : width);
-        mode(EscPosProfile.Font.A, Style.NORMAL);
+        mode(baseFont, Style.NORMAL);
     }
 
     void heading(Style style, String left, String right, boolean boldRight) {
-        var font = EscPosProfile.Font.A;
+        var font = baseFont;
         int room = profile.columns(font, 1) - encode(profile.codePage(), right).length - 1;
         if (room < 1) {
             columns(font, style, left, "", right, boldRight);
@@ -142,7 +148,7 @@ final class EscPosEncoder {
     }
 
     void prefixedLines(Style style, String prefix, String continuation, String value) {
-        var font = EscPosProfile.Font.A;
+        var font = baseFont;
         int room = profile.columns(font, 1) - encode(profile.codePage(), prefix).length;
         var rows = wrap(encode(profile.codePage(), value), room);
         for (int i = 0; i < rows.size(); i++) {
@@ -171,14 +177,14 @@ final class EscPosEncoder {
     }
 
     void grandTotalRaster(BufferedImage image) {
-        mode(EscPosProfile.Font.A, Style.NORMAL);
+        mode(baseFont, Style.NORMAL);
         raster(image, Align.LEFT);
-        mode(EscPosProfile.Font.A, Style.NORMAL);
+        mode(baseFont, Style.NORMAL);
     }
 
     void documentRaster(BufferedImage image, Align alignment, int feedDots) {
         if (feedDots < 0 || feedDots > 255) throw new IllegalArgumentException("Feed bitmap tidak valid.");
-        mode(EscPosProfile.Font.A, Style.NORMAL);
+        mode(baseFont, Style.NORMAL);
         raster(image, alignment);
         align(Align.LEFT);
         if (feedDots > 0) command(ESC, 'J', feedDots);

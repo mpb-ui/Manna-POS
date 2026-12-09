@@ -23,11 +23,11 @@ interface PrinterBackend {
         String message() {
             return switch (state) {
                 case NOT_SENT -> detail;
-                case FAILED_BEFORE_SUBMISSION -> "Uji cetak gagal sebelum data dikirim. " + detail;
-                case ACCEPTED -> "Dokumen uji diterima Windows Print Spooler"
+                case FAILED_BEFORE_SUBMISSION -> "Pengiriman gagal sebelum data dikirim. " + detail;
+                case ACCEPTED -> "Dokumen diterima Windows Print Spooler"
                     + (jobId == 0 ? ". " : " (job " + Integer.toUnsignedString(jobId) + "). ")
                     + "Periksa hasil fisik pada printer.";
-                case PARTIAL -> "Sebagian data uji dikirim. Periksa printer dan antrean sebelum mencetak ulang. " + detail;
+                case PARTIAL -> "Sebagian data dikirim. Periksa printer dan antrean sebelum mencetak ulang. " + detail;
                 case UNKNOWN -> "Status hasil cetak tidak dapat dipastikan. Periksa printer dan antrean sebelum mencetak ulang. " + detail;
             };
         }

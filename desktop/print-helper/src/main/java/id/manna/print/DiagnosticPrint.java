@@ -22,7 +22,7 @@ import static id.manna.print.EscPosEncoder.Align.*;
 import static id.manna.print.EscPosEncoder.Style.*;
 import static id.manna.print.PrinterBackend.State.*;
 
-/** Synthetic local diagnostics. Transaction printing never reaches this class. */
+/** Synthetic local diagnostics and the shared monochrome logo. */
 final class DiagnosticPrint {
     private static final String TITLE = "MANNA PRINT - UJI FONT NATIVE";
     private static final String PRODUCT_1 = "Print A3+ AP150";
@@ -71,7 +71,9 @@ final class DiagnosticPrint {
                 yield new Confirmation(test, preview(test, settings.printerName()));
             }
             case RECEIPT, LARGE_RECEIPT, PAYMENT_DP, WORK_ORDER, LONG_WORK_ORDER -> {
-                var document = NativeDocumentRenderer.render(NativeDocumentFixtures.data(kind), settings);
+                var reference = new PrinterSettings(settings.schemaVersion(), settings.printerName(), settings.printingEngine(),
+                    EscPosProfile.Font.A, settings.paperWidthMm(), settings.autoCutter(), settings.profile());
+                var document = NativeDocumentRenderer.render(NativeDocumentFixtures.data(kind), reference);
                 var lines = document.lines().stream().map(EscPosEncoder.PreviewLine::text).toList();
                 yield new Confirmation(new Page(document.data(), lines, null),
                     NativeDocumentPreview.panel(document, settings.printerName()));

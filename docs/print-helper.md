@@ -41,7 +41,7 @@ previous verified `Install.cmd` to roll a workstation back to 1.0.2.
 
 `/print-helper/status` accepts an acknowledgement after redemption. Authenticated
 GET `/api/print-jobs/:id` exposes status only to its creating session. All document
-and job responses use `Cache-Control: no-store`. Opened means JasperViewer opened;
+and job responses use `Cache-Control: no-store`. Opened means that Manna Print Helper opened a document preview;
 it does not mean the physical printer successfully printed. The POS does not mark
 payments, jobs or stock complete based on a print acknowledgement.
 

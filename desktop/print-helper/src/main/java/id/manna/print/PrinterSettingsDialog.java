@@ -72,7 +72,7 @@ final class PrinterSettingsDialog extends JDialog {
         addRow(body, heading("Printing Engine"));
         group(nativeEngine, jasperEngine);
         addRow(body, nativeEngine);
-        addRow(body, new JLabel("Font bawaan printer thermal untuk uji cetak."));
+        addRow(body, new JLabel("Font bawaan printer thermal untuk dokumen POS dan uji cetak."));
         addRow(body, jasperEngine);
         addRow(body, new JLabel("Font Roboto Mono melalui Windows Print Dialog."));
         nativeEngine.setSelected(original.printingEngine() == PrinterSettings.Engine.NATIVE);
@@ -93,7 +93,7 @@ final class PrinterSettingsDialog extends JDialog {
         var widths = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
         var narrow = new JRadioButton("58 mm");
         narrow.setEnabled(false);
-        narrow.setToolTipText("Phase 1 mendukung uji 80 mm.");
+        narrow.setToolTipText("Native ESC/POS mendukung kertas 80 mm.");
         var wide = new JRadioButton("80 mm", true);
         group(narrow, wide);
         widths.add(narrow);

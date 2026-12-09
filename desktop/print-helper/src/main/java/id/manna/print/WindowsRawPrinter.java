@@ -40,7 +40,7 @@ public final class WindowsRawPrinter implements PrinterBackend {
 
     @Structure.FieldOrder({"pDocName", "pOutputFile", "pDatatype"})
     public static class DocInfo extends Structure {
-        public WString pDocName = new WString("Manna Print Helper - Uji ESC/POS");
+        public WString pDocName = new WString("Manna Print Helper - ESC/POS");
         public WString pOutputFile;
         public WString pDatatype = new WString("RAW");
     }
@@ -118,7 +118,7 @@ public final class WindowsRawPrinter implements PrinterBackend {
 
     static Submission submit(Spooler api, String printer, byte[] data) {
         if (printer == null || printer.isBlank()) return new Submission(NOT_SENT, 0, "Pilih printer Windows terlebih dahulu.");
-        if (data.length == 0) return new Submission(NOT_SENT, 0, "Dokumen uji kosong.");
+        if (data.length == 0) return new Submission(NOT_SENT, 0, "Dokumen kosong.");
 
         var handle = new PointerByReference();
         boolean opened;

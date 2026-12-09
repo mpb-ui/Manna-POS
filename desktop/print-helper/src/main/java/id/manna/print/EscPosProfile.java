@@ -25,8 +25,10 @@ record EscPosProfile(int printableDots, int leftMarginDots, int rightMarginDots,
         return (int) Math.round(millimeters * DPI / 25.4);
     }
 
+    int pitch(Font font) { return font == Font.A ? fontADots : fontBDots; }
+
     int columns(Font font, int widthMultiplier) {
-        return contentDots() / ((font == Font.A ? fontADots : fontBDots) * widthMultiplier);
+        return contentDots() / (pitch(font) * widthMultiplier);
     }
 
     enum Font {

@@ -12,7 +12,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.UIManager;
 
-/** Exact bitmaps with simulated native cells for the preflight preview. */
+/** Exact bitmaps with simulated native cells for the preview. */
 final class NativeDocumentPreview {
     private static final int LINE_DOTS = 30, MARGIN_DOTS = 10;
 
@@ -21,7 +21,7 @@ final class NativeDocumentPreview {
     static JPanel panel(NativeDocumentRenderer.Document document, String queue) {
         BufferedImage image = image(document);
         var info = new JTextArea("Printer: " + queue
-            + "\nFont A Standard · " + document.profile().printableDots() + " dot · 80 mm"
+            + "\nFont " + document.font() + " · " + document.profile().printableDots() + " dot · 80 mm"
             + "\nTeks native disimulasikan. Periksa bentuk huruf, jarak bitmap, dan potongan pada cetak fisik.");
         info.setFont(UIManager.getFont("Label.font"));
         info.setEditable(false);
@@ -34,6 +34,7 @@ final class NativeDocumentPreview {
         var paper = new JLabel(new ImageIcon(image));
         paper.setVerticalAlignment(JLabel.TOP);
         var scroll = new JScrollPane(paper);
+        scroll.getVerticalScrollBar().setUnitIncrement(LINE_DOTS);
         scroll.setPreferredSize(new Dimension(Math.min(655, image.getWidth() + 24), Math.min(520, image.getHeight() + 4)));
         panel.add(scroll, BorderLayout.CENTER);
         return panel;
@@ -50,7 +51,7 @@ final class NativeDocumentPreview {
             graphics.setColor(Color.WHITE);
             graphics.fillRect(0, 0, paper.getWidth(), paper.getHeight());
             graphics.setColor(Color.BLACK);
-            int pitch = profile.fontADots();
+            int pitch = profile.pitch(document.font());
             Font normal = new Font(Font.MONOSPACED, Font.PLAIN, 1).deriveFont(pitch * 5f / 3);
             Font bold = normal.deriveFont(Font.BOLD);
             int left = MARGIN_DOTS + profile.leftMarginDots();

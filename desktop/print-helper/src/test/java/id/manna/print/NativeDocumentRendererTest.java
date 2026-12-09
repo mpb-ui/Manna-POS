@@ -15,8 +15,7 @@ class NativeDocumentRendererTest {
     private static final EscPosProfile PROFILE = EscPosProfile.J82BT_TEST;
 
     private static PrinterSettings settings(EscPosProfile profile, boolean cut) {
-        // Diagnostic rendering of final documents uses A without changing the saved B setting.
-        return new PrinterSettings(1, "Fixture", PrinterSettings.Engine.NATIVE, EscPosProfile.Font.B, 80, cut, profile);
+        return new PrinterSettings(1, "Fixture", PrinterSettings.Engine.NATIVE, EscPosProfile.Font.A, 80, cut, profile);
     }
 
     private static EscPosEncoder.PreviewLine row(NativeDocumentRenderer.Document document, String prefix) {
@@ -30,6 +29,23 @@ class NativeDocumentRendererTest {
         int width = expected.getWidth(), height = expected.getHeight();
         assertArrayEquals(expected.getRGB(0, 0, width, height, null, 0, width),
             rendered.getRGB(0, 0, width, height, null, 0, width));
+    }
+
+    @Test void honorsFontBWidthInNativeTextAndGrandTotalBaseline() throws Exception {
+        var profile = new EscPosProfile(536, 13, 16, 12, 9, EscPosProfile.CodePage.PC437);
+        var settings = new PrinterSettings(1, "Fixture", PrinterSettings.Engine.NATIVE, EscPosProfile.Font.B, 80, true, profile);
+        var data = NativeDocumentFixtures.data(RECEIPT);
+        var document = NativeDocumentRenderer.render(data, settings);
+        assertEquals(EscPosProfile.Font.B, document.font());
+        assertEquals(profile.columns(EscPosProfile.Font.B, 1), row(document, "Bayar").text().length());
+        assertEquals(profile.columns(EscPosProfile.Font.B, 1), row(document, "-----").text().length());
+        var grand = data.path("rows").get(0);
+        var expected = HybridBitmapText.load().total(profile, EscPosProfile.Font.B, 3,
+            grand.path("label").asText(), grand.path("value").asText());
+        samePixels(expected.bitmap(), document.rasters().get(1).image());
+        var rendered = java.util.HexFormat.of().formatHex(document.data());
+        assertTrue(rendered.contains("1b4d011b4500"), "Reset returns to Font B normal");
+        assertTrue(rendered.endsWith("1d5601"), "Cutter follows the configured choice");
     }
 
     @Test void receiptMatchesOptionCAndUsesTheApprovedHeaderAndSelectiveBold() throws Exception {
