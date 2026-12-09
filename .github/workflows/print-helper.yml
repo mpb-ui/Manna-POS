@@ -1,10 +1,10 @@
 name: Manna Print Helper
 on:
   pull_request:
-    paths: ['desktop/print-helper/**', 'public/fonts/roboto-mono/**', 'public/manna-receipt-logo.png', 'public/print-helper-ui.js', 'lib/print-helper-routes.js', 'test/helpers/*native-print*.js', '.github/workflows/print-helper.yml']
+    paths: ['desktop/print-helper/**', 'public/fonts/roboto-mono/**', 'public/manna-receipt-logo.png', 'public/print-helper-ui.js', 'lib/print-helper-routes.js', '.github/workflows/print-helper.yml']
   push:
     branches: [main]
-    paths: ['desktop/print-helper/**', 'public/fonts/roboto-mono/**', 'public/manna-receipt-logo.png', 'public/print-helper-ui.js', 'lib/print-helper-routes.js', 'test/helpers/*native-print*.js', '.github/workflows/print-helper.yml']
+    paths: ['desktop/print-helper/**', 'public/fonts/roboto-mono/**', 'public/manna-receipt-logo.png', 'public/print-helper-ui.js', 'lib/print-helper-routes.js', '.github/workflows/print-helper.yml']
   workflow_dispatch:
     inputs:
       publish:
@@ -190,15 +190,16 @@ jobs:
           $helper = Join-Path $env:LOCALAPPDATA 'MannaPrintHelper/app'
           $java = Join-Path $helper 'runtime/bin/java.exe'
           $out = Join-Path $env:RUNNER_TEMP 'manna-self-test/transaction-api'
-          node test/helpers/run-native-print-smoke.js api $java "$helper/app" $qa $out
+          node desktop/print-helper/qa/run-native-print-smoke.js api $java "$helper/app" $qa $out
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node test/helpers/run-native-print-smoke.js windows $java "$helper/app" $qa $out
+          node desktop/print-helper/qa/run-native-print-smoke.js windows $java "$helper/app" $qa $out
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $kit = 'build/print-helper/smoke'
-          New-Item -ItemType Directory -Force "$kit/test/helpers" | Out-Null
+          New-Item -ItemType Directory -Force "$kit/test/helpers", "$kit/desktop/print-helper/qa" | Out-Null
           Copy-Item -Recurse lib,public,node_modules $kit
           Copy-Item server.js,package.json $kit
-          Copy-Item test/helpers/native-print-*.js,test/helpers/run-native-print-smoke.js,test/helpers/stock-scan-server.js,test/helpers/administrative-cancellation.js "$kit/test/helpers"
+          Copy-Item test/helpers/stock-scan-server.js,test/helpers/administrative-cancellation.js "$kit/test/helpers"
+          Copy-Item desktop/print-helper/qa/*.js "$kit/desktop/print-helper/qa"
           Copy-Item desktop/print-helper/windows-smoke/* $kit
           $node = (Get-Command node).Source
           Copy-Item $node "$kit/node.exe"

@@ -1,6 +1,7 @@
 package id.manna.print;
 
 import java.awt.BorderLayout;
+import java.awt.GraphicsEnvironment;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import javax.swing.*;
@@ -56,7 +57,9 @@ final class ThermalViewer extends JFrame {
         add(status, BorderLayout.SOUTH);
         refreshStatus();
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(report == null && transaction == null ? 720 : 780, report == null && transaction == null ? 275 : 860);
+        var screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        boolean standalone = report == null && transaction == null;
+        setSize(Math.min(standalone ? 720 : 780, screen.width), Math.min(standalone ? 275 : 860, screen.height));
         setLocationRelativeTo(null);
         addWindowListener(new WindowAdapter() {
             @Override public void windowActivated(WindowEvent event) {

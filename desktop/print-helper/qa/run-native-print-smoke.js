@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { delimiter, resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { startStockTestServer, stockTestLogin } from './stock-scan-server.js';
+import { startStockTestServer, stockTestLogin } from '../../../test/helpers/stock-scan-server.js';
 import { nativePrintFixtures } from './native-print-fixtures.js';
 
 const [mode, java, helper, qa, out] = process.argv.slice(2);
@@ -15,7 +15,7 @@ const shutdown = [];
 const windows = new Set();
 let browser;
 const base = await startStockTestServer({ after(fn) { shutdown.push(fn); } }, {
-  modules: ['./test/helpers/native-print-loopback.js']
+  modules: ['./desktop/print-helper/qa/native-print-loopback.js']
 });
 const port = new URL(base).port;
 
@@ -95,7 +95,7 @@ try {
     const qa = await openBrowser();
     const { page, started } = qa;
     for (const [mode, name] of [
-      ['native', 'nota-lunas'], ['native', 'bukti-dp'], ['native', 'nota-ulang'], ['native', 'spk'], ['jasper', 'nota-lunas']
+      ['native', 'nota-lunas'], ['native', 'bukti-dp'], ['native', 'nota-ulang'], ['native', 'spk'], ['jasper', 'nota-lunas'], ['fallback', 'nota-lunas']
     ]) {
       qa.choose(mode, mode + '-' + name);
       const fixture = fixtures.find(row => row.name === name);
@@ -116,7 +116,7 @@ try {
       await page.locator('.print-helper-dialog').waitFor({ state: 'detached' });
       if (fixture.paymentId) await page.locator('.invoice-detail-close').click();
     }
-    console.log('Windows preview opened from real POS buttons: Lunas, DP, Nota Ulang, SPK, Jasper. No physical print.');
+    console.log('Windows preview opened from real POS buttons: Lunas, DP, Nota Ulang, SPK, Jasper and explicit fallback before RAW submission. No physical print.');
   }
 } finally {
   await browser?.close();

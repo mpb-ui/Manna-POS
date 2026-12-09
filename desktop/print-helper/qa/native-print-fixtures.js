@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { administrativeCancellation } from './administrative-cancellation.js';
+import { administrativeCancellation } from '../../../test/helpers/administrative-cancellation.js';
 
 export async function nativePrintFixtures(owner, { extended = false } = {}) {
   const productId = 'a3-paper-art-paper-ap-ap-260-a3-1s';

@@ -49,8 +49,8 @@ public final class PrintJobSmoke {
                 EscPosProfile.Font.A, 80, true, EscPosProfile.J82BT_TEST));
         }
         var mock = new MockPrinter();
-        if (args[0].equals("native") || args[0].equals("jasper")) {
-            capture(client, capability, dir, config, mock, out, name, args[0].equals("native"));
+        if (List.of("native", "jasper", "fallback").contains(args[0])) {
+            capture(client, capability, dir, config, mock, out, name, args[0]);
         } else {
             var data = client.claim(capability);
             boolean spk = name.equals("spk");
@@ -126,7 +126,10 @@ public final class PrintJobSmoke {
     }
 
     private static void capture(PrintJobClient client, String token, Path dir, LocalPrinterSettings config,
-                                MockPrinter mock, Path out, String name, boolean nativeMode) throws Exception {
+                                MockPrinter mock, Path out, String name, String engine) throws Exception {
+        boolean nativeMode = !engine.equals("jasper");
+        boolean fallback = engine.equals("fallback");
+        mock.missingQueue = fallback;
         UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
         ThermalViewer window = Main.openPrintJob(client, token, dir, config, mock);
         require(window != null && window.getTitle().startsWith(nativeMode ? "Native ESC/POS" : "JasperViewer"),
@@ -140,22 +143,45 @@ public final class PrintJobSmoke {
             require(mock.writes.get() == 0, "Opening the preview submitted bytes");
             if (nativeMode) {
                 SwingUtilities.invokeAndWait(() -> {
-                    JButton print = printButton(window);
+                    JButton print = button(window, "Print");
                     require(print != null && print.isEnabled(), "Print button missing");
                     print.doClick();
                     print.doClick();
                 });
-                for (int attempt = 0; attempt < 50 && mock.writes.get() == 0; attempt++) Thread.sleep(50);
-                require(mock.writes.get() == 1, "Preview click did not submit exactly once");
+                if (fallback) {
+                    await(() -> {
+                        JButton action = button(window, "Buka di JasperReports");
+                        return action != null && action.isVisible();
+                    });
+                    SwingUtilities.invokeAndWait(() -> button(window, "Buka di JasperReports").doClick());
+                    await(() -> window.getTitle().startsWith("JasperViewer"));
+                    robot.waitForIdle();
+                    robot.delay(220);
+                    ImageIO.write(robot.createScreenCapture(window.getBounds()), "png", out.resolve(name + "-jasper.png").toFile());
+                    require(mock.writes.get() == 0, "Fallback attempted RAW on a different queue");
+                } else {
+                    for (int attempt = 0; attempt < 50 && mock.writes.get() == 0; attempt++) Thread.sleep(50);
+                    require(mock.writes.get() == 1, "Preview click did not submit exactly once");
+                }
             }
         } finally { SwingUtilities.invokeAndWait(window::dispose); }
     }
 
-    private static JButton printButton(Component component) {
-        if (component instanceof JButton button && "Print".equals(button.getText())) return button;
+    private static void await(java.util.function.BooleanSupplier condition) throws Exception {
+        boolean[] ready = new boolean[1];
+        for (int attempt = 0; attempt < 100; attempt++) {
+            SwingUtilities.invokeAndWait(() -> ready[0] = condition.getAsBoolean());
+            if (ready[0]) return;
+            Thread.sleep(50);
+        }
+        throw new IllegalStateException("The expected print preview action did not appear");
+    }
+
+    private static JButton button(Component component, String label) {
+        if (component instanceof JButton button && label.equals(button.getText())) return button;
         if (component instanceof Container parent) {
             for (var child : parent.getComponents()) {
-                JButton button = printButton(child);
+                JButton button = button(child, label);
                 if (button != null) return button;
             }
         }
@@ -169,7 +195,10 @@ public final class PrintJobSmoke {
     private static final class MockPrinter implements PrinterBackend {
         private final AtomicInteger writes = new AtomicInteger();
         private byte[] data;
-        @Override public Queues queues() { return new Queues(List.of(QUEUE, "Windows Default"), "Windows Default"); }
+        private boolean missingQueue;
+        @Override public Queues queues() {
+            return new Queues(missingQueue ? List.of("Windows Default") : List.of(QUEUE, "Windows Default"), "Windows Default");
+        }
         @Override public Submission submit(String queue, byte[] data) {
             require(QUEUE.equals(queue), "Incorrect queue");
             this.data = data;

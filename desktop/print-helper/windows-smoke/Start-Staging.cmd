@@ -8,7 +8,7 @@ if not exist "%java%" (
   pause
   exit /b 1
 )
-node.exe test\helpers\run-native-print-smoke.js physical "%java%" "%helper%\app" print-smoke.jar "%TEMP%"
+node.exe desktop\print-helper\qa\run-native-print-smoke.js physical "%java%" "%helper%\app" print-smoke.jar "%TEMP%"
 if errorlevel 1 (
   echo Pengujian staging gagal dimulai. Pastikan Microsoft Edge tersedia dan Helper 1.0.9 sudah terpasang.
   pause
