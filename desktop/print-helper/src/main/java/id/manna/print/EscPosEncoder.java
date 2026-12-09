@@ -18,6 +18,7 @@ final class EscPosEncoder {
     private final ByteArrayOutputStream output = new ByteArrayOutputStream();
     private final List<PreviewLine> preview = new ArrayList<>();
     private final List<PreviewRaster> previewRasters = new ArrayList<>();
+    private final List<PreviewFeed> previewFeeds = new ArrayList<>();
 
     enum Align { LEFT, CENTER, RIGHT }
     record PreviewLine(String text, Style style, int boldFrom) {
@@ -25,6 +26,7 @@ final class EscPosEncoder {
         boolean boldAt(int column) { return style.bold || column >= boldFrom; }
     }
     record PreviewRaster(int beforeLine, BufferedImage image, Align alignment, int feedDots) {}
+    record PreviewFeed(int beforeLine, int dots) {}
     enum Style {
         NORMAL(1, 1, false), BOLD(1, 1, true), DOUBLE_HEIGHT(1, 2, false),
         DOUBLE_HEIGHT_BOLD(1, 2, true), DOUBLE_WIDTH(2, 1, false);
@@ -50,6 +52,7 @@ final class EscPosEncoder {
     List<String> previewLines() { return preview.stream().map(PreviewLine::text).toList(); }
     List<PreviewLine> styledPreviewLines() { return List.copyOf(preview); }
     List<PreviewRaster> previewRasters() { return List.copyOf(previewRasters); }
+    List<PreviewFeed> previewFeeds() { return List.copyOf(previewFeeds); }
 
     private void command(int... values) {
         for (int value : values) output.write(value);
@@ -174,13 +177,19 @@ final class EscPosEncoder {
     }
 
     void documentRaster(BufferedImage image, Align alignment, int feedDots) {
-        if (feedDots < 1 || feedDots > 255) throw new IllegalArgumentException("Feed bitmap tidak valid.");
+        if (feedDots < 0 || feedDots > 255) throw new IllegalArgumentException("Feed bitmap tidak valid.");
         mode(EscPosProfile.Font.A, Style.NORMAL);
         raster(image, alignment);
         align(Align.LEFT);
-        command(ESC, 'J', feedDots);
+        if (feedDots > 0) command(ESC, 'J', feedDots);
         resetLineSpacing();
         previewRasters.add(new PreviewRaster(preview.size(), image, alignment, feedDots));
+    }
+
+    void documentFeed(int dots) {
+        if (dots < 1 || dots > 255) throw new IllegalArgumentException("Feed dokumen tidak valid.");
+        command(ESC, 'J', dots);
+        previewFeeds.add(new PreviewFeed(preview.size(), dots));
     }
 
     private void raster(BufferedImage image, Align alignment) {

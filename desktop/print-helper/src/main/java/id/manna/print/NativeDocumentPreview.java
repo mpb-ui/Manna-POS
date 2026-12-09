@@ -43,6 +43,7 @@ final class NativeDocumentPreview {
         EscPosProfile profile = document.profile();
         int height = document.lines().size() * LINE_DOTS + 2 * MARGIN_DOTS;
         for (var raster : document.rasters()) height += raster.image().getHeight() + raster.feedDots();
+        for (var feed : document.feeds()) height += feed.dots();
         var paper = new BufferedImage(profile.printableDots() + 2 * MARGIN_DOTS, height, BufferedImage.TYPE_BYTE_BINARY);
         var graphics = paper.createGraphics();
         try {
@@ -53,7 +54,7 @@ final class NativeDocumentPreview {
             Font normal = new Font(Font.MONOSPACED, Font.PLAIN, 1).deriveFont(pitch * 5f / 3);
             Font bold = normal.deriveFont(Font.BOLD);
             int left = MARGIN_DOTS + profile.leftMarginDots();
-            int top = MARGIN_DOTS, rasterIndex = 0;
+            int top = MARGIN_DOTS, rasterIndex = 0, feedIndex = 0;
             for (int index = 0; index <= document.lines().size(); index++) {
                 while (rasterIndex < document.rasters().size() && document.rasters().get(rasterIndex).beforeLine() == index) {
                     var raster = document.rasters().get(rasterIndex++);
@@ -62,6 +63,9 @@ final class NativeDocumentPreview {
                     int x = raster.alignment() == EscPosEncoder.Align.CENTER ? (profile.contentDots() - painterWidth) / 2 : 0;
                     graphics.drawImage(bitmap, left + x, top, null);
                     top += bitmap.getHeight() + raster.feedDots();
+                }
+                while (feedIndex < document.feeds().size() && document.feeds().get(feedIndex).beforeLine() == index) {
+                    top += document.feeds().get(feedIndex++).dots();
                 }
                 if (index == document.lines().size()) break;
                 var row = document.lines().get(index);

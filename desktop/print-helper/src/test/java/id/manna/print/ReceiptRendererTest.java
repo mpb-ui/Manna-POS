@@ -153,15 +153,29 @@ class ReceiptRendererTest {
   ((ArrayNode)d.path("items")).addObject().put("name","Mug").put("unitPrice","40.000").put("quantity","3 pcs").put("productSubtotal","120.000");
   var report=new ReceiptRenderer().render(d);
   List<JRPrintText> fields=report.getPages().get(0).getElements().stream().filter(JRPrintText.class::isInstance).map(JRPrintText.class::cast).toList();
-  for(String value:List.of("HARGA","JUMLAH","SUBTOTAL","Total item"))assertEquals(1,fields.stream().filter(t->t.getFullText().equals(value)).count(),value);
+  for(String value:List.of("HARGA","JUMLAH","SUBTOTAL"))assertEquals(1,fields.stream().filter(t->t.getFullText().equals(value)).count(),value);
+  assertFalse(fields.stream().anyMatch(text -> List.of("Total item", "245.000").contains(text.getFullText())));
+  assertEquals("245.000", first.path("itemTotal").asText());
   JRPrintText name=fields.stream().filter(t->t.getFullText().equals("Kalender Dinding")).findFirst().orElseThrow();
   assertEquals(ReceiptRenderer.WIDTH,name.getWidth());assertEquals(9.75f,name.getFontSize());
-  for(String value:List.of("220.000","25.000","245.000")){
+  for(String value:List.of("220.000","25.000")){
    JRPrintText t=fields.stream().filter(x->x.getFullText().equals(value)).findFirst().orElseThrow();
    assertEquals(HorizontalTextAlignEnum.RIGHT,t.getHorizontalTextAlign());
    assertEquals(ReceiptRenderer.LEFT+ReceiptRenderer.WIDTH,t.getX()+t.getWidth());
   }
-  assertTrue(fields.stream().anyMatch(t->t.getFullText().equals("25.000 × 1 desain")&&t.getX()==ReceiptRenderer.LEFT+15));
+  assertEquals(ReceiptRenderer.LEFT, findText(fields, "+ Biaya Design A").getX());
+  var calculation = findText(fields, "25.000 × 1 desain");
+  assertEquals(ReceiptRenderer.LEFT, calculation.getX());
+  assertEquals(6, findText(fields, "Mug").getY() - (calculation.getY() + calculation.getHeight()));
+  var status = findText(fields, "Belum Lunas");
+  var grand = findText(fields, "Grand Total");
+  assertEquals(grand.getFontName(), status.getFontName());
+  assertEquals(grand.getFontSize(), status.getFontSize());
+  var rules = report.getPages().get(0).getElements().stream().filter(JRPrintLine.class::isInstance)
+    .map(JRPrintLine.class::cast).toList();
+  assertEquals(5, rules.size());
+  assertTrue(rules.stream().allMatch(line -> line.getWidth() == ReceiptRenderer.WIDTH
+    && line.getLinePen().getLineStyle() == LineStyleEnum.SOLID));
   assertEquals(3,fields.stream().map(JRPrintText::getFontName).distinct().count());
  }
  @Test void protocolAcceptsBrowserAndWindowsEquivalentUris(){

@@ -6,6 +6,7 @@ import java.util.Objects;
 /** Starting measurements for an 80 mm, 203 dpi test. The roll is the calibration reference. */
 record EscPosProfile(int printableDots, int leftMarginDots, int rightMarginDots,
                      int fontADots, int fontBDots, CodePage codePage) {
+    static final int DPI = 203;
     static final EscPosProfile J82BT_TEST = new EscPosProfile(576, 0, 0, 12, 9, CodePage.PC437);
 
     EscPosProfile {
@@ -19,6 +20,10 @@ record EscPosProfile(int printableDots, int leftMarginDots, int rightMarginDots,
     }
 
     int contentDots() { return printableDots - leftMarginDots - rightMarginDots; }
+
+    int dotsFromMillimeters(double millimeters) {
+        return (int) Math.round(millimeters * DPI / 25.4);
+    }
 
     int columns(Font font, int widthMultiplier) {
         return contentDots() / ((font == Font.A ? fontADots : fontBDots) * widthMultiplier);

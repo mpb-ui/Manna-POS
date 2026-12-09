@@ -118,3 +118,27 @@ Komando raster membawa dimensi gambar aktual dalam mode 1×1. Setelah raster, He
 7. Periksa feed dan lakukan satu uji cutter eksplisit jika didukung. Foto atau scan hasilnya bersama pengaturan printer. Periksa antrean dan hasil cetak sebelum mengulang job yang statusnya tidak pasti.
 
 Bentuk tinta Font A, sela raster, lebar aktual, cutter, dan kualitas nama multiline masih menunggu verifikasi fisik dokumen final. Pratinjau memakai raster aktual dan simulasi teks native. Helper uji menjaga Print transaksi memakai JasperReports dengan Windows Print Dialog. Browser Printing tetap tersedia, dan rilis berikutnya menunggu persetujuan Owner.
+
+## Refinement Nota dan Bukti Pembayaran 1.0.8
+
+Paket 1.0.8 mengikuti hasil uji fisik 1.0.7 pada iware J82BT. Nota dan bukti pembayaran memakai divider tipis seragam dan jarak putih antarproduk sesudah komponen biaya terakhir. Finishing, tanda +, dan detail biaya dimulai dari tepi kiri. Nominal biaya tetap rata kanan. Baris Total item dihilangkan pada tampilan cetak. Field itemTotal dan seluruh nominal tetap tersedia di proyeksi dokumen.
+
+Grand Total mempertahankan Option C. Lunas dan Belum Lunas memakai raster kiri 1-bit melalui renderer Roboto Mono Bold +3 pt yang sama. Dibatalkan memakai teks native. JasperReports dan Browser Printing menampilkan hierarki yang setara dengan Roboto Mono.
+
+| Sela tambahan | Target | Profil 203 dpi |
+| --- | ---: | ---: |
+| Logo ke nama toko | 2 mm | 16 dot |
+| Antarproduk | 2 mm | 16 dot |
+| Grand Total ke pembayaran | 1,5 mm | 12 dot |
+| Blok status ke footer | 2 mm | 16 dot |
+| Footer ke tagline | 1,5 mm | 12 dot |
+
+Feed ESC/POS dihitung dari DPI profil. Setelah raster, encoder memulihkan alignment kiri dan jarak baris standar. Pada bukti DP, referensi historis tetap mengikuti status, kemudian sela 2 mm menuju footer. Feed akhir dan pengaturan Auto Cutter memakai jalur sebelumnya.
+
+1. Tutup Helper 1.0.7, cocokkan SHA-256 paket 1.0.8, ekstrak ZIP, lalu jalankan Install.cmd.
+2. Di Printer Settings, periksa antrean, kalibrasi, dan pengaturan cutter yang tersimpan. Gunakan Native ESC/POS, Font A Standard, dan thermal 80 mm.
+3. Di Jenis Uji Cetak, pilih **Nota Penjualan — Layout Final**, lalu **Test Print** dan konfirmasi **Kirim Uji Cetak** sekali. Periksa dua produk, biaya tambahan, dan Grand Total Rp1.250.000.
+4. Ulangi dengan **Nota Penjualan — Nominal Besar** dan **Bukti Pembayaran — DP / Belum Lunas**. Sampel DP menampilkan Bayar Rp500.000 dan Sisa saat transaksi Rp750.000.
+5. Cocokkan sela, divider, penjajaran biaya, ketajaman status, panjang struk, dan hasil cutter pada kertas. Pertahankan speed dan density selama perbandingan.
+
+Ketiga contoh menggunakan data sintetis. Tampilan digital memadukan raster aktual dengan simulasi teks Font A. Jarak, tebal tinta, dan hasil pemotongan memerlukan pemeriksaan pada cetakan fisik. Selama validasi ini cetak transaksi tetap melalui JasperReports atau Browser Printing.

@@ -90,12 +90,13 @@ export function thermalItem(item, options = {}) {
 }
 
 const receiptColumns = '<div class="thermal-price-row thermal-column-labels"><span>HARGA</span><span>JUMLAH</span><span>SUBTOTAL</span></div>';
+const receiptDivider = '<div class="thermal-rule"></div>';
 
 function receiptItemHtml(item) {
   const details = item.details.map(line => `<div>${e(line)}</div>`).join('');
   const note = item.note ? `<div class="thermal-note">Catatan: ${e(item.note)}</div>` : '';
   const charges = item.additionalCharges.map(charge => `<div class="thermal-charge">
-    <div class="thermal-charge-line"><span>+ ${e(charge.name)}</span><strong>${e(charge.subtotal)}</strong></div>
+    <div class="thermal-charge-line"><span>+ ${e(String(charge.name ?? '').trimStart())}</span><strong>${e(charge.subtotal)}</strong></div>
     ${charge.calculation ? `<div class="thermal-charge-calculation">${e(charge.calculation)}</div>` : ''}
     ${charge.note ? `<div class="thermal-charge-calculation thermal-note">${e(charge.note)}</div>` : ''}
     </div>`).join('');
@@ -103,7 +104,7 @@ function receiptItemHtml(item) {
     <strong class="thermal-item-heading">${e(item.name)}</strong>
     ${details || note ? `<div class="thermal-customer-details">${details}${note}</div>` : ''}
     <div class="thermal-price-row"><span>${e(item.unitPrice)}</span><span>${e(item.quantity)}</span><strong>${e(item.productSubtotal)}</strong></div>
-    ${charges ? `<div class="thermal-additional-charges">${charges}</div><div class="thermal-item-total"><strong>Total item</strong><strong>${e(item.itemTotal)}</strong></div>` : ''}
+    ${charges ? `<div class="thermal-additional-charges">${charges}</div>` : ''}
     </section>`;
 }
 
@@ -137,9 +138,9 @@ export function invoiceReceiptHtml(order, payment = null, latestPayment = null) 
   return `<article class="thermal-slip thermal-invoice">
     <header class="thermal-shop"><img class="thermal-logo" src="/manna-receipt-logo.png" alt="Manna" width="210" height="34"><strong>${e(RECEIPT_SHOP.name)}</strong><div>${e(RECEIPT_SHOP.address)}</div><div>WA: ${e(RECEIPT_SHOP.whatsapp.replace(/^(\d{4})(\d{4})(\d{4})$/, '$1 $2 $3'))}</div></header>
     ${warning ? `<div class="thermal-warning">${e(warning)}</div>` : ''}
-    <div class="thermal-rule"></div><div class="thermal-meta thermal-document-meta">${documentMeta('Nota',order.code)}${documentMeta('Tanggal',thermalDate(order.createdAt))}${documentMeta('Telp',order.phone)}${documentMeta('Customer',order.customerName)}</div><div class="thermal-rule"></div>
-    <div class="thermal-items">${items ? receiptColumns + items : ''}</div>
-    <div class="thermal-rule dashed"></div><section class="thermal-summary">
+    ${receiptDivider}<div class="thermal-meta thermal-document-meta">${documentMeta('Nota',order.code)}${documentMeta('Tanggal',thermalDate(order.createdAt))}${documentMeta('Telp',order.phone)}${documentMeta('Customer',order.customerName)}</div>${receiptDivider}
+    ${items ? `<div class="thermal-items">${receiptColumns}${receiptDivider}${items}</div>${receiptDivider}` : ''}
+    <section class="thermal-summary">
     ${v.discount || v.adjustment ? totalRow('Total Pesanan',v.gross) : ''}
     ${v.discount ? totalRow('Diskon pesanan',-v.discount) : ''}
     ${v.adjustment ? totalRow('Penyesuaian Harga',v.adjustment) : ''}
@@ -148,7 +149,7 @@ export function invoiceReceiptHtml(order, payment = null, latestPayment = null) 
     ${v.historical || !v.isCancelled ? totalRow(v.historical ? 'Sisa saat transaksi' : 'Sisa Tagihan',v.balance) : ''}
     ${v.isCancelled ? '<p>Tagihan dibatalkan; penyelesaian dana mengikuti bukti refund / deposit.</p>' : ''}
     ${!p && v.total === 0 && v.settled && v.discount ? '<p>Lunas melalui diskon penuh. Tidak ada uang masuk.</p>' : ''}
-    </section><div class="thermal-rule"></div>
+    </section>${receiptDivider}
     <div class="thermal-receipt-bottom"><div class="thermal-status">${p ? `<span>Pembayaran ke: ${e(p.sequence)}</span>` : ''}<strong>${e(v.status)}</strong></div><span>Cashier: ${e(v.cashier)}</span></div>
     ${v.historical ? `<div class="thermal-reference">BUKTI PEMBAYARAN${v.settled ? ' / PELUNASAN' : ''} · ${e(p.id)}${v.isCancelled ? ' · Riwayat sebelum pembatalan' : ''}</div>` : ''}
     ${p?.note ? `<p class="thermal-note">Catatan pembayaran: ${e(p.note)}</p>` : ''}

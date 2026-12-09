@@ -11,13 +11,13 @@ import static id.manna.print.ThermalDocumentText.value;
 
 /** The native counterpart of ReceiptRenderer. All amounts and production details come from the print payload. */
 final class NativeDocumentRenderer {
-    private static final int LOGO_FEED_DOTS = 12, TEXT_BITMAP_FEED_DOTS = 6;
+    private static final int WORK_ORDER_BITMAP_FEED_DOTS = 6;
     private final EscPosProfile profile;
     private final EscPosEncoder encoder;
     private final HybridBitmapText bitmap;
 
     record Document(EscPosProfile profile, byte[] data, List<EscPosEncoder.PreviewLine> lines,
-                    List<EscPosEncoder.PreviewRaster> rasters) {}
+                    List<EscPosEncoder.PreviewRaster> rasters, List<EscPosEncoder.PreviewFeed> feeds) {}
 
     private NativeDocumentRenderer(EscPosProfile profile) throws IOException {
         this.profile = profile;
@@ -32,7 +32,8 @@ final class NativeDocumentRenderer {
         else renderer.receipt(data);
         var encoder = renderer.encoder;
         encoder.finish(settings.autoCutter());
-        return new Document(settings.profile(), encoder.bytes(), encoder.styledPreviewLines(), encoder.previewRasters());
+        return new Document(settings.profile(), encoder.bytes(), encoder.styledPreviewLines(),
+            encoder.previewRasters(), encoder.previewFeeds());
     }
 
     private void line(EscPosEncoder.Style style, EscPosEncoder.Align alignment, String text) {
@@ -57,8 +58,10 @@ final class NativeDocumentRenderer {
     }
 
     private void receipt(JsonNode data) throws IOException {
+        int sectionGap = profile.dotsFromMillimeters(2);
+        int detailGap = profile.dotsFromMillimeters(1.5);
         var shop = ThermalDocumentText.shop(data);
-        encoder.documentRaster(DiagnosticPrint.logo(profile), CENTER, LOGO_FEED_DOTS);
+        encoder.documentRaster(DiagnosticPrint.logo(profile), CENTER, sectionGap);
         line(BOLD, CENTER, shop.name());
         line(NORMAL, CENTER, shop.address());
         line(NORMAL, CENTER, shop.whatsapp());
@@ -71,16 +74,22 @@ final class NativeDocumentRenderer {
             rule(false);
         }
         boolean modern = data.path("receiptLayout").asInt() == 2;
-        for (var item : data.path("items")) receiptItem(item, modern);
-        rule(true);
+        boolean first = true;
+        for (var item : data.path("items")) {
+            if (!first) encoder.documentFeed(sectionGap);
+            receiptItem(item, modern);
+            first = false;
+        }
+        if (!first) rule(false);
         for (var row : data.path("rows")) {
             String label = value(row, "label"), amount = value(row, "value");
             if (value(row, "style").equals("grand")) {
                 var total = bitmap.total(profile, HybridBitmapText.APPROVED_INCREASE_POINTS, label, amount);
                 if (total.layout() == HybridBitmapText.Layout.NATIVE_BOLD) {
                     encoder.columns(A, BOLD, label, "", amount);
+                    encoder.documentFeed(detailGap);
                 } else {
-                    encoder.documentRaster(total.bitmap(), LEFT, TEXT_BITMAP_FEED_DOTS);
+                    encoder.documentRaster(total.bitmap(), LEFT, detailGap);
                 }
             } else {
                 encoder.columns(A, NORMAL, label, "", amount);
@@ -90,10 +99,20 @@ final class NativeDocumentRenderer {
         rule(false);
         if (data.path("sequence").isNumber()) line(NORMAL, LEFT, "Pembayaran ke: " + value(data, "sequence"));
         line(NORMAL, LEFT, "Cashier: " + value(data, "cashier"));
-        line(BOLD, LEFT, value(data, "status"));
+        String status = value(data, "status");
+        if (status.equals("Lunas") || status.equals("Belum Lunas")) {
+            encoder.documentRaster(bitmap.leftAligned(profile, status), LEFT, 0);
+        } else {
+            line(BOLD, LEFT, status);
+        }
         line(NORMAL, LEFT, value(data, "reference"));
-        line(NORMAL, CENTER, value(data, "footer"));
-        line(BOLD, CENTER, value(data, "slogan"));
+        String footer = value(data, "footer"), slogan = value(data, "slogan");
+        if (!footer.isEmpty()) {
+            encoder.documentFeed(sectionGap);
+            line(NORMAL, CENTER, footer);
+            if (!slogan.isEmpty()) encoder.documentFeed(detailGap);
+        }
+        line(BOLD, CENTER, slogan);
     }
 
     private void receiptItem(JsonNode item, boolean modern) {
@@ -105,20 +124,18 @@ final class NativeDocumentRenderer {
         encoder.columns(A, NORMAL, prices.unitPrice(), value(item, "quantity"), prices.subtotal(), true);
         if (!modern || item.path("additionalCharges").isEmpty()) return;
         for (var charge : item.path("additionalCharges")) {
-            encoder.columns(A, NORMAL, "  + " + value(charge, "name"), "", value(charge, "subtotal"));
+            encoder.columns(A, NORMAL, "+ " + value(charge, "name").stripLeading(), "", value(charge, "subtotal"));
             for (String key : List.of("calculation", "note")) {
                 String detail = value(charge, key);
                 if (detail.isBlank()) continue;
-                for (String paragraph : detail.split("\\R", -1)) encoder.prefixedLines(NORMAL, "    ", "    ", paragraph);
+                for (String paragraph : detail.split("\\R", -1)) encoder.line(A, NORMAL, LEFT, paragraph.stripLeading());
             }
         }
-        rule(true);
-        encoder.columns(A, BOLD, "Total item", "", value(item, "itemTotal"));
     }
 
     private void workOrder(JsonNode data) {
         encoder.heading(NORMAL, value(data, "code"), "WORK ORDER", true);
-        encoder.documentRaster(bitmap.customerName(profile, value(data, "customerName")), LEFT, TEXT_BITMAP_FEED_DOTS);
+        encoder.documentRaster(bitmap.leftAligned(profile, value(data, "customerName")), LEFT, WORK_ORDER_BITMAP_FEED_DOTS);
         line(BOLD, CENTER, value(data, "warning"));
         rule(false);
         metadata(data, true);

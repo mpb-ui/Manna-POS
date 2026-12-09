@@ -12,6 +12,7 @@ final class NativeDocumentFixtures {
         return switch (kind) {
             case RECEIPT -> Main.JSON.readTree(RECEIPT);
             case LARGE_RECEIPT -> largeReceipt();
+            case PAYMENT_DP -> downPayment();
             case WORK_ORDER -> Main.JSON.readTree(WORK_ORDER);
             case LONG_WORK_ORDER -> Main.JSON.readTree(WORK_ORDER.replace(
                 "Bajo Creative", "PT Contoh Percetakan Nusantara Kantor Cabang Labuan Bajo Unit Produksi dan Pengemasan"));
@@ -31,6 +32,21 @@ final class NativeDocumentFixtures {
         rows.addObject().put("label", "Metode").put("value", "TRANSFER");
         rows.addObject().put("label", "Total dibayar").put("value", "Rp1.250.000.000");
         rows.addObject().put("label", "Sisa Tagihan").put("value", "Rp0");
+        return data;
+    }
+
+    private static JsonNode downPayment() throws IOException {
+        var data = (ObjectNode) Main.JSON.readTree(RECEIPT);
+        data.put("kind", "payment").put("status", "Belum Lunas")
+            .put("reference", "BUKTI PEMBAYARAN · UJI-DP-001");
+        var rows = data.putArray("rows");
+        rows.addObject().put("label", "Grand Total").put("value", "Rp1.250.000").put("style", "grand");
+        rows.addObject().put("label", "Bayar").put("value", "Rp500.000");
+        rows.addObject().put("label", "Uang diterima").put("value", "Rp500.000");
+        rows.addObject().put("label", "Kembali").put("value", "Rp0");
+        rows.addObject().put("label", "Metode").put("value", "TUNAI");
+        rows.addObject().put("label", "Total dibayar saat transaksi").put("value", "Rp500.000");
+        rows.addObject().put("label", "Sisa saat transaksi").put("value", "Rp750.000");
         return data;
     }
 
