@@ -2,6 +2,7 @@ package id.manna.print;
 
 import java.awt.BorderLayout;
 import java.awt.GraphicsEnvironment;
+import java.awt.image.BufferedImage;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import javax.swing.*;
@@ -14,11 +15,14 @@ final class ThermalViewer extends JFrame {
     private final TransactionPrint transaction;
     private final JTextArea status = new JTextArea();
     private final JPanel preview = new JPanel(new BorderLayout());
-    private final JButton nativePrint = new JButton("Print");
+    private final JButton printButton = new JButton("Print");
     private final JButton jasperFallback = new JButton("Buka di JasperReports");
-    private JButton nativeSettings;
+    private JButton engineSettings;
+    private ReceiptPreview receiptPreview;
+    private JasperPrint receiptReport;
+    private boolean thermalReady;
     private JButton jasperPrint;
-    private boolean nativePreview;
+    private boolean nativeEngine;
     private boolean busy;
     private String outcome = "";
 
@@ -34,13 +38,25 @@ final class ThermalViewer extends JFrame {
         this.settings = settings;
         this.printers = printers;
         this.transaction = transaction;
-        nativePreview = report == null && transaction != null;
-        if (nativePreview) {
+        nativeEngine = report == null && transaction != null;
+        if (transaction != null && transaction.supportsDigitalReceipt()) {
+            receiptReport = report;
+            engineSettings = settingsButton();
+            printButton.addActionListener(event -> {
+                if (nativeEngine) submitNative();
+                else submitJasper(receiptReport, printButton);
+            });
+            jasperFallback.addActionListener(event -> openJasperFallback());
+            receiptPreview = new ReceiptPreview(transaction, engineSettings, printButton, jasperFallback, this::loadReceiptThermal);
+            setTitle(nativeEngine ? "Native ESC/POS · Manna Print · " + transaction.code()
+                : "JasperViewer · Manna Print · " + report.getName());
+            preview.add(receiptPreview);
+        } else if (nativeEngine) {
             setTitle("Native ESC/POS · Manna Print · " + transaction.code());
             preview.add(nativeDocument());
         } else if (report != null) {
             setTitle("JasperViewer · Manna Print · " + report.getName());
-            preview.add(jasperDocument(report));
+            preview.add(jasperDocument(report, false));
         } else {
             setTitle("Manna Print Helper");
             preview.add(launcher());
@@ -60,6 +76,7 @@ final class ThermalViewer extends JFrame {
         var screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         boolean standalone = report == null && transaction == null;
         setSize(Math.min(standalone ? 720 : 780, screen.width), Math.min(standalone ? 275 : 860, screen.height));
+        if (receiptPreview != null) setMinimumSize(new java.awt.Dimension(Math.min(560, screen.width), Math.min(360, screen.height)));
         setLocationRelativeTo(null);
         addWindowListener(new WindowAdapter() {
             @Override public void windowActivated(WindowEvent event) {
@@ -86,10 +103,10 @@ final class ThermalViewer extends JFrame {
         var panel = new JPanel(new BorderLayout());
         var toolbar = new JToolBar();
         toolbar.setFloatable(false);
-        nativePrint.addActionListener(event -> submitNative());
-        toolbar.add(nativePrint);
-        nativeSettings = settingsButton();
-        toolbar.add(nativeSettings);
+        printButton.addActionListener(event -> submitNative());
+        toolbar.add(printButton);
+        engineSettings = settingsButton();
+        toolbar.add(engineSettings);
         jasperFallback.setVisible(false);
         jasperFallback.addActionListener(event -> openJasperFallback());
         toolbar.add(jasperFallback);
@@ -98,13 +115,35 @@ final class ThermalViewer extends JFrame {
         return panel;
     }
 
+    private void loadReceiptThermal() {
+        if (thermalReady) return;
+        thermalReady = true;
+        if (!nativeEngine) {
+            receiptPreview.setThermal(jasperDocument(receiptReport, true));
+            return;
+        }
+        var document = transaction.nativeDocument();
+        new SwingWorker<BufferedImage, Void>() {
+            @Override protected BufferedImage doInBackground() { return NativeDocumentPreview.image(document); }
+
+            @Override protected void done() {
+                if (!nativeEngine || !isDisplayable()) return;
+                try {
+                    receiptPreview.setThermal(NativeDocumentPreview.panel(document, transaction.chosen().printerName(), get()));
+                } catch (Exception error) {
+                    receiptPreview.setThermal(new JLabel("Thermal Preview gagal dibuka.", SwingConstants.CENTER));
+                }
+            }
+        }.execute();
+    }
+
     private void submitNative() {
-        if (busy || !nativePrint.isEnabled()) return;
+        if (busy || !printButton.isEnabled()) return;
         int defaultClose = getDefaultCloseOperation();
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         busy = true;
-        nativePrint.setEnabled(false);
-        nativeSettings.setEnabled(false);
+        printButton.setEnabled(false);
+        engineSettings.setEnabled(false);
         jasperFallback.setVisible(false);
         updateStatus("Mengirim dokumen ke Windows Print Spooler…");
         new SwingWorker<PrinterBackend.Submission, Void>() {
@@ -119,7 +158,7 @@ final class ThermalViewer extends JFrame {
                 } finally {
                     busy = false;
                     setDefaultCloseOperation(defaultClose);
-                    nativeSettings.setEnabled(true);
+                    engineSettings.setEnabled(true);
                     refreshStatus();
                 }
             }
@@ -129,8 +168,8 @@ final class ThermalViewer extends JFrame {
     private void openJasperFallback() {
         if (busy || !jasperFallback.isVisible() || !transaction.canFallback() || transaction.settingsChanged()) return;
         busy = true;
-        nativePrint.setEnabled(false);
-        nativeSettings.setEnabled(false);
+        printButton.setEnabled(false);
+        engineSettings.setEnabled(false);
         jasperFallback.setVisible(false);
         updateStatus("Menyiapkan JasperViewer…");
         new SwingWorker<JasperPrint, Void>() {
@@ -139,10 +178,15 @@ final class ThermalViewer extends JFrame {
             @Override protected void done() {
                 try {
                     JasperPrint report = get();
-                    JRViewer viewer = jasperDocument(report);
-                    preview.removeAll();
-                    preview.add(viewer);
-                    nativePreview = false;
+                    nativeEngine = false;
+                    if (receiptPreview != null) {
+                        receiptReport = report;
+                        thermalReady = false;
+                        if (receiptPreview.thermalSelected()) loadReceiptThermal();
+                    } else {
+                        preview.removeAll();
+                        preview.add(jasperDocument(report, false));
+                    }
                     setTitle("JasperViewer · Manna Print · " + report.getName());
                     outcome = "JasperViewer siap. Klik Print untuk memilih printer.";
                     preview.revalidate();
@@ -151,53 +195,58 @@ final class ThermalViewer extends JFrame {
                     outcome = "JasperViewer gagal dibuka. Buka kembali dokumen dari POS.";
                 } finally {
                     busy = false;
-                    nativeSettings.setEnabled(true);
+                    engineSettings.setEnabled(true);
                     refreshStatus();
                 }
             }
         }.execute();
     }
 
-    private JRViewer jasperDocument(JasperPrint report) {
+    private JRViewer jasperDocument(JasperPrint report, boolean embedded) {
         JRViewer viewer = new JRViewer(report) {
             @Override protected JRViewerToolbar createToolbar() {
                 return new JRViewerToolbar(viewerContext) {
                     {
-                        // Replace only the Print action, keeping the viewer and driver dialog.
                         for (var listener : btnPrint.getActionListeners()) btnPrint.removeActionListener(listener);
-                        var row = btnPrint.getParent();
-                        row.add(settingsButton(), row.getComponentZOrder(btnPrint) + 1);
-                        jasperPrint = btnPrint;
-                        btnPrint.addActionListener(event -> {
-                            if (busy || !btnPrint.isEnabled()) return;
-                            if (transaction != null && transaction.settingsChanged()) { refreshStatus(); return; }
-                            busy = true;
-                            btnPrint.setEnabled(false);
-                            JasperPrint current = viewerContext.getJasperPrint();
-                            new SwingWorker<Void, Void>() {
-                                @Override protected Void doInBackground() throws Exception {
-                                    ThermalPrinter.print(current);
-                                    return null;
-                                }
-                                @Override protected void done() {
-                                    try { get(); }
-                                    catch (Exception error) {
-                                        Throwable cause = error.getCause() == null ? error : error.getCause();
-                                        JOptionPane.showMessageDialog(ThermalViewer.this,
-                                            cause.getMessage(), "Manna Print Helper", JOptionPane.ERROR_MESSAGE);
-                                    } finally {
-                                        busy = false;
-                                        refreshStatus();
-                                    }
-                                }
-                            }.execute();
-                        });
+                        if (embedded) {
+                            btnPrint.setVisible(false);
+                        } else {
+                            var row = btnPrint.getParent();
+                            row.add(settingsButton(), row.getComponentZOrder(btnPrint) + 1);
+                            jasperPrint = btnPrint;
+                            btnPrint.addActionListener(event -> submitJasper(viewerContext.getJasperPrint(), btnPrint));
+                        }
                     }
                 };
             }
         };
         viewer.setZoomRatio(1.25f);
         return viewer;
+    }
+
+    private void submitJasper(JasperPrint report, JButton button) {
+        if (busy || !button.isEnabled()) return;
+        if (transaction != null && transaction.settingsChanged()) { refreshStatus(); return; }
+        busy = true;
+        button.setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws Exception {
+                ThermalPrinter.print(report);
+                return null;
+            }
+
+            @Override protected void done() {
+                try { get(); }
+                catch (Exception error) {
+                    Throwable cause = error.getCause() == null ? error : error.getCause();
+                    JOptionPane.showMessageDialog(ThermalViewer.this,
+                        cause.getMessage(), "Manna Print Helper", JOptionPane.ERROR_MESSAGE);
+                } finally {
+                    busy = false;
+                    refreshStatus();
+                }
+            }
+        }.execute();
     }
 
     private JButton settingsButton() {
@@ -212,10 +261,11 @@ final class ThermalViewer extends JFrame {
         if (busy) return;
         boolean changed = transaction != null && transaction.settingsChanged();
         if (jasperPrint != null) jasperPrint.setEnabled(!changed);
-        if (nativePreview) {
+        if (receiptPreview != null && !nativeEngine) printButton.setEnabled(!changed);
+        if (nativeEngine) {
             var choice = transaction.chosen();
             boolean eligible = !changed && transaction.canFallback();
-            nativePrint.setEnabled(eligible);
+            printButton.setEnabled(eligible);
             jasperFallback.setVisible(eligible && !outcome.isEmpty());
             String details = choice.printerName() + " · Native ESC/POS · Font " + choice.nativeFont()
                 + " · " + choice.paperWidthMm() + " mm · Auto Cutter " + (choice.autoCutter() ? "aktif" : "nonaktif");

@@ -19,7 +19,10 @@ final class NativeDocumentPreview {
     private NativeDocumentPreview() {}
 
     static JPanel panel(NativeDocumentRenderer.Document document, String queue) {
-        BufferedImage image = image(document);
+        return panel(document, queue, image(document));
+    }
+
+    static JPanel panel(NativeDocumentRenderer.Document document, String queue, BufferedImage image) {
         var info = new JTextArea("Printer: " + queue
             + "\nFont " + document.font() + " · " + document.profile().printableDots() + " dot · 80 mm"
             + "\nTeks native disimulasikan. Periksa bentuk huruf, jarak bitmap, dan potongan pada cetak fisik.");

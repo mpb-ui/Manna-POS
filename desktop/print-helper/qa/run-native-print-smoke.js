@@ -75,11 +75,11 @@ async function openBrowser() {
 
 try {
   const owner = await stockTestLogin(base);
-  const fixtures = await nativePrintFixtures(owner, { extended: headless });
+  const fixtures = await nativePrintFixtures(owner, { extended: headless, includeLongReceipt: physical });
   await owner.ok('/api/briefing/open', 'POST', {});
   if (physical) {
     const { page } = await openBrowser();
-    console.log('POS staging lokal. Buka pesanan Bajo Creative Lunas, Bajo Creative DP, atau Bajo Creative Belum Lunas.');
+    console.log('POS staging lokal. Buka pesanan Bajo Creative Lunas, Bajo Creative DP, Bajo Creative Belum Lunas, atau Bajo Creative Nota Panjang.');
     console.log('Gunakan Nota Ulang, Cetak Bukti, dan Print SPK pada detail pesanan. Tutup browser untuk selesai.');
     await once(page, 'close');
   } else if (headless) {

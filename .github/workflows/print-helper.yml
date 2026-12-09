@@ -53,6 +53,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item desktop/print-helper/windows/* build/print-helper/package
           Copy-Item public/fonts/roboto-mono/OFL.txt build/print-helper/package/OFL-RobotoMono.txt
+          Copy-Item desktop/print-helper/src/main/resources/fonts/ibm-plex-sans/OFL.txt build/print-helper/package/OFL-IBMPlexSans.txt
           Compress-Archive -Path build/print-helper/package/* -DestinationPath build/print-helper/MannaPrintHelper-Windows-x64.zip
           $hash = (Get-FileHash build/print-helper/MannaPrintHelper-Windows-x64.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  MannaPrintHelper-Windows-x64.zip" | Set-Content -Encoding ascii build/print-helper/SHA256SUMS.txt
@@ -80,6 +81,18 @@ jobs:
         run: |
           gh release download print-helper-v1.0.2 --repo $env:GITHUB_REPOSITORY --dir build/print-helper/upgrade/1.0.2 --pattern MannaPrintHelper-Windows-x64.zip --pattern SHA256SUMS.txt
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Retrieve published Print Helper 1.0.9 for upgrade and RAW comparison
+        if: github.event_name == 'pull_request' && steps.package.outputs.version == '1.0.10'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download print-helper-v1.0.9 --repo $env:GITHUB_REPOSITORY --dir build/print-helper/upgrade/1.0.9 --pattern MannaPrintHelper-Windows-x64.zip --pattern SHA256SUMS.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $reference = Get-FileHash build/print-helper/upgrade/1.0.9/MannaPrintHelper-Windows-x64.zip -Algorithm SHA256
+          if ($reference.Hash.ToLower() -ne '7b967b95eb5c7f8ad2b7b2f5ff3c93503cc04d028a75472f58bf78c8196a51ef') {
+            throw 'Upgrade fixture is not the previously accepted 1.0.9 installer'
+          }
       - name: Verify installed Windows application
         shell: pwsh
         run: |
@@ -109,7 +122,15 @@ jobs:
               $upgradeSettings = Join-Path $env:LOCALAPPDATA 'MannaPrintHelper/printer-settings.json'
               $upgradeHash = $null
               if ($version -ne '1.0.2') {
-                $priorSettings = @(Get-ChildItem $reference.FullName -Recurse -Filter printer-settings-fixture.json -File)
+                $settingsEvidence = $reference.FullName
+                if ($version -eq '1.0.9') {
+                  $settingsEvidence = Join-Path $env:RUNNER_TEMP 'manna-1.0.9-settings-evidence'
+                  $priorExe = Join-Path $env:LOCALAPPDATA 'MannaPrintHelper/app/MannaPrintHelper.exe'
+                  $prior = Start-Process -FilePath $priorExe -ArgumentList @('--self-test', $settingsEvidence) -PassThru
+                  if (-not $prior.WaitForExit(60000)) { $prior.Kill(); throw 'The published 1.0.9 package did not open' }
+                  if ($prior.ExitCode -ne 0) { throw 'The published 1.0.9 package could not generate settings' }
+                }
+                $priorSettings = @(Get-ChildItem $settingsEvidence -Recurse -Filter printer-settings-fixture.json -File)
                 if ($priorSettings.Count -ne 1) { throw "Printer settings fixture missing for $version" }
                 Copy-Item $priorSettings[0].FullName $upgradeSettings
                 $upgradeHash = (Get-FileHash $upgradeSettings -Algorithm SHA256).Hash
@@ -190,7 +211,7 @@ jobs:
           $helper = Join-Path $env:LOCALAPPDATA 'MannaPrintHelper/app'
           $java = Join-Path $helper 'runtime/bin/java.exe'
           $out = Join-Path $env:RUNNER_TEMP 'manna-self-test/transaction-api'
-          node desktop/print-helper/qa/run-native-print-smoke.js api $java "$helper/app" $qa $out
+          node desktop/print-helper/qa/run-native-print-smoke.js compare $java "$helper/app" $qa $out
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node desktop/print-helper/qa/run-native-print-smoke.js windows $java "$helper/app" $qa $out
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -215,6 +236,32 @@ jobs:
           Compress-Archive -Path "$kit/*" -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  MannaPrintHelper-Physical-Smoke.zip" | Set-Content -Encoding ascii build/print-helper/SMOKE-SHA256SUMS.txt
+      - name: Compare released RAW bytes and verify Digital Preview and Windows clipboard
+        if: github.event_name == 'pull_request' && steps.package.outputs.version == '1.0.10'
+        shell: pwsh
+        run: |
+          $qa = 'desktop/print-helper/target/test-classes'
+          $installed = Join-Path $env:LOCALAPPDATA 'MannaPrintHelper/app'
+          $app = Join-Path $installed 'app'
+          $java = Join-Path $installed 'runtime/bin/java.exe'
+          $previous = Join-Path $env:RUNNER_TEMP 'manna-print-helper-1.0.9/MannaPrintHelper/app'
+          $input = Join-Path $env:RUNNER_TEMP 'manna-self-test/transaction-api'
+          $proof = Join-Path $env:RUNNER_TEMP 'manna-self-test/digital-preview'
+          New-Item -ItemType Directory -Force $proof | Out-Null
+          $reference = Join-Path $env:RUNNER_TEMP 'manna-109-raw'
+          $candidate = Join-Path $env:RUNNER_TEMP 'manna-110-raw'
+          $olderCp = "$qa;$previous/manna-print-helper.jar;$previous/lib/*"
+          $currentCp = "$qa;$app/manna-print-helper.jar;$app/lib/*"
+          & $java '-Xmx256m' '-Djava.awt.headless=true' -cp $olderCp id.manna.print.EscPosBaselineProbe write $input $reference "$proof/before-1.0.9-native.png"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $java '-Xmx256m' '-Djava.awt.headless=true' -cp $currentCp id.manna.print.EscPosBaselineProbe write $input $candidate
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $java '-Xmx256m' '-Djava.awt.headless=true' -cp $currentCp id.manna.print.EscPosBaselineProbe compare $reference $candidate "$proof/escpos-byte-comparison.txt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $java '-Xmx256m' -cp $currentCp id.manna.print.DigitalReceiptUiSmoke $input $proof
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -Sta -File desktop/print-helper/qa/check-windows-clipboard.ps1 -ExpectedImage "$proof/receipt-50-items-clipboard.png" -Output $proof
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'pull_request'
         with:

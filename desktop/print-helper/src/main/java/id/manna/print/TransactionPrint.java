@@ -67,6 +67,10 @@ final class TransactionPrint {
         return "";
     }
 
+    boolean supportsDigitalReceipt() { return DigitalReceiptRenderer.supports(data); }
+
+    DigitalReceiptRenderer.Layout digitalReceipt() throws IOException { return DigitalReceiptRenderer.layout(data); }
+
     JasperPrint jasper() throws Exception { return new ReceiptRenderer().render(data); }
 
     private PrinterBackend.Submission staleSettings() {

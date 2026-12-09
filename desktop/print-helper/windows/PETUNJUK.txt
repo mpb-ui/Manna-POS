@@ -1,4 +1,4 @@
-MANNA PRINT HELPER 1.0.9 - Windows x64
+MANNA PRINT HELPER 1.0.10 - Windows x64
 
 PEMASANGAN / UPDATE
 1. Tutup jendela Manna Print Helper yang masih terbuka.
@@ -7,29 +7,38 @@ PEMASANGAN / UPDATE
 4. Buka dokumen melalui Manna POS, lalu izinkan browser membuka Helper.
 5. Periksa engine dan antrean di pratinjau sebelum menekan Print.
 
-Java dan Roboto Mono sudah dibundel. Instalasi berlaku per akun Windows.
+Java, IBM Plex Sans, dan Roboto Mono sudah dibundel. Instalasi berlaku per akun Windows.
+Pengaturan printer 1.0.9 tetap tersedia setelah upgrade.
 Pilih Printer Settings pada toolbar atau buka Manna Print Helper dari Start.
 
+DIGITAL PREVIEW DAN SALIN GAMBAR
+Nota penjualan dan bukti pembayaran dibuka dalam Digital Preview.
+Pilih Thermal Preview untuk memeriksa pratinjau dari engine yang dipakai.
+Klik Salin Gambar atau Ctrl+Shift+C, lalu tempelkan dengan Ctrl+V.
+Kedua mode menyalin seluruh versi digital. Gambar normal berlebar 1140 px.
+Untuk nota sangat panjang, ikuti pilihan resolusi yang ditampilkan.
+Gunakan Print untuk mencetak melalui engine pada Printer Settings.
+
 PENGATURAN PRINTER
-- Pada pemasangan pertama, JasperReports membuka JasperViewer. Setelah
+- Pada pemasangan pertama, engine standar adalah JasperReports. Setelah
   klik Print, pilih printer melalui Windows Print Dialog. Gunakan kertas
   80 mm dan pengaturan driver yang sudah diuji. Browser Printing juga tersedia.
 - Untuk iware J82BT yang sudah diuji, periksa antrean, pilih Native ESC/POS,
   Font A - Standard dan profil 80 mm. Atur Auto Cutter sesuai printer.
 - Pilihan Native ESC/POS yang tersimpan dari versi diagnostik mulai berlaku
   untuk dokumen transaksi. Setelah mengganti pilihan, buka dokumen kembali.
-- Native ESC/POS membuka pratinjau sesuai profil antrean. Klik Print sekali
+- Thermal Preview menyimulasikan output Native sesuai profil antrean. Klik Print sekali
   untuk mengirim ke Windows Print Spooler. Bentuk teks di pratinjau adalah
   simulasi font printer dan bentuk fisik ditentukan firmware.
 - Saat pengiriman gagal sebagian atau hasil belum diketahui, periksa printer
   dan antrean sebelum meminta cetak ulang. Jika printer tersimpan hilang,
   pilih antrean kembali di pengaturan dan buka ulang dokumen dari POS.
 - Jika perangkat tidak kompatibel, simpan pilihan JasperReports dan buka
-  kembali dokumen. Untuk uji fisik 1.0.9 gunakan ZIP Smoke terpisah dan
+  kembali dokumen. Untuk uji fisik 1.0.10 gunakan ZIP Smoke terpisah dan
   ikuti PANDUAN-STAGING.txt.
 
 UJI NOTA DAN BUKTI PEMBAYARAN iWARE J82BT
-1. Buka Printer Settings dari Helper 1.0.9.
+1. Buka Printer Settings dari Helper 1.0.10.
 2. Buka Helper dari Start. Buka Printer Settings dan pastikan antrean tersimpan.
 3. Pilih Printer Kasir, Native ESC/POS, dan Font A - Standard.
 4. Gunakan kalibrasi 80 mm, kertas, kecepatan, dan density yang sudah diuji.
