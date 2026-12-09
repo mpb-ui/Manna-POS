@@ -11,9 +11,11 @@
 .thermal-shop>strong{display:block;font-size:13px;font-weight:700}
 .thermal-shop>div{font-size:11px;margin-top:3px}
 .thermal-rule{border-top:1px solid #000;margin:8px 0}
-.thermal-rule.dashed{border-top-style:dashed}
+.thermal-invoice{--thermal-total-size:16px}
 .thermal-meta-row{display:grid;grid-template-columns:20mm minmax(0,1fr);gap:2mm;margin:1mm 0}
 .thermal-meta-row>:last-child{text-align:right;min-width:0}
+.thermal-document-meta .thermal-meta-row{grid-template-columns:var(--thermal-meta-label-width,8ch) 1ch minmax(0,1fr);gap:1ch}
+.thermal-document-meta .thermal-meta-row>:last-child{text-align:left;overflow-wrap:anywhere}
 .thermal-slip .thermal-item-heading{display:block;font-size:13px;font-weight:700}
 .thermal-customer-details{margin-top:3px}
 .thermal-price-row{display:grid;grid-template-columns:35% 30% 35%;align-items:baseline;margin-top:6px}
@@ -22,17 +24,13 @@
 .thermal-price-row>:last-child{text-align:right}
 .thermal-price-row>span:first-child{font-weight:600}
 .thermal-price-row>strong{font-weight:700}
-.thermal-column-labels{margin:0 0 8px;padding-bottom:4px;border-bottom:1px solid #000;font-size:11px;font-weight:600}
+.thermal-column-labels{margin:0;font-size:11px;font-weight:600}
 .thermal-quantity{white-space:normal}
 .thermal-money{display:inline-flex;justify-content:flex-end;gap:1mm;white-space:nowrap;max-width:100%;font-variant-numeric:tabular-nums;font-size:inherit}
-.thermal-invoice-item+.thermal-invoice-item{margin-top:16px}
+.thermal-invoice-item+.thermal-invoice-item{margin-top:2mm}
 .thermal-additional-charges{display:grid;gap:8px;margin-top:8px;font-size:11px}
-.thermal-charge-line,.thermal-item-total{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:8px}
-.thermal-charge-line{padding-left:8px}
-.thermal-charge-line>strong,.thermal-item-total>:last-child{text-align:right}
-.thermal-charge-calculation{padding-left:20px}
-.thermal-item-total{border-top:1px dashed #000;margin-top:8px;padding-top:4px}
-.thermal-item-total>strong{font-weight:700}
+.thermal-charge-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:8px}
+.thermal-charge-line>strong{text-align:right}
 .thermal-item-detail{margin-top:1mm;padding-left:3mm}
 .thermal-item-detail:empty{display:none}
 .thermal-item-detail>div+div{margin-top:.5mm}
@@ -40,21 +38,22 @@
 .thermal-total-row{display:flex;align-items:baseline;justify-content:space-between;gap:3mm;margin:1mm 0}
 .thermal-total-row>:first-child{min-width:0}
 .thermal-total-row>.thermal-money{flex-shrink:0}
-.thermal-grand-total{background:#fff;color:#000;padding:1.2mm 0;margin:2mm 0;font-size:16px;font-weight:700}
+.thermal-grand-total{background:#fff;color:#000;padding:1.2mm 0 0;margin:2mm 0 1.5mm;font-size:var(--thermal-total-size);font-weight:700}
 .thermal-receipt-bottom{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3mm;align-items:start}
 .thermal-receipt-bottom>span{text-align:right}
 .thermal-status{display:grid;gap:.5mm}
-.thermal-status>strong{font-size:16px;font-weight:700}
-.thermal-footer{text-align:center;margin-top:4mm!important;font-size:11px}
+.thermal-status>strong{font-size:var(--thermal-total-size);font-weight:700}
+.thermal-slip .thermal-footer{text-align:center;margin-top:2mm;font-size:11px}
 .thermal-slip p{margin:2mm 0}
-.thermal-footer>strong{display:block;margin-top:3mm;font-size:11px;font-weight:700}
+.thermal-slip .thermal-footer p{margin:0}
+.thermal-footer>strong{display:block;margin-top:1.5mm;font-size:11px;font-weight:700}
 .thermal-reference{font-size:11px;margin-top:2mm}
 .thermal-warning{border:1px solid #000;text-align:center;padding:1.5mm;margin:2mm 0;font-weight:700}
 .thermal-work-title,.thermal-work-heading{display:grid;grid-template-columns:minmax(0,1fr) fit-content(50%);gap:8px;align-items:start}
 .thermal-work-title{font-size:11px;font-weight:600}
 .thermal-work-title>span:last-child,.thermal-work-heading>strong:last-child{text-align:right}
 .thermal-work-order h1{font-size:23px;font-weight:700;line-height:1.35;margin:6px 0 0;color:#000}
-.thermal-work-meta{display:grid;gap:4px;margin-top:12px;padding:6px 0;border-block:1px solid #000}
+.thermal-work-meta{--thermal-meta-label-width:9ch;display:grid;gap:4px;margin-top:12px;padding:6px 0;border-block:1px solid #000}
 .thermal-work-meta .thermal-meta-row{margin:0}
 .thermal-work-meta strong,.thermal-work-heading>strong,.thermal-work-note>strong{font-weight:700}
 .thermal-work-items{padding-top:12px;border-bottom:1px solid #000}

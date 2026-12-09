@@ -1,28 +1,71 @@
-MANNA PRINT HELPER 1.0.4 - Windows 11 x64
+MANNA PRINT HELPER 1.0.9 - Windows x64
 
 PEMASANGAN / UPDATE
-Tutup jendela error dan JasperViewer versi lama sebelum memasang update.
-1. Cocokkan SHA256 ZIP dengan SHA256SUMS.txt, lalu pilih Ekstrak Semua.
-2. Buka folder hasil ekstraksi. Klik dua kali Install.cmd.
-3. Setelah berhasil, buka Manna POS di Chrome atau Edge.
-4. Klik Nota Ulang, Cetak Bukti, atau Print SPK.
-5. Izinkan browser membuka Manna Print Helper.
-6. Pada JasperViewer klik Print, pilih iWare J82BT, lalu cetak.
+1. Tutup jendela Manna Print Helper yang masih terbuka.
+2. Cocokkan SHA-256 ZIP dengan SHA256SUMS.txt. Pilih Ekstrak Semua.
+3. Klik dua kali Install.cmd. Pengaturan tersimpan tetap tersedia.
+4. Buka dokumen melalui Manna POS, lalu izinkan browser membuka Helper.
+5. Periksa engine dan antrean di pratinjau sebelum menekan Print.
 
-Java dan Roboto Mono sudah dibundel. Pemasangan berjalan pada akun Windows kasir.
-Helper aktif saat ada permintaan cetak dan tidak membuka port jaringan lokal.
-Hanya browser -> helper -> JasperViewer -> dialog printer Windows.
+Java dan Roboto Mono sudah dibundel. Instalasi berlaku per akun Windows.
+Pilih Printer Settings pada toolbar atau buka Manna Print Helper dari Start.
 
 PENGATURAN PRINTER
-Gunakan driver iWare yang telah terpasang, kertas 80 mm, skala 100%.
-Lebar dokumen 80 mm, isi sekitar 72 mm, dan panjang mengikuti seluruh isi.
-Nota memakai kolom Harga, Jumlah, dan Subtotal jika server mendukung tata letak baru.
-Cetak native menyesuaikan lebar isi ke area cetak driver setelah printer dipilih.
-Jika driver membatasi panjang kertas, sisa isi diteruskan ke halaman berikutnya.
-Jangan aktifkan pembesaran di driver. Bersihkan antrean gagal sebelum tes ulang.
-Lakukan satu tes nota dan Work Order lengkap pada printer sebelum dipakai rutin.
-Jika printer berbunyi / menunjukkan error, periksa driver, kertas dan perangkat;
-pembukaan JasperViewer tidak menjamin penyelesaian gangguan fisik printer.
+- Pada pemasangan pertama, JasperReports membuka JasperViewer. Setelah
+  klik Print, pilih printer melalui Windows Print Dialog. Gunakan kertas
+  80 mm dan pengaturan driver yang sudah diuji. Browser Printing juga tersedia.
+- Untuk iware J82BT yang sudah diuji, periksa antrean, pilih Native ESC/POS,
+  Font A - Standard dan profil 80 mm. Atur Auto Cutter sesuai printer.
+- Pilihan Native ESC/POS yang tersimpan dari versi diagnostik mulai berlaku
+  untuk dokumen transaksi. Setelah mengganti pilihan, buka dokumen kembali.
+- Native ESC/POS membuka pratinjau sesuai profil antrean. Klik Print sekali
+  untuk mengirim ke Windows Print Spooler. Bentuk teks di pratinjau adalah
+  simulasi font printer dan bentuk fisik ditentukan firmware.
+- Saat pengiriman gagal sebagian atau hasil belum diketahui, periksa printer
+  dan antrean sebelum meminta cetak ulang. Jika printer tersimpan hilang,
+  pilih antrean kembali di pengaturan dan buka ulang dokumen dari POS.
+- Jika perangkat tidak kompatibel, simpan pilihan JasperReports dan buka
+  kembali dokumen. Untuk uji fisik 1.0.9 gunakan ZIP Smoke terpisah dan
+  ikuti PANDUAN-STAGING.txt.
+
+UJI NOTA DAN BUKTI PEMBAYARAN iWARE J82BT
+1. Buka Printer Settings dari Helper 1.0.9.
+2. Buka Helper dari Start. Buka Printer Settings dan pastikan antrean tersimpan.
+3. Pilih Printer Kasir, Native ESC/POS, dan Font A - Standard.
+4. Gunakan kalibrasi 80 mm, kertas, kecepatan, dan density yang sudah diuji.
+5. Pilih Nota Penjualan - Layout Final. Klik Test Print, periksa antrean,
+   lalu klik Kirim Uji Cetak sekali.
+6. Ulangi untuk Nota Penjualan - Nominal Besar dan Bukti Pembayaran -
+   DP / Belum Lunas. Seluruh contoh memakai data sintetis.
+7. Periksa sela logo dan antarproduk, ketepatan divider, serta rata kiri
+   finishing dan biaya tambahan. Nominal biaya tambahan rata kanan.
+8. Bandingkan Grand Total, Lunas, dan Belum Lunas terhadap Option C +3 pt.
+9. Periksa sela setelah Grand Total, sebelum footer, dan sebelum tagline.
+   Lakukan satu uji cutter eksplisit jika didukung, lalu foto atau scan.
+Grand Total - Font Size tetap tersedia untuk pembanding Option C (+3 pt).
+Periksa printer dan antrean sebelum mengirim ulang bila status job belum jelas.
+
+UJI NATIVE FONT & KALIBRASI iWARE J82BT
+Buka Manna Print Helper dari Start, lalu klik Printer Settings.
+- Pilih nama antrean printer iware yang sebenarnya. Gunakan printer, kertas
+  80 mm, kecepatan dan density yang sama untuk semua percobaan.
+- Pilih JasperReports. Klik Test Print dan konfirmasi printer di dialog
+  Windows untuk mendapat struk pembanding Roboto Mono.
+- Pilih Native ESC/POS, Font A, dan Jenis Uji Cetak Native Font & Kalibrasi.
+  Biarkan pemotong kertas nonaktif pada
+  percobaan pertama. Klik Test Print, periksa antrean, lalu Kirim Uji Cetak.
+- Bandingkan blok Font A/B Normal, Bold, Double Height, Double Height + Bold,
+  dan Double Width. Periksa digit, nama panjang, nominal, dan tabel.
+- Ukur tanda kedua ujung ruler dan margin aktual. Periksa logo, wrap dan
+  karakter Rp, ×/x, m², -, é, dan °. Coba PC850 melalui Kalibrasi jika perlu.
+- Periksa feed pada akhir struk. Jika cutter didukung, aktifkan untuk satu
+  percobaan eksplisit dan periksa hasil potong.
+- Catat profil dan font pilihan, lalu simpan foto kedua struk. Kualitas
+  karakter dinilai dari hasil fisik. Status diterima spooler perlu dicek
+  pada printer. Periksa antrean sebelum mengirim ulang secara manual.
+- Simpan Pengaturan setelah pengujian. Buka ulang Helper untuk mengecek
+  konfigurasi. File printer-settings.json berada di folder MannaPrintHelper
+  pada LOCALAPPDATA akun kasir.
 
 DOKUMEN
 Nota Ulang menampilkan kondisi invoice terkini.
@@ -35,6 +78,6 @@ Untuk menyimpan arsip tetap gunakan tombol Save di JasperViewer ke folder lain.
 
 PENGHAPUSAN
 Klik kanan %LOCALAPPDATA%\MannaPrintHelper\Uninstall.ps1 > Run with PowerShell.
-Dokumen sementara tidak ikut dihapus oleh uninstaller.
+Dokumen sementara dan pengaturan printer tersimpan terpisah dari folder app.
 
 Dukungan aplikasi: https://manna-pos.onrender.com/

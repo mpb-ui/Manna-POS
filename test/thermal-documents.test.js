@@ -100,7 +100,20 @@ test('DTF combinations keep individual quantities and one invoice line subtotal'
 test('stored text is escaped in both templates and dates use WITA across midnight',()=>{
  const o=order();o.customerName='<script>alert(1)</script>';o.items[0].productName='<img onerror=evil>';o.items[0].productionNote='<svg onload=evil>';
  for(const html of [invoiceReceiptHtml(o),workOrderHtml(o)]){assert.doesNotMatch(html,/<script>|<img onerror|<svg/);assert.match(html,/&lt;script&gt;/);}
- assert.match(thermalDate('2026-10-18T17:00:00Z'),/19 Okt 2026/);
+ assert.equal(thermalDate('2026-10-18T17:00:59Z'), '19 Okt 2026, 01:00');
+});
+
+test('nota menampilkan tiga baris header dan metadata dengan pemisah titik dua', () => {
+ const o = order();
+ const html = invoiceReceiptHtml(o);
+ const header = html.match(/<header class="thermal-shop">(.*?)<\/header>/s)[1];
+ assert.match(header, /<strong>Manna Print<\/strong><div>Jl\. Mangga Golek, Labuan Bajo<\/div><div>WA: 0822 4729 9578<\/div>/);
+ assert.equal((header.match(/Manna Print/g) || []).length, 1);
+ assert.match(html, /<span>Tanggal<\/span><span>:<\/span><span>19 Okt 2026, 09:49<\/span>/);
+ assert.match(html, /<span>Customer<\/span><span>:<\/span><span>Smoke House<\/span>/);
+ const document = printDocumentData(o, 'invoice', undefined, [], 2);
+ assert.equal(document.date, '19 Okt 2026, 09:49');
+ assert.equal(document.shopAddress, 'Jl. Mangga Golek, Labuan Bajo | WA: 082247299578');
 });
 
 test('thermal print preparation waits for font faces and decoded logo, rejects failed assets',async()=>{

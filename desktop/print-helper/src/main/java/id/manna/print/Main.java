@@ -2,10 +2,8 @@ package id.manna.print;
 
 import com.fasterxml.jackson.databind.*;
 import java.net.*;
-import java.net.http.*;
 import java.nio.file.*;
 import java.nio.channels.FileLock;
-import java.time.Duration;
 import javax.swing.*;
 import net.sf.jasperreports.engine.*;
 import net.sf.jasperreports.engine.util.JRSaver;
@@ -38,25 +36,60 @@ public final class Main {
         if(!name.equals("job")||!value.matches("[A-Za-z0-9_-]{43}"))throw invalid("URI_CAPABILITY");
         return value;
     }
-    static JsonNode request(String path,String token,String body) throws Exception{
-        HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NEVER).build();
-        HttpRequest request=HttpRequest.newBuilder(URI.create(ORIGIN+path)).timeout(Duration.ofSeconds(30)).header("Authorization","Bearer "+token).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
-        HttpResponse<java.io.InputStream> response=client.send(request,HttpResponse.BodyHandlers.ofInputStream());
-        byte[] bytes;try(var stream=response.body()){bytes=stream.readNBytes(600001);}
-        if(bytes.length>600000)throw new java.io.IOException("Dokumen terlalu besar");
-        JsonNode json=JSON.readTree(bytes);
-        if(response.statusCode()!=200)throw new java.io.IOException(json.path("error").asText("Tidak dapat mengambil dokumen. Klik cetak kembali dari POS."));
-        return json;
-    }
     private static Path directory() throws Exception{
-        String local=System.getenv("LOCALAPPDATA");Path dir=Path.of(local==null?System.getProperty("user.home"):local,"MannaPrintHelper","documents");Files.createDirectories(dir);
+        Path dir=LocalPrinterSettings.helperDirectory().resolve("documents");Files.createDirectories(dir);
         // Keep native receipts briefly; SQL/passwords and browser cookies never enter this directory.
         try(var files=Files.list(dir)){for(Path p:files.toList())if(Files.isRegularFile(p)&&Files.getLastModifiedTime(p).toMillis()<System.currentTimeMillis()-24*3600000L)try{Files.deleteIfExists(p);}catch(java.io.IOException ignored){}}
         return dir;
     }
+    static ThermalViewer openPrintJob(PrintJobClient client, String capability, Path dir,
+                                      LocalPrinterSettings settings, PrinterBackend printers) throws Exception {
+        Path lockFile = dir.resolve(Integer.toHexString(capability.hashCode()) + ".lock");
+        try (var channel = java.nio.channels.FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             FileLock lock = channel.tryLock()) {
+            if (lock == null) return null;
+            var transaction = new TransactionPrint(client.claim(capability), settings, printers);
+            boolean fallback = transaction.usesNative() && transaction.nativeDocument() == null;
+            if (fallback) {
+                boolean[] confirmed = new boolean[1];
+                SwingUtilities.invokeAndWait(() -> {
+                    String open = "Buka di JasperReports";
+                    Object[] options = { open, "Tutup" };
+                    confirmed[0] = JOptionPane.showOptionDialog(null,
+                        "Dokumen belum dikirim. " + transaction.nativeError(),
+                        "Manna Print Helper", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+                        null, options, options[1]) == 0;
+                });
+                if (!confirmed[0]) {
+                    try { client.acknowledge(capability, "failed"); } catch (Exception ignored) {}
+                    return null;
+                }
+            }
+            JasperPrint report = !transaction.usesNative() || fallback ? transaction.jasper() : null;
+            if (report != null) {
+                String name = transaction.code().replaceAll("[^A-Za-z0-9_-]", "_") + "-" + java.util.UUID.randomUUID();
+                JRSaver.saveObject(report, dir.resolve(name + ".jrprint").toFile());
+            }
+            var window = new ThermalViewer[1];
+            SwingUtilities.invokeAndWait(() -> {
+                window[0] = new ThermalViewer(report, transaction, settings, printers);
+                window[0].setVisible(true);
+            });
+            try { client.acknowledge(capability, "opened"); }
+            catch (Exception ignored) { /* Keep the opened preview usable. */ }
+            return window[0];
+        }
+    }
+
     public static void main(String[] args){
         String capability=null;
+        var printJobs = new PrintJobClient(ORIGIN);
         try{
+            if (args.length == 0) {
+                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+                SwingUtilities.invokeLater(() -> new ThermalViewer(null).setVisible(true));
+                return;
+            }
             if(args.length==3&&args[0].equals("--protocol-test")){
                 // CI calls this through the registered Windows URI handler. The
                 // output contains only a result code, never the opaque capability.
@@ -66,6 +99,7 @@ public final class Main {
                 return;
             }
             if(args.length==2&&args[0].equals("--self-test")){
+                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
                 Path out=Path.of(args[1]);Files.createDirectories(out);
                 JsonNode data=JSON.readTree("""
                     {"schemaVersion":1,"kind":"work-order","code":"SELF-TEST","customerName":"Bajo Creative",
@@ -101,7 +135,10 @@ public final class Main {
                 SwingUtilities.invokeAndWait(()->{window[0]=new ThermalViewer(nota);window[0].setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);window[0].setVisible(true);});
                 Thread.sleep(500);
                 javax.imageio.ImageIO.write(new java.awt.Robot().createScreenCapture(window[0].getBounds()),"png",out.resolve("invoice.png").toFile());
-                SwingUtilities.invokeAndWait(()->window[0].dispose());Files.writeString(out.resolve("result.txt"),"JasperViewer opened successfully; report pages="+report.getPages().size());System.exit(0);return;
+                SwingUtilities.invokeAndWait(()->window[0].dispose());
+                String diagnostics = HelperSelfTest.capture(out, nota);
+                Files.writeString(out.resolve("result.txt"),"JasperViewer opened successfully; report pages="+report.getPages().size()+"\n"+diagnostics);
+                System.exit(0);return;
             }
             if(args.length==3&&args[0].equals("--render-test")){
                 JasperPrint report=new ReceiptRenderer().render(JSON.readTree(Files.readString(Path.of(args[1]))));
@@ -109,22 +146,11 @@ public final class Main {
                 net.sf.jasperreports.engine.JasperExportManager.exportReportToPdfFile(report,args[2]+".pdf");return;
             }
             if(args.length!=1)throw invalid("ARG_COUNT_"+args.length);
-            capability=token(args[0]);String currentToken=capability;
-            Path dir=directory(),lockFile=dir.resolve(Integer.toHexString(capability.hashCode())+".lock");
-            try(var channel=java.nio.channels.FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);FileLock lock=channel.tryLock()){
-                if(lock==null)return;
-                JsonNode data=request("/print-helper/claim",capability,"{\"receiptLayout\":2}").path("document");
-                JasperPrint report=new ReceiptRenderer().render(data);
-                String name=data.path("code").asText("Nota").replaceAll("[^A-Za-z0-9_-]","_")+"-"+java.util.UUID.randomUUID();
-                Path document=dir.resolve(name+".jrprint");JRSaver.saveObject(report,document.toFile());
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-                SwingUtilities.invokeAndWait(()->{
-                    ThermalViewer viewer=new ThermalViewer(report);viewer.setVisible(true);
-                });
-                try{request("/print-helper/status",currentToken,"{\"status\":\"opened\"}");}catch(Exception ignored){/* Native preview remains usable if acknowledgement cannot reach server. */}
-            }
+            capability=token(args[0]);
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            openPrintJob(printJobs, capability, directory(), LocalPrinterSettings.forCurrentUser(), new WindowsRawPrinter());
         }catch(Exception error){
-            if(capability!=null)try{request("/print-helper/status",capability,"{\"status\":\"failed\"}");}catch(Exception ignored){}
+            if(capability!=null)try{printJobs.acknowledge(capability,"failed");}catch(Exception ignored){}
             String message=error.getMessage();if(message==null||message.length()>400)message="Dokumen tidak dapat dibuka. Tutup dan klik cetak kembali dari Manna POS.";
             String display=message;SwingUtilities.invokeLater(()->{JOptionPane.showMessageDialog(null,display,"Manna Print Helper",JOptionPane.ERROR_MESSAGE);System.exit(1);});
         }

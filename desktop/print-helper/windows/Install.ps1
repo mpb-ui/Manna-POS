@@ -15,9 +15,15 @@ try {
     Set-Item -Path "$protocol\shell\open\command" -Value ('"{0}" "%1"' -f $exe)
     New-Item -Path "$protocol\DefaultIcon" -Force | Out-Null
     Set-Item -Path "$protocol\DefaultIcon" -Value ('"{0}",0' -f $exe)
+    $programs = [Environment]::GetFolderPath('Programs')
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut((Join-Path $programs 'Manna Print Helper.lnk'))
+    $shortcut.TargetPath = $exe
+    $shortcut.WorkingDirectory = $destination
+    $shortcut.Save()
     $uninstall = Join-Path $env:LOCALAPPDATA 'MannaPrintHelper\Uninstall.ps1'
     Copy-Item (Join-Path $PSScriptRoot 'Uninstall.ps1') $uninstall -Force
-    if (-not $Quiet) { [System.Windows.Forms.MessageBox]::Show('Manna Print Helper sudah terpasang. Buka Manna POS lalu klik Nota Ulang atau Print SPK. Izinkan browser membuka Manna Print Helper jika diminta.','Manna Print Helper','OK','Information') | Out-Null }
+    if (-not $Quiet) { [System.Windows.Forms.MessageBox]::Show('Manna Print Helper sudah terpasang. Buka Manna Print Helper dari Start untuk Printer Settings, atau buka dokumen dari Manna POS.','Manna Print Helper','OK','Information') | Out-Null }
 } catch {
     if (-not $Quiet) { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Pemasangan belum selesai','OK','Error') | Out-Null }
     exit 1

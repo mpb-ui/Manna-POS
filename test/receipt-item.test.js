@@ -39,7 +39,9 @@ test('browser dan Helper baru memproyeksikan tujuh item, breakdown, dan grand to
   }
   const html = invoiceReceiptHtml(order);
   for (const label of ['HARGA', 'JUMLAH', 'SUBTOTAL']) assert.equal(html.match(new RegExp(`>${label}<`, 'g')).length, 1);
-  assert.equal(html.match(/Total item/g).length, 2);
+  assert.doesNotMatch(html, /Total item|thermal-item-total|386\.000/);
+  assert.equal(html.match(/class="thermal-rule"/g).length, 5);
+  assert.doesNotMatch(html, /thermal-rule dashed/);
   assert.equal(html.match(/Mata Ayam/g).length, 1);
   assert.equal(html.match(/Catatan: /g).length, 1);
   assert.match(html, /1\.246\.000/);
@@ -50,6 +52,37 @@ test('browser dan Helper baru memproyeksikan tujuh item, breakdown, dan grand to
   assert.match(work, /Lebihan 5 cm/);
   assert.doesNotMatch(work, /HARGA|Rp|Grand Total/);
   assert.deepEqual(order, original);
+});
+
+test('subtotal dan biaya tambahan nota DP tetap menjumlah ke Rp1.250.000', () => {
+  const order = mixedThermalOrder();
+  order.items = [{
+    productName: 'Print A3+ AP260', priceBasis: 'unit', quantity: 48, unitName: 'lbr',
+    baseTotal: 864_000, subtotal: 864_000,
+    finishing: [{ name: 'Laminating A3', quantitySource: 'product' }]
+  }, order.items[1]];
+  order.total = order.grossTotal = 1_250_000;
+  delete order.invoiceDiscount;
+  order.paidAmount = 500_000;
+  order.payments = [{
+    id: 'uji-dp', type: 'PAYMENT', method: 'TUNAI', amount: 500_000,
+    paidAfter: 500_000, balanceAfter: 750_000, orderTotal: order.total
+  }];
+  const [payment] = paymentReceipts(order);
+  const movement = structuredClone(order);
+  const output = printDocumentData(order, 'payment', payment.id, [], RECEIPT_LAYOUT);
+  const components = output.items.flatMap(item => [item.productSubtotal, ...item.additionalCharges.map(charge => charge.subtotal)]);
+  assert.deepEqual(components, ['864.000', '360.000', '6.000', '20.000']);
+  const grand = output.rows.find(row => row.style === 'grand');
+  assert.equal(components.reduce((total, value) => total + amount(value), 0), order.total);
+  assert.equal(grand.value.replace(/\s/g, ''), 'Rp1.250.000');
+  assert.equal(output.items[1].itemTotal, '386.000');
+  assert.equal(output.status, 'Belum Lunas');
+  const html = invoiceReceiptHtml(order, payment);
+  assert.match(html, /<strong>Belum Lunas<\/strong>/);
+  assert.match(html, /750\.000/);
+  assert.doesNotMatch(html, /Total item|386\.000/);
+  assert.deepEqual(order, movement);
 });
 
 test('nota dan bukti pembayaran mencetak footer yang sama melalui browser dan kedua layout Helper', () => {

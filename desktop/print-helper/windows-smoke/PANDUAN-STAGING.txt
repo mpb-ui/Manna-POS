@@ -1,0 +1,19 @@
+MANNA PRINT HELPER 1.0.9 — UJI FISIK TRANSAKSI DI POS STAGING
+
+1. Tutup Manna Print Helper dan cocokkan SHA-256 kedua ZIP dengan berkas checksum masing-masing.
+2. Ekstrak ZIP installer Helper dan jalankan Install.cmd. Ekstrak ZIP Smoke ke folder lain.
+3. Buka Manna Print Helper dari Start. Di Printer Settings pilih antrean Printer Kasir untuk iware J82BT, Native ESC/POS, Font A — Standard, dan kalibrasi 80 mm yang sudah diuji. Simpan. Biarkan Auto Cutter sesuai pengaturan perangkat.
+4. Buka Start-Staging.cmd dari ZIP Smoke. Microsoft Edge membuka POS lokal dengan data sintetis dan langsung masuk Status Order. Gunakan jendela ini untuk pengujian, lalu tutup saat selesai.
+5. Buka Bajo Creative Lunas. Klik Nota Ulang. Di pratinjau Native ESC/POS klik Print sekali. Cek nota Rp1.250.000, Lunas, finishing Rp6.000 dan Rp20.000, serta ketiadaan baris Sudah Bayar pada pembayaran pertama.
+6. Buka Bajo Creative Belum Lunas. Di Riwayat Pembayaran, klik Cetak Bukti. Periksa Bayar Rp500.000, Sisa saat transaksi Rp750.000 dan status Belum Lunas pada kertas.
+7. Buka Bajo Creative DP dan klik Nota Ulang. Cek Sudah Bayar Rp500.000, Bayar Rp750.000, dan status Lunas. Bukti DP pertama pada pesanan ini masih harus menunjukkan Belum Lunas.
+8. Pada Bajo Creative Lunas, klik Print SPK. Periksa nama customer, detail produksi, catatan, deadline dan jumlah pada kertas. SPK berisi informasi produksi.
+9. Pada setiap hasil, periksa printer yang dipilih, satu keluaran per klik, feed dan cutter. Mode Native membuka pratinjau lalu mengirim ke spooler saat Print ditekan. Status diterima spooler perlu dicocokkan dengan hasil fisik.
+10. Uji fallback dengan memilih JasperReports, simpan, lalu buka nota kembali dari POS lokal. Klik Print dan verifikasi Windows Print Dialog. Batal pada dialog tetap diperbolehkan.
+11. Restart Windows saat memungkinkan. Buka Helper dari Start dan periksa kembali antrean, kalibrasi dan Auto Cutter. Pilih lagi Native ESC/POS jika melanjutkan uji native.
+
+Semua transaksi staging berada dalam memori. Menutup Edge dan kit menghentikan POS lokal. Preview staging memakai Print Job API asli dengan data sintetis, serta engine dan pengaturan lokal yang sama dengan Helper terpasang. Adapter peluncuran staging berlaku hanya di Edge yang dibuka oleh kit.
+
+Jika Print menampilkan kegagalan sebagian atau status tidak pasti, periksa printer dan antrean sebelum membuka kembali dokumen. Untuk kembali ke alur driver, pilih JasperReports di Printer Settings dan buka ulang dokumen dari POS. Opsi ini juga berlaku untuk printer lain yang belum diuji.
+
+Kirim hasil uji fisik Nota Lunas, bukti DP, Nota Ulang, dan SPK, termasuk status cutter dan antrean. Persetujuan uji dokumen 1.0.9 diperlukan sebelum rollout.

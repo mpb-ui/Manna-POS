@@ -32,6 +32,42 @@ class ReceiptRendererTest {
   for(JRPrintElement e:r.getPages().get(0).getElements())if(e instanceof JRPrintText t)text.append(t.getFullText());
   assertTrue(text.toString().contains("WORK ORDER"));assertTrue(text.toString().contains("Kalender Dinding"));assertFalse(text.toString().contains("Rp"));assertFalse(text.toString().contains("Cashier"));assertFalse(text.toString().contains("Grand Total"));
  }
+ @Test void shopLinesAndMetadataShareAlignedColumnsInBothFallbackLayouts() throws Exception {
+  for (String kind : List.of("invoice", "work-order")) {
+   var doc = fixture().put("kind", kind).put("date", "8 Des 2026, 17.12 WITA")
+     .put("deadline", "9 Des 2026, 14.00 WITA")
+     .put("customerName", "PT Contoh Percetakan Nusantara Kantor Cabang Labuan Bajo");
+   var elements = new ReceiptRenderer().render(doc).getPages().get(0).getElements();
+   var fields = elements.stream().filter(JRPrintText.class::isInstance).map(JRPrintText.class::cast).toList();
+   var separators = fields.stream().filter(text -> text.getFullText().equals(":")).toList();
+   assertEquals(kind.equals("invoice") ? 4 : 3, separators.size());
+   assertEquals(1, separators.stream().map(JRPrintText::getX).distinct().count());
+   var date = findText(fields, "8 Des 2026, 17:12");
+   var phone = findText(fields, "1172");
+   assertEquals(HorizontalTextAlignEnum.LEFT, date.getHorizontalTextAlign());
+   assertEquals(HorizontalTextAlignEnum.LEFT, phone.getHorizontalTextAlign());
+   assertEquals(date.getX(), phone.getX());
+   if (kind.equals("invoice")) {
+    assertEquals(1, elements.stream().filter(JRPrintImage.class::isInstance).count());
+    assertEquals(1, fields.stream().filter(text -> text.getFullText().equals("Manna Print")).count());
+    int y = -1;
+    for (var text : List.of("Manna Print", "Jl. Mangga Golek, Labuan Bajo", "WA: 0822 4729 9578")) {
+     JRPrintText line = findText(fields, text);
+     assertEquals(text, line.getFullText());
+     assertEquals(HorizontalTextAlignEnum.CENTER, line.getHorizontalTextAlign());
+     assertTrue(line.getY() > y);
+     y = line.getY();
+    }
+    var customer = findText(fields, "PT Contoh");
+    assertEquals(date.getX(), customer.getX());
+    assertEquals(doc.path("customerName").asText(), customer.getFullText().replace('\n', ' '));
+   } else {
+    var deadline = findText(fields, "9 Des 2026, 14:00");
+    assertEquals(date.getX(), deadline.getX());
+    assertEquals("Roboto Mono Bold", deadline.getFontName());
+   }
+  }
+ }
  @Test void workOrderMeasuresFullWidthDetailsAndBorderForLongProductionNotes() throws Exception {
   ObjectNode doc = fixture();
   doc.put("kind", "work-order").put("customerName", "Koperasi Usaha Kreatif Labuan Bajo Cabang Komodo").put("deadline", "Lihat per item");
@@ -117,15 +153,29 @@ class ReceiptRendererTest {
   ((ArrayNode)d.path("items")).addObject().put("name","Mug").put("unitPrice","40.000").put("quantity","3 pcs").put("productSubtotal","120.000");
   var report=new ReceiptRenderer().render(d);
   List<JRPrintText> fields=report.getPages().get(0).getElements().stream().filter(JRPrintText.class::isInstance).map(JRPrintText.class::cast).toList();
-  for(String value:List.of("HARGA","JUMLAH","SUBTOTAL","Total item"))assertEquals(1,fields.stream().filter(t->t.getFullText().equals(value)).count(),value);
+  for(String value:List.of("HARGA","JUMLAH","SUBTOTAL"))assertEquals(1,fields.stream().filter(t->t.getFullText().equals(value)).count(),value);
+  assertFalse(fields.stream().anyMatch(text -> List.of("Total item", "245.000").contains(text.getFullText())));
+  assertEquals("245.000", first.path("itemTotal").asText());
   JRPrintText name=fields.stream().filter(t->t.getFullText().equals("Kalender Dinding")).findFirst().orElseThrow();
   assertEquals(ReceiptRenderer.WIDTH,name.getWidth());assertEquals(9.75f,name.getFontSize());
-  for(String value:List.of("220.000","25.000","245.000")){
+  for(String value:List.of("220.000","25.000")){
    JRPrintText t=fields.stream().filter(x->x.getFullText().equals(value)).findFirst().orElseThrow();
    assertEquals(HorizontalTextAlignEnum.RIGHT,t.getHorizontalTextAlign());
    assertEquals(ReceiptRenderer.LEFT+ReceiptRenderer.WIDTH,t.getX()+t.getWidth());
   }
-  assertTrue(fields.stream().anyMatch(t->t.getFullText().equals("25.000 × 1 desain")&&t.getX()==ReceiptRenderer.LEFT+15));
+  assertEquals(ReceiptRenderer.LEFT, findText(fields, "+ Biaya Design A").getX());
+  var calculation = findText(fields, "25.000 × 1 desain");
+  assertEquals(ReceiptRenderer.LEFT, calculation.getX());
+  assertEquals(6, findText(fields, "Mug").getY() - (calculation.getY() + calculation.getHeight()));
+  var status = findText(fields, "Belum Lunas");
+  var grand = findText(fields, "Grand Total");
+  assertEquals(grand.getFontName(), status.getFontName());
+  assertEquals(grand.getFontSize(), status.getFontSize());
+  var rules = report.getPages().get(0).getElements().stream().filter(JRPrintLine.class::isInstance)
+    .map(JRPrintLine.class::cast).toList();
+  assertEquals(5, rules.size());
+  assertTrue(rules.stream().allMatch(line -> line.getWidth() == ReceiptRenderer.WIDTH
+    && line.getLinePen().getLineStyle() == LineStyleEnum.SOLID));
   assertEquals(3,fields.stream().map(JRPrintText::getFontName).distinct().count());
  }
  @Test void protocolAcceptsBrowserAndWindowsEquivalentUris(){
