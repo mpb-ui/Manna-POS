@@ -44,6 +44,7 @@ final class DiagnosticPrint {
         GRAND_TOTAL("Grand Total — Font Size"),
         RECEIPT("Nota Penjualan — Layout Final"),
         LARGE_RECEIPT("Nota Penjualan — Nominal Besar"),
+        PAYMENT_DP("Bukti Pembayaran — DP / Belum Lunas"),
         WORK_ORDER("Work Order — Layout Final"),
         LONG_WORK_ORDER("Work Order — Nama Panjang");
 
@@ -69,7 +70,7 @@ final class DiagnosticPrint {
                 Page test = nativePage(settings);
                 yield new Confirmation(test, preview(test, settings.printerName()));
             }
-            case RECEIPT, LARGE_RECEIPT, WORK_ORDER, LONG_WORK_ORDER -> {
+            case RECEIPT, LARGE_RECEIPT, PAYMENT_DP, WORK_ORDER, LONG_WORK_ORDER -> {
                 var document = NativeDocumentRenderer.render(NativeDocumentFixtures.data(kind), settings);
                 var lines = document.lines().stream().map(EscPosEncoder.PreviewLine::text).toList();
                 yield new Confirmation(new Page(document.data(), lines, null),

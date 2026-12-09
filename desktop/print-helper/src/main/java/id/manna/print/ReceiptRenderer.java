@@ -34,6 +34,12 @@ public final class ReceiptRenderer {
     static final int PAGE_WIDTH = 227, LEFT = 11, WIDTH = 204, MAX_HEIGHT = 14000;
     private static final float BODY = 9f, ITEM_NAME = 9.75f, SMALL = 8.25f, TOTAL = 12f;
     private static final int PRICE_WIDTH = 71, QUANTITY_WIDTH = 61;
+    private static final int RECEIPT_SECTION_GAP = pointsFromMillimeters(2);
+    private static final int RECEIPT_DETAIL_GAP = pointsFromMillimeters(1.5);
+
+    private static int pointsFromMillimeters(double millimeters) {
+        return (int) Math.round(millimeters * 72 / 25.4);
+    }
 
     private enum Weight {
         MEDIUM("Medium"), SEMIBOLD("SemiBold"), BOLD("Bold");
@@ -189,7 +195,7 @@ public final class ReceiptRenderer {
         el.setRenderer(SimpleDataRenderer.getInstance(bytes.toByteArray()));
         el.setScaleImage(ScaleImageEnum.RETAIN_SHAPE);
         page.addElement(el);
-        y += el.getHeight() + 6;
+        y += el.getHeight() + RECEIPT_SECTION_GAP;
     }
 
     private void columns(String price, String quantity, String subtotal, boolean header) {
@@ -213,14 +219,12 @@ public final class ReceiptRenderer {
         if (!modern || item.path("additionalCharges").isEmpty()) return;
         for (JsonNode charge : item.path("additionalCharges")) {
             y += 6;
-            amountRow("+ " + value(charge, "name"), value(charge, "subtotal"), SMALL, Weight.MEDIUM, Weight.SEMIBOLD, 6);
+            amountRow("+ " + value(charge, "name").stripLeading(), value(charge, "subtotal"), SMALL, Weight.MEDIUM, Weight.SEMIBOLD);
             for (String key : List.of("calculation", "note")) {
                 String line = value(charge, key);
-                if (!line.isEmpty()) y += text(line, LEFT + 15, y, WIDTH - 15, SMALL, Weight.MEDIUM, LEFT_ALIGN);
+                paragraph(line, SMALL, Weight.MEDIUM, LEFT_ALIGN);
             }
         }
-        rule(true, 6, 3);
-        amountRow("Total item", value(item, "itemTotal"), BODY, Weight.BOLD, Weight.BOLD, 0);
     }
 
     private void workHeading(String leading, String trailing, float leftSize, float rightSize, Weight weight) {
@@ -272,32 +276,34 @@ public final class ReceiptRenderer {
         if (!first) rule(false, 9, 0);
     }
 
-    private void amountRow(String label, String amount, float size, Weight labelWeight, Weight amountWeight, int indent) {
+    private void amountRow(String label, String amount, float size, Weight labelWeight, Weight amountWeight) {
         int valueWidth = (int) Math.min(115, Math.max(66, Math.ceil(width(amount, amountWeight, size)) + 2));
-        int a = text(label, LEFT + indent, y, WIDTH - valueWidth - indent - 6, size, labelWeight, LEFT_ALIGN);
+        int a = text(label, LEFT, y, WIDTH - valueWidth - 6, size, labelWeight, LEFT_ALIGN);
         int b = text(amount, LEFT + WIDTH - valueWidth, y, valueWidth, size, amountWeight, RIGHT);
         y += Math.max(a, b);
     }
 
     private void receiptSummary(JsonNode data) {
-        rule(true);
         for (JsonNode row : data.path("rows")) {
             boolean grand = value(row, "style").equals("grand");
             if (grand) y += 4;
             Weight weight = grand ? Weight.BOLD : Weight.MEDIUM;
-            amountRow(value(row, "label"), value(row, "value"), grand ? TOTAL : BODY, weight, weight, 0);
-            y += grand ? 5 : 2;
+            amountRow(value(row, "label"), value(row, "value"), grand ? TOTAL : BODY, weight, weight);
+            y += grand ? RECEIPT_DETAIL_GAP : 2;
         }
         for (JsonNode message : data.path("messages")) paragraph(message.asText(), BODY, Weight.MEDIUM, LEFT_ALIGN);
         rule(false);
         if (data.path("sequence").isNumber()) paragraph("Pembayaran ke: " + value(data, "sequence"), BODY, Weight.MEDIUM, LEFT_ALIGN);
         int status = text(value(data, "status"), LEFT, y, 104, TOTAL, Weight.BOLD, LEFT_ALIGN);
         int cashier = text("Cashier: " + value(data, "cashier"), LEFT + 108, y, WIDTH - 108, BODY, Weight.MEDIUM, RIGHT);
-        y += Math.max(status, cashier) + 4;
+        y += Math.max(status, cashier);
         paragraph(value(data, "reference"), SMALL, Weight.MEDIUM, LEFT_ALIGN);
-        y += 7;
-        paragraph(value(data, "footer"), SMALL, Weight.MEDIUM, CENTER);
-        y += 6;
+        String footer = value(data, "footer");
+        if (!footer.isEmpty()) {
+            y += RECEIPT_SECTION_GAP;
+            paragraph(footer, SMALL, Weight.MEDIUM, CENTER);
+            y += RECEIPT_DETAIL_GAP;
+        }
         paragraph(value(data, "slogan"), SMALL, Weight.BOLD, CENTER);
     }
 
@@ -311,7 +317,6 @@ public final class ReceiptRenderer {
             logo();
             var shop = ThermalDocumentText.shop(data);
             paragraph(shop.name(), ITEM_NAME, Weight.BOLD, CENTER);
-            y += 2;
             paragraph(shop.address(), SMALL, Weight.MEDIUM, CENTER);
             paragraph(shop.whatsapp(), SMALL, Weight.MEDIUM, CENTER);
             paragraph(value(data, "warning"), BODY, Weight.BOLD, CENTER);
@@ -320,14 +325,15 @@ public final class ReceiptRenderer {
             rule(false);
             if (!data.path("items").isEmpty()) {
                 columns("HARGA", "JUMLAH", "SUBTOTAL", true);
-                rule(false, 3, 6);
+                rule(false);
             }
             boolean first = true;
             for (JsonNode item : data.path("items")) {
-                if (!first) y += 12;
+                if (!first) y += RECEIPT_SECTION_GAP;
                 receiptItem(item, modern);
                 first = false;
             }
+            if (!first) rule(false);
             receiptSummary(data);
         }
         if (y > MAX_HEIGHT) throw new IOException("Dokumen melebihi panjang yang didukung. Hubungi Owner.");

@@ -44,7 +44,7 @@ final class HelperSelfTest {
             ImageIO.write(sample.line().bitmap(), "png", out.resolve("grand-total-" + sample.letter() + ".png").toFile());
         }
         var documentKinds = List.of(DiagnosticPrint.Kind.RECEIPT, DiagnosticPrint.Kind.LARGE_RECEIPT,
-            DiagnosticPrint.Kind.WORK_ORDER, DiagnosticPrint.Kind.LONG_WORK_ORDER);
+            DiagnosticPrint.Kind.PAYMENT_DP, DiagnosticPrint.Kind.WORK_ORDER, DiagnosticPrint.Kind.LONG_WORK_ORDER);
         for (var kind : documentKinds) {
             var nativeDocument = NativeDocumentRenderer.render(NativeDocumentFixtures.data(kind), settings);
             String filename = "native-" + kind.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');

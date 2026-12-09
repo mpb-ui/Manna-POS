@@ -18,9 +18,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import static id.manna.print.EscPosProfile.DPI;
+
 /** Roboto Mono Bold composed directly in calibrated printer dots. */
 final class HybridBitmapText {
-    static final int DPI = 203;
     static final String LABEL = "Grand Total";
     static final int APPROVED_INCREASE_POINTS = 3;
     private static final int NATIVE_A_CELL_DOTS = 12;
@@ -106,9 +107,9 @@ final class HybridBitmapText {
             split ? Layout.TWO_LINES : Layout.SINGLE_LINE);
     }
 
-    BufferedImage customerName(EscPosProfile profile, String name) {
+    BufferedImage leftAligned(EscPosProfile profile, String value) {
         Font font = font(referencePoints + APPROVED_INCREASE_POINTS);
-        String text = safeText(font, name.isBlank() ? "—" : name);
+        String text = safeText(font, value.isBlank() ? "—" : value);
         if (text.isEmpty()) text = "—";
         int width = rasterWidth(profile);
         int available = width - 2 * PADDING_DOTS;
@@ -123,7 +124,7 @@ final class HybridBitmapText {
             GlyphVector glyphs;
             Rectangle bounds;
             do {
-                if (end <= start) throw new IllegalArgumentException("Nama customer melebihi lebar cetak.");
+                if (end <= start) throw new IllegalArgumentException("Teks bitmap melebihi lebar cetak.");
                 glyphs = font.createGlyphVector(DOTS, text.substring(start, end).strip());
                 bounds = glyphs.getPixelBounds(DOTS, 0, 0);
                 if (bounds.width > available) end = text.offsetByCodePoints(end, -1);
@@ -133,7 +134,7 @@ final class HybridBitmapText {
             words.setPosition(end);
         }
         int height = top - SPLIT_GAP_DOTS + PADDING_DOTS;
-        if (height > 65535) throw new IllegalArgumentException("Nama customer melebihi tinggi bitmap.");
+        if (height > 65535) throw new IllegalArgumentException("Teks melebihi tinggi bitmap.");
         return paint(width, height, rows);
     }
 

@@ -58,18 +58,34 @@ class NativeDocumentRendererTest {
         assertFalse(price.boldAt(0));
         assertFalse(price.boldAt(price.text().indexOf("48 lbr")));
         assertTrue(price.boldAt(price.text().indexOf("864.000")));
-        assertEquals(NORMAL, row(document, "  + Mata Ayam").style());
-        assertTrue(row(document, "    500").text().endsWith("12 titik"));
-        assertEquals(1, lines.stream().filter(line -> line.text().startsWith("Total item")).count());
-        assertEquals(BOLD, row(document, "Total item").style());
+        for (var charge : List.of(List.of("+ Mata Ayam", "6.000"), List.of("+ Seaming Lem", "20.000"))) {
+            var chargeLine = row(document, charge.get(0));
+            assertEquals(NORMAL, chargeLine.style());
+            assertTrue(chargeLine.text().endsWith(charge.get(1)));
+            assertEquals(PROFILE.columns(EscPosProfile.Font.A, 1), chargeLine.text().length());
+        }
+        assertTrue(row(document, "500").text().endsWith("12 titik"));
+        assertTrue(row(document, "2.500").text().endsWith("8 m"));
+        assertFalse(lines.stream().anyMatch(line -> line.text().contains("Total item") || line.text().contains("386.000")));
+        assertEquals("386.000", data.path("items").get(1).path("itemTotal").asText());
+        var dividers = lines.stream().map(EscPosEncoder.PreviewLine::text).filter(text -> text.matches("[- ]+")).toList();
+        assertEquals(5, dividers.size());
+        assertTrue(dividers.stream().allMatch(rule -> rule.equals("-".repeat(PROFILE.columns(EscPosProfile.Font.A, 1)))));
         assertEquals(NORMAL, row(document, "Bayar").style());
-        assertEquals(BOLD, row(document, "Lunas").style());
-        assertEquals(2, document.rasters().size());
+        assertFalse(lines.stream().anyMatch(line -> line.text().equals("Lunas")));
+        assertEquals(3, document.rasters().size());
         samePixels(DiagnosticPrint.logo(PROFILE), document.rasters().get(0).image());
         samePixels(optionC.line().bitmap(), document.rasters().get(1).image());
+        samePixels(HybridBitmapText.load().leftAligned(PROFILE, "Lunas"), document.rasters().get(2).image());
+        assertEquals(EscPosEncoder.Align.LEFT, document.rasters().get(2).alignment());
         assertEquals(row(document, "Bayar").text(), lines.get(document.rasters().get(1).beforeLine()).text());
+        assertEquals(List.of(16, 16, 12), document.feeds().stream().map(EscPosEncoder.PreviewFeed::dots).toList());
+        assertEquals(lines.indexOf(row(document, "FL 280 Glossy")), document.feeds().get(0).beforeLine());
+        assertEquals(document.rasters().get(2).beforeLine(), document.feeds().get(1).beforeLine());
+        assertTrue(lines.get(document.feeds().get(1).beforeLine()).text().stripLeading().startsWith("Harap bawa"));
+        assertTrue(lines.get(document.feeds().get(2).beforeLine()).text().stripLeading().startsWith("Print apa"));
         assertEquals(before, data);
-        verifyCommands(document, List.of(12, 6), 1);
+        verifyCommands(document, List.of(16, 16, 12, 16, 12), 1);
     }
 
     @Test void preservesLongMetadataAndCurrencyAtCalibratedWidths() throws Exception {
@@ -96,7 +112,7 @@ class NativeDocumentRendererTest {
             var continuation = text.subList(first, text.subList(first, text.size()).indexOf("-".repeat(profile.columns(EscPosProfile.Font.A, 1))) + first);
             assertEquals(data.path("customerName").asText(), String.join(" ", continuation.stream()
                 .map(line -> line.substring("Customer : ".length()).strip()).toList()));
-            verifyCommands(document, List.of(12, 6), 0);
+            verifyCommands(document, List.of(16, 12, 16, 12), 0);
         }
         var tight = new EscPosProfile(312, 12, 12, 12, 9, EscPosProfile.CodePage.PC850);
         assertEquals(HybridBitmapText.Layout.TWO_LINES,
@@ -104,13 +120,53 @@ class NativeDocumentRendererTest {
         String extreme = "Rp1.250.000.000.000.000.000";
         grand.put("value", extreme);
         var document = NativeDocumentRenderer.render(data, settings(tight, false));
-        assertEquals(1, document.rasters().size());
+        assertEquals(2, document.rasters().size());
         var lines = document.lines();
         int totalIndex = lines.indexOf(row(document, "Grand Total"));
         int paymentIndex = lines.indexOf(row(document, "Bayar"));
         assertEquals(extreme, String.join("", lines.subList(totalIndex + 1, paymentIndex).stream()
             .map(line -> line.text().strip()).toList()));
-        verifyCommands(document, List.of(12), 0);
+        verifyCommands(document, List.of(16, 12, 16, 12), 0);
+    }
+
+    @Test void keepsLongChargesAndProductionNotesTogetherBeforeTheProductFeed() throws Exception {
+        var data = (ObjectNode) NativeDocumentFixtures.data(RECEIPT);
+        var items = (com.fasterxml.jackson.databind.node.ArrayNode) data.path("items");
+        var withCharges = (ObjectNode) items.remove(1);
+        items.insert(0, withCharges);
+        withCharges.put("name", "Nama proyek sangat panjang untuk contoh cetak spanduk dan pon tambahan");
+        withCharges.put("note", "Jangan lipat." + " Lindungi hasil cetak dari goresan.".repeat(2) + " Sisakan tepi.");
+        var charge = (ObjectNode) withCharges.path("additionalCharges").get(1);
+        charge.put("name", "Seaming Lem dengan nama finishing panjang dan catatan pengeringan");
+        var document = NativeDocumentRenderer.render(data, settings(PROFILE, false));
+        var lines = document.lines();
+        int nextItem = lines.indexOf(row(document, "Print A3+ AP260"));
+        assertEquals(new EscPosEncoder.PreviewFeed(nextItem, 16), document.feeds().get(0));
+        assertEquals("2.500 x 8 m", lines.get(nextItem - 1).text());
+        assertTrue(lines.subList(0, nextItem).stream().anyMatch(line -> line.text().contains("Sisakan tepi.")));
+        assertTrue(lines.get(nextItem - 2).text().endsWith("20.000"));
+        assertEquals(PROFILE.columns(EscPosProfile.Font.A, 1), lines.get(nextItem - 2).text().length());
+        assertTrue(row(document, "+ Seaming Lem dengan").text().startsWith("+ "));
+        verifyCommands(document, List.of(16, 16, 12, 16, 12), 0);
+    }
+
+    @Test void rendersHistoricalDpStatusInApprovedBitmapAndKeepsCancellationNative() throws Exception {
+        var data = (ObjectNode) NativeDocumentFixtures.data(PAYMENT_DP);
+        var before = data.deepCopy();
+        var settings = settings(PROFILE, false);
+        var document = NativeDocumentRenderer.render(data, settings);
+        var status = document.rasters().get(2);
+        samePixels(HybridBitmapText.load().leftAligned(PROFILE, "Belum Lunas"), status.image());
+        assertEquals(EscPosEncoder.Align.LEFT, status.alignment());
+        assertTrue(document.lines().get(status.beforeLine()).text().startsWith("BUKTI PEMBAYARAN"));
+        assertTrue(row(document, "Bayar").text().endsWith("Rp500.000"));
+        assertTrue(row(document, "Sisa saat transaksi").text().endsWith("Rp750.000"));
+        assertEquals(before, data);
+        verifyCommands(document, List.of(16, 16, 12, 16, 12), 0);
+        data.put("status", "Dibatalkan");
+        document = NativeDocumentRenderer.render(data, settings);
+        assertEquals(2, document.rasters().size());
+        assertEquals(BOLD, row(document, "Dibatalkan").style());
     }
 
     @Test void workOrderPreservesProductionDetailsWithWrappedCustomerAndNotes() throws Exception {
@@ -126,7 +182,8 @@ class NativeDocumentRendererTest {
         assertEquals(1, bitmap.beforeLine());
         assertEquals(EscPosEncoder.Align.LEFT, bitmap.alignment());
         assertTrue(bitmap.image().getHeight() > shortOrder.rasters().get(0).image().getHeight());
-        samePixels(HybridBitmapText.load().customerName(PROFILE, data.path("customerName").asText()), bitmap.image());
+        samePixels(HybridBitmapText.load().leftAligned(PROFILE, data.path("customerName").asText()), bitmap.image());
+        assertTrue(document.feeds().isEmpty());
         var heading = row(document, "UJI-SPK-001");
         assertFalse(heading.boldAt(0));
         assertTrue(heading.boldAt(heading.text().indexOf("WORK ORDER")));
@@ -174,7 +231,7 @@ class NativeDocumentRendererTest {
 
     private static void verifyCommands(NativeDocumentRenderer.Document document, List<Integer> expectedFeeds, int expectedCuts) {
         byte[] stream = document.data();
-        int offset = 0, cuts = 0, rasterIndex = 0;
+        int offset = 0, cuts = 0, rasterIndex = 0, emphasis = 0;
         var feeds = new ArrayList<Integer>();
         assertArrayEquals(new byte[]{0x1b, '@'}, Arrays.copyOf(stream, 2));
         while (offset < stream.length) {
@@ -184,7 +241,10 @@ class NativeDocumentRendererTest {
                 switch (command) {
                     case '@', '2' -> { }
                     case 'M' -> assertEquals(0, unsigned(stream, offset++), "Font A only");
-                    case 'E' -> assertTrue(unsigned(stream, offset++) <= 1);
+                    case 'E' -> {
+                        emphasis = unsigned(stream, offset++);
+                        assertTrue(emphasis <= 1);
+                    }
                     case 't', 'a', 'd' -> offset++;
                     case 'J' -> feeds.add(unsigned(stream, offset++));
                     default -> fail("Unexpected ESC command " + command);
@@ -196,6 +256,7 @@ class NativeDocumentRendererTest {
                     case '!' -> assertEquals(0, unsigned(stream, offset++), "No double-size mode");
                     case 'V' -> { assertEquals(1, unsigned(stream, offset++)); cuts++; }
                     case 'v' -> {
+                        assertEquals(0, emphasis, "Native emphasis reset before raster");
                         assertEquals('0', unsigned(stream, offset++));
                         assertEquals(0, unsigned(stream, offset++), "Raster at 1:1 scale");
                         int stride = unsigned(stream, offset) + 256 * unsigned(stream, offset + 1);
@@ -205,8 +266,10 @@ class NativeDocumentRendererTest {
                         assertEquals(raster.image().getHeight(), height);
                         assertTrue(stride * 8 <= document.profile().contentDots());
                         offset += 4 + stride * height;
-                        assertArrayEquals(new byte[]{0x1b, 'a', 0, 0x1b, 'J', (byte) raster.feedDots(), 0x1b, '2'},
-                            Arrays.copyOfRange(stream, offset, offset + 8));
+                        byte[] reset = raster.feedDots() > 0
+                            ? new byte[]{0x1b, 'a', 0, 0x1b, 'J', (byte) raster.feedDots(), 0x1b, '2'}
+                            : new byte[]{0x1b, 'a', 0, 0x1b, '2'};
+                        assertArrayEquals(reset, Arrays.copyOfRange(stream, offset, offset + reset.length));
                     }
                     default -> fail("Unexpected GS command " + command);
                 }

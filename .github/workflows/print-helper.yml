@@ -52,12 +52,12 @@ jobs:
           Compress-Archive -Path build/print-helper/package/* -DestinationPath build/print-helper/MannaPrintHelper-Windows-x64.zip
           $hash = (Get-FileHash build/print-helper/MannaPrintHelper-Windows-x64.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  MannaPrintHelper-Windows-x64.zip" | Set-Content -Encoding ascii build/print-helper/SHA256SUMS.txt
-      - name: Retrieve the verified 1.0.6 test package for the PR upgrade check
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 118 && steps.package.outputs.version == '1.0.7'
+      - name: Retrieve the verified 1.0.7 test package for the PR upgrade check
+        if: github.event_name == 'pull_request' && steps.package.outputs.version == '1.0.8'
         uses: actions/download-artifact@v4
         with:
           name: MannaPrintHelper-Windows-x64
-          run-id: 47987444936
+          run-id: 48047815943
           github-token: ${{ github.token }}
           path: build/print-helper/phase-1-reference
       - name: Verify installed Windows application
@@ -75,13 +75,13 @@ jobs:
             $priorHash = @(Get-ChildItem $reference -Recurse -Filter SHA256SUMS.txt -File)
             $priorSettings = @(Get-ChildItem $reference -Recurse -Filter printer-settings-fixture.json -File)
             if ($priorZip.Count -ne 1 -or $priorHash.Count -ne 1 -or $priorSettings.Count -ne 1) {
-              throw 'The 1.0.6 package, checksum, or printer settings fixture is missing'
+              throw 'The 1.0.7 package, checksum, or printer settings fixture is missing'
             }
             $expected = (Get-Content $priorHash[0].FullName).Split(' ')[0]
             if ((Get-FileHash $priorZip[0].FullName -Algorithm SHA256).Hash.ToLower() -ne $expected) {
-              throw 'The 1.0.6 package checksum is invalid'
+              throw 'The 1.0.7 package checksum is invalid'
             }
-            $previous = Join-Path $env:RUNNER_TEMP 'manna-print-helper-1.0.6'
+            $previous = Join-Path $env:RUNNER_TEMP 'manna-print-helper-1.0.7'
             Expand-Archive -LiteralPath $priorZip[0].FullName -DestinationPath $previous
             & "$previous/Install.ps1" -Quiet
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -92,8 +92,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ($upgradeHash) {
             $afterUpgrade = (Get-FileHash $installedSettings -Algorithm SHA256).Hash
-            if ($afterUpgrade -ne $upgradeHash) { throw 'The 1.0.6 to 1.0.7 upgrade changed printer settings' }
-            @("Windows x64 1.0.6 to 1.0.7 upgrade", "Before SHA-256 $upgradeHash", "After SHA-256  $afterUpgrade") |
+            if ($afterUpgrade -ne $upgradeHash) { throw 'The 1.0.7 to 1.0.8 upgrade changed printer settings' }
+            @("Windows x64 1.0.7 to 1.0.8 upgrade", "Before SHA-256 $upgradeHash", "After SHA-256  $afterUpgrade") |
               Set-Content -Encoding ascii "$out/upgrade-settings.txt"
             Get-Content "$out/upgrade-settings.txt"
           }
@@ -106,7 +106,7 @@ jobs:
           Get-Content "$out/result.txt"
           foreach ($proof in @('printer-settings-toolbar.png', 'printer-settings.png', 'diagnostic-preview.png', 'diagnostic-layout.txt', 'diagnostic-logo.png', 'diagnostic-jasper.pdf',
               'printer-settings-grand-total.png', 'grand-total-preview.png', 'grand-total-metrics.tsv', 'grand-total-B.png', 'grand-total-C.png', 'grand-total-D.png',
-              'native-receipt.png', 'native-large-receipt.png', 'native-work-order.png', 'native-long-work-order.png', 'native-receipt-dialog.png', 'native-work-order-dialog.png')) {
+              'native-receipt.png', 'native-large-receipt.png', 'native-payment-dp.png', 'native-work-order.png', 'native-long-work-order.png', 'native-receipt-dialog.png', 'native-work-order-dialog.png')) {
             if (-not (Test-Path (Join-Path $out $proof))) { throw "Missing smoke test evidence: $proof" }
           }
           $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Manna Print Helper.lnk'

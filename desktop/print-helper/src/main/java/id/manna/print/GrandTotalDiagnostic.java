@@ -38,7 +38,7 @@ final class GrandTotalDiagnostic {
         String metrics() {
             var text = new StringBuilder(String.format(Locale.ROOT,
                 "DPI\t%d%nFont\t%s%nReference pt\t%.3f%nNative A proxy ink dots\t%d%n",
-                HybridBitmapText.DPI, fontName, referencePoints, referenceInkDots));
+                EscPosProfile.DPI, fontName, referencePoints, referenceInkDots));
             text.append("Variant\tPoints\tEm dots\tInk dots\tRaster width\tRaster height\tLayout\n");
             for (var sample : samples) {
                 var line = sample.line();
@@ -112,7 +112,7 @@ final class GrandTotalDiagnostic {
         var details = new JTextArea(String.format(Locale.forLanguageTag("id-ID"),
             "Printer %s%nLebar %d dot · konten %d dot · profil %d dpi%n%s · acuan %.2f pt%n%s%n"
                 + "A adalah simulasi Font A Bold. Nilai bentuk dan ketajaman native dari hasil cetak fisik.",
-            queue, settings.printableDots(), settings.contentDots(), HybridBitmapText.DPI,
+            queue, settings.printableDots(), settings.contentDots(), EscPosProfile.DPI,
             test.fontName(), test.referencePoints(), String.join(" · ", sizes)));
         details.setFont(UIManager.getFont("Label.font"));
         details.setEditable(false);
