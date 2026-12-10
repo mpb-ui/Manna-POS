@@ -1,4 +1,5 @@
 import { manualAreaFinishing } from './finishing-pricing.js';
+import { FL280_ROLL_CALCULATION_VERSION, usesFl280RollPricing } from './outdoor-sizing.js';
 import { purchaseMultipleError } from './product-pricing.js';
 
 const number = value => Number(value || 0);
@@ -18,6 +19,8 @@ export function cartMergeKey(line, product) {
   const designQuantity = design === 'READY' || designQuantityPerProduct != null ? null
     : rounded(number(line.fileServiceQuantity ?? line.fileService?.quantity ?? 1) / quantity);
   const image = number(line.imageWidthCm) > 0 && number(line.imageLengthCm) > 0;
+  const rollVersion = number(line.rollCalculationVersion ?? (image && !line.itemId && !line.sizeVariantId && usesFl280RollPricing(product)
+    ? FL280_ROLL_CALCULATION_VERSION : 1));
   const finishes = (line.finishing || []).map(f => {
     const definition = product.finishing?.find(item => item.id === f.id);
     const units = f.unitsPerProduct ?? (definition?.rule === 'area' && !manualAreaFinishing(definition) ? 'auto' : rounded(number(f.units) / quantity));
@@ -27,7 +30,7 @@ export function cartMergeKey(line, product) {
     productId: line.productId, width: number(line.width) || 1,
     length: image ? null : number(line.length ?? line.actualLength) || 1,
     imageWidthCm: image ? number(line.imageWidthCm) : null, imageLengthCm: image ? number(line.imageLengthCm) : null,
-    rollCalculationVersion: image && number(line.rollCalculationVersion) > 1 ? number(line.rollCalculationVersion) : null,
+    rollCalculationVersion: image && rollVersion > 1 ? rollVersion : null,
     allowanceCm: number(line.allowanceCm), size: text(line.sizeVariantId), material: text(line.materialVariantId), sub: text(line.subVariantId),
     choices: (line.choices || []).filter(c => c.optionId).map(c => [c.groupId,c.optionId]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),
     sheet: line.sheetCalculation || null, finishing: finishes, template: text(line.templateDesign),

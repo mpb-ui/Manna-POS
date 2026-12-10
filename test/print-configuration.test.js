@@ -6,7 +6,8 @@ import net from 'node:net';
 import { Store } from '../lib/store.js';
 import { calculateLine, calculateOrder } from '../lib/domain.js';
 import { addCartLine } from '../public/cart.js';
-import { LF_ROLL_CALCULATION_VERSION, PRINT_ROLL_VERSION, printRollCapacity } from '../public/outdoor-sizing.js';
+import { FL280_ROLL_CALCULATION_VERSION, LF_ROLL_CALCULATION_VERSION, PRINT_ROLL_VERSION, printRollCapacity } from '../public/outdoor-sizing.js';
+import { selectRollPlacement } from '../public/roll-placement.js';
 import { printFinishingSections } from '../public/print-finishing.js';
 import { calculateFinishingQuantity, finishingQuantitySource } from '../public/finishing-pricing.js';
 import { rollConfigurationHtml } from '../public/roll-configurator.js';
@@ -24,7 +25,10 @@ const rollLine = (p, imageWidthCm, imageLengthCm, allowanceCm = 0, overrides = {
   rollCalculationVersion:PRINT_ROLL_VERSION, ...overrides
 });
 
-test('FL 280 selects roll automatically, rotates oversize sides and caps the 320 cm roll charge', () => {
+const legacyPlacement = input => ({ ...input, rollCalculationVersion:1,
+  rollPlacement:selectRollPlacement(banner, {...input, rollCalculationVersion:1}) });
+
+test('FL 280 selects roll automatically, rotates oversize sides and retains the 310 cm square tolerance', () => {
   const quote = (width, length, allowance) => calculateLine(banner, rollLine(banner, width, length, allowance));
   assert.deepEqual([0,6].map(allowance => quote(100, 100, allowance).rollPlacement.capacityCm), [110,220]);
   assert.deepEqual([0,5,6].map(allowance => quote(150, 150, allowance).baseTotal), [90000,90000,120000]);
@@ -36,8 +40,9 @@ test('FL 280 selects roll automatically, rotates oversize sides and caps the 320
   }
   assert.throws(() => quote(310, 310, 6), /maksimum 320 cm/);
   assert.throws(() => quote(350, 350, 0), /maksimum 320 cm/);
-  const legacy = calculateLine(banner, rollLine(banner, 310, 310, 0, {rollCalculationVersion:1}));
-  assert.equal(legacy.baseTotal, 315000);
+  const oldInput = rollLine(banner, 310, 310, 0, {rollCalculationVersion:1});
+  assert.equal(calculateLine(banner, oldInput).baseTotal, 270000);
+  assert.equal(calculateLine(banner, oldInput, [], null, legacyPlacement(oldInput)).baseTotal, 315000);
 });
 
 test('Albatros and LF White Matte use physical capacities up to 152 cm and keep their configured A1 price', () => {
@@ -71,7 +76,9 @@ test('measured printing uses the image area per sheet for its own wholesale tier
   assert.deepEqual(items.map(({wholesaleQuantity, unitPrice}) => [wholesaleQuantity,unitPrice]), [[6,30000],[6,30000]]);
   const previous = {...p, wholesaleBasis:'quantity', priceTiers:[{min:10, max:10, price:25000}]};
   assert.equal(calculateLine(previous, rollLine(previous, 200, 600)).unitPrice, 25000);
-  assert.equal(calculateLine(previous, rollLine(previous, 200, 600, 0, {rollCalculationVersion:1, quantity:12})).unitPrice, 30000);
+  const oldInput = rollLine(previous, 200, 600, 0, {rollCalculationVersion:1, quantity:12});
+  assert.equal(calculateLine(previous, oldInput).unitPrice, 25000);
+  assert.equal(calculateLine(previous, oldInput, [], null, legacyPlacement(oldInput)).unitPrice, 30000);
 });
 
 test('manual banner finishing is per piece and retains its rate, inputs and notes when cart lines combine', () => {
@@ -259,7 +266,7 @@ test('the POS API persists per-piece finish quantities through Master Data updat
     const order = await request('/api/orders', 'POST', body);
     assert.equal(order.total, 42000);
     const [item] = order.items;
-    assert.equal(item.rollCalculationVersion, PRINT_ROLL_VERSION);
+    assert.equal(item.rollCalculationVersion, FL280_ROLL_CALCULATION_VERSION);
     const updated = await request(`/api/orders/${order.id}`, 'PUT', {...body, items:[{...item, quantity:2}]});
     assert.equal(updated.total, 84000);
     assert.deepEqual(updated.items[0].finishing.map(finish => finish.unitsPerProduct), [4,4]);

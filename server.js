@@ -6,6 +6,7 @@ import { checkoutQuote, validateCheckoutStock } from './lib/cart-review.js';
 import { createProjectEvents } from "./lib/project-events.js";
 import { applyDraftTax } from './lib/order-tax.js';
 import { productWidthSettings } from './public/product-widths.js';
+import { hasCappedFl280Snapshot } from './public/outdoor-sizing.js';
 import { initializeOwnerPinPolicy, validOwnerPin } from './lib/owner-pins.js';
 import {productA3Settings} from './lib/a3-presentation.js';
 import { createSecurity, installSecurityHeaders, SECURITY_VERSION } from './lib/security.js';
@@ -1004,6 +1005,7 @@ app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (re
       const discountChanged = applyInvoiceDiscount(order, req.body.invoiceDiscountAmount, req.user);
       if (discountChanged) audit(state, req.user, 'ORDER_DISCOUNT', `Diskon pesanan ${order.code}`, {orderId:order.id, grossTotal:order.grossTotal, discountAmount:invoiceDiscount(order), total:order.total});
       if(!order.confirmed && !order.paymentConfirmed)for(const item of order.items){
+        if (hasCappedFl280Snapshot(item)) throw Object.assign(new Error('Harga cetak FL 280 perlu ditinjau ulang. Buka Edit Pesanan untuk memperbarui draft.'), {status:409,code:'PRICE_CHANGED'});
         const product=state.products.find(p=>p.id===item.productId);
         const issue=product && minimumError(product,item.quantity);if(issue)throw new Error(issue);
         if (product) assertDesignServiceSelection(product, item.fileService?.id);

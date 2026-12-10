@@ -1,3 +1,5 @@
+import { productPriceUnitLabel } from './sale-units.js';
+
 export const CAMPAIGN_HOME_LIMIT=4;
 export const CAMPAIGN_ITEM_LIMIT=16;
 export const CAMPAIGN_TITLE='Campaign Pilihan';
@@ -23,4 +25,4 @@ export function campaignStartingPrice(row,product,at=new Date()) {
   if(discountIsActive(product,at)){const d=product.discount;price=Math.max(0,d.type==='nominal'?price-Number(d.value):price*(1-Number(d.value)/100));}
   return Math.round(price);
 }
-export function campaignUnit(product) {return '/'+String(product.unitLabel || product.saleUnit || product.unitName || 'pcs').trim().replace(/^\/\s*/,'');}
+export function campaignUnit(product) {return '/'+String(productPriceUnitLabel(product) || product.saleUnit || product.unitName || 'pcs').trim().replace(/^\/\s*/,'');}

@@ -1,4 +1,5 @@
 import { effectivePriceTiers, wholesaleBasis, usesPrintAreaTier } from './product-pricing.js';
+import { productSaleUnit } from './sale-units.js';
 export { effectivePriceTiers } from './product-pricing.js';
 
 const money = value => 'Rp' + Number(value).toLocaleString('id-ID', {maximumFractionDigits:0});
@@ -46,7 +47,7 @@ export function updateWholesalePrices({ scope, product, line, fixedVariant, mate
   details.querySelector('[data-wholesale-quantity]').textContent=perSheet && Number.isFinite(pricingQuantity)
     ? `${pricingQuantity.toLocaleString('id-ID',{maximumFractionDigits:4})} m² per lembar`
     : measured && !perSheet ? `Akumulasi ${pricingQuantity.toLocaleString('id-ID',{maximumFractionDigits:4})} ${tierUnit} · produk & varian sama dalam invoice` : '';
-  const priceUnit = fixedVariant || product.priceBasis === 'unit' ? quantityUnit : product.priceBasis === 'sqm' && product.id !== 'fl-280-glossy' ? 'm²' : 'm';
+  const priceUnit = fixedVariant || product.priceBasis === 'unit' ? quantityUnit : productSaleUnit(product);
   const retail = combination?.price ?? materialVariant?.price ?? fixedVariant?.price ?? product.price;
   details.querySelector('.wholesale-current strong').textContent = money(printField && product.priceBasis !== 'unit' ? retail : line.unitPrice);
   details.querySelector('.wholesale-price-unit').textContent = '/ ' + priceUnit;
