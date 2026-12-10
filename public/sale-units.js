@@ -17,6 +17,10 @@ export const defaultWholesaleBasis = basis => basis === 'sqm' ? 'area' : basis =
 export function productSaleUnit(product) {
   return normalizeSaleUnit(product.saleUnit || (product.priceBasis === 'sqm' ? 'm²' : product.priceBasis === 'linear_m' ? 'm lari' : product.unitName || 'pcs'));
 }
+export function productPriceUnitLabel(product) {
+  const unit = productSaleUnit(product);
+  return saleUnitBasis(unit) === 'unit' ? product.unitLabel || '' : `/${unit}`;
+}
 export function saleUnitProduct(product) {
   const saleUnit = productSaleUnit(product), priceBasis = saleUnitBasis(saleUnit);
   return {...product,saleUnit,priceBasis,priceBasisLabel:PRICE_BASIS_LABELS[priceBasis],widths:priceBasis === 'unit' ? [] : product.widths || []};

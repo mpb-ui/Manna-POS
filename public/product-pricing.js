@@ -1,10 +1,11 @@
 import { isPaperProductCategory } from './paper-product-tabs.js';
-import { LF_ROLL_CALCULATION_VERSION, PRINT_ROLL_VERSION, usesPrintRollRules } from './outdoor-sizing.js';
+import { FL280_ROLL_CALCULATION_VERSION, LF_ROLL_CALCULATION_VERSION, PRINT_ROLL_VERSION, usesFl280RollPricing, usesPrintRollRules } from './outdoor-sizing.js';
 import { usesLfRollPlacement } from './roll-placement.js';
 
 // Shared POS/server rules. Existing catalogs without a basis retain quantity tiers.
 export const usesPrintAreaTier = (product, line) => !line?.sizeVariantId && usesPrintRollRules(product)
   && (line?.rollCalculationVersion === PRINT_ROLL_VERSION
+    || line?.rollCalculationVersion === FL280_ROLL_CALCULATION_VERSION && usesFl280RollPricing(product)
     || line?.rollCalculationVersion === LF_ROLL_CALCULATION_VERSION && usesLfRollPlacement(product));
 export const wholesaleBasis = (product, line) => usesPrintAreaTier(product, line) ? 'area'
   : ['area','length'].includes(product.wholesaleBasis) ? product.wholesaleBasis : 'quantity';

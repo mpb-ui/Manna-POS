@@ -31,7 +31,7 @@ import { availableVariants } from './product-variants.js';
 import { FINISHING_TYPES, finishingRecords, finishingRecordVersionKey, finishingReferences, finishingType, finishingTypeLabel, groupFinishingDisplay } from './finishing-types.js';
 import { openFinishingOrder } from './finishing-order-ui.js';
 import { canUseProductFinishing } from './finishing-availability.js';
-import { normalizeSaleUnit, normalizeSaleUnitOptions, saleUnitBasis, productSaleUnit, defaultWholesaleBasis } from './sale-units.js';
+import { normalizeSaleUnit, normalizeSaleUnitOptions, saleUnitBasis, productSaleUnit, productPriceUnitLabel, defaultWholesaleBasis } from './sale-units.js';
 import { invoiceDiscount, settledOrder, discountPrintLines } from './order-discount.js';
 import { bindPaymentDiscount } from './payment-discount-ui.js';
 import { installFormValidation, setFieldRequired } from './form-validation.js';
@@ -55,8 +55,8 @@ import { openSheetProfiles } from "./sheet-profile-ui.js";
 import { effectivePriceTiers, updateWholesalePrices } from "./wholesale-prices.js";
 import { sheetCalculatorHtml, bindSheetCalculator, sheetProfileOptions } from "./sheet-calculator-ui.js";
 import { sheetSpecification } from "./sheet-calculator.js";
-import { imageGeometry, supportsOutdoorAllowance, supportsAutoRollWidth, suggestedOutdoorWidth, outdoorCapacity, PRINT_ROLL_VERSION, usesPrintRollRules } from "./outdoor-sizing.js";
-import { currentRollCalculationVersion, supportsRollPlacement, supportsOutdoorPlacement, selectRollPlacement, rollPlacementNote, usesLfRollPlacement } from "./roll-placement.js";
+import { imageGeometry, supportsOutdoorAllowance, supportsAutoRollWidth, suggestedOutdoorWidth, outdoorCapacity, hasCappedFl280Snapshot } from "./outdoor-sizing.js";
+import { rollCalculationVersionForLine, supportsRollPlacement, supportsOutdoorPlacement, selectRollPlacement, rollPlacementNote, usesLfRollPlacement } from "./roll-placement.js";
 import { hasPreviousLfCalculation, retainsLfDraftPrice } from "./lf-draft-pricing.js";
 import { rollConfigurationHtml, syncRollConfigurator, bindRollDetails } from "./roll-configurator.js";
 import { printFinishingInputs, printFinishingSections, readPrintFinishings, restorePrintFinishings, bindPrintFinishings } from "./print-finishing.js";
@@ -903,7 +903,9 @@ function renderPos({ animateTotal = false, preserveCheckout = false } = {}) {
   updateCartTotal(animateTotal);
   bindPos(Boolean(checkout));
   syncPosBarcodeScanner();
-  assistance.mountCheckout(state.cartCheck?.cart === state.cart && Date.now()-state.cartCheck.at < 5000 ? state.cartCheck.data : null);
+  if (!state.cart.some(hasCappedFl280Snapshot)) {
+    assistance.mountCheckout(state.cartCheck?.cart === state.cart && Date.now()-state.cartCheck.at < 5000 ? state.cartCheck.data : null);
+  }
   syncCartBusy();
   if (checkout) checkout.dispatchEvent(new Event('cartchange'));
   else customersUI.mountCheckout();
@@ -1052,7 +1054,7 @@ function renderCartSummary({ animateTotal = false } = {}) {
       }
     }
   }
-  assistance.mountCheckout(state.cartCheck?.data);
+  if (!state.cart.some(hasCappedFl280Snapshot)) assistance.mountCheckout(state.cartCheck?.data);
   syncCartBusy();
 }
 
@@ -1099,7 +1101,7 @@ function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false
     }
     const quote = await api('/api/orders/check', { method:'POST', signal:AbortSignal.timeout(10000), body:JSON.stringify({ items:proposal, editingOrderId:orderId, includeItems:true, includeRevision:true, validateRetailStock }) });
     if (state.currentUser?.id !== uid || state.editingOrderId !== orderId || state.cart !== before || !guard()) return false;
-    if (before.length && changedRevisions(cartReviewRevision, quote.revision, CATALOG_REVISIONS).length) {
+    if (before.length && (before.some(hasCappedFl280Snapshot) || changedRevisions(cartReviewRevision, quote.revision, CATALOG_REVISIONS).length)) {
       const remaining = new Set(proposal.map(line => line.cartId));
       const original = before.filter(line => remaining.has(line.cartId) && line.cartId !== correctedId);
       const review = original.length ? await requestCartReview(original, orderId) : { items: [], invalid: [] };
@@ -1243,9 +1245,7 @@ function readCurrentLine() {
     }, old);
   const legacyPlacement = !isUnit && rollSupported && unchangedSize && !old.rollPlacement && (!lf || keptLfPrice);
   const rollCalculationVersion = !isUnit && rollSupported && !legacyPlacement
-    ? lf ? keptLfPrice ? old.rollCalculationVersion ?? 1 : currentRollCalculationVersion(product)
-      : usesPrintRollRules(product) && !(old?.itemId && unchangedSize && old.rollCalculationVersion !== PRINT_ROLL_VERSION)
-        ? PRINT_ROLL_VERSION : 1
+    ? keptLfPrice ? old.rollCalculationVersion ?? 1 : rollCalculationVersionForLine(product, geometry, quantity, old?.itemId ? old : null)
     : undefined;
   if (keptLfPrice || legacyPlacement) { width=old.width; length=old.length; rollPlacement=old.rollPlacement || null; }
   else if (!isUnit && rollSupported) {
@@ -1613,7 +1613,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
     notesOpen: Boolean(detail.querySelector(".production-note-details")?.open)
   });
   const fixedSizePrices = (product.sizeVariants || []).map(size => spandukTemplatePrintPrice(product, size.width, size.length)).filter(price => price !== null);
-  const unitLabel = product.id === 'fl-280-glossy' && printConfig ? '/m lari' : product.unitLabel;
+  const unitLabel = productPriceUnitLabel(product);
   detail.innerHTML = `<div class="detail-head configurator-head"><div class="configurator-title"><span class="product-category">${escapeHtml(product.category)}</span><h2>${escapeHtml(product.name)}</h2><p>${fixedSizePrices.length ? `Mulai dari ${rupiah.format(Math.min(...fixedSizePrices))}` : !printConfig && discountActive(product) ? `<span class="discount-badge">DISKON</span> ${escapeHtml(discountLabel(product))}` : `${rupiah.format(product.price)} ${escapeHtml(unitLabel)}`}</p></div>${stickyQuantity && sheetCalculatorKind(product) ? '<div data-sheet-entry></div>' : ''}<button type="button" class="detail-close" aria-label="Tutup konfigurasi">×</button></div>
     <div class="detail-body configurator-body">${designIssue ? `<p class="operation-error" role="status">${escapeHtml(designIssue)} Pilih Simpan Tanpa Biaya Design untuk memperbarui item ini.</p>` : ''}${productInformationHtml(product, escapeHtml)}${productConfigurationHtml(product)}</div>${stickyQuantity ? configurationActions(quantitySelectorHtml(product)) : ''}`;
   const saved = carryDraft || (editingLine ? {line:editingLine,fields:[],sheetDraft:cartSheetDraft(editingLine)} : configurationDrafts.get(product.id));
@@ -2458,7 +2458,7 @@ function cartLineFromPricedItem(item) {
     itemId: item.itemId, productId: item.productId, productName: item.productName, reviewKey: item.reviewKey, sheetCalculation: item.sheetCalculation || null, width: item.width,
     ...(item.rollPlacement ? {rollPlacement:structuredClone(item.rollPlacement), rollCalculationVersion:item.rollCalculationVersion || 1} : {}),
     dtfPackageId: item.dtfPackageId || "", shirtVariants: (item.shirtVariants || []).map((variant) => ({ ...variant })),
-    length: item.actualLength, imageWidthCm: item.imageWidthCm ?? null, imageLengthCm: item.imageLengthCm ?? null, allowanceCm: item.allowanceCm || 0, finalImageWidthCm: item.finalImageWidthCm ?? null, finalImageLengthCm: item.finalImageLengthCm ?? null, billedLength: item.billedLength, quantity: item.quantity,
+    length: item.actualLength, imageWidthCm: item.imageWidthCm ?? null, imageLengthCm: item.imageLengthCm ?? null, allowanceCm: item.allowanceCm || 0, finalImageWidthCm: item.finalImageWidthCm ?? null, finalImageLengthCm: item.finalImageLengthCm ?? null, billedLength: item.billedLength, quantity: item.quantity, stockConsumption:item.stockConsumption,
     sizeVariantId: item.sizeVariantId || "", sizeVariantLabel: item.sizeVariantLabel || "",
     materialVariantId: item.materialVariantId || "", materialVariantLabel: item.materialVariantLabel || "",
     subVariantId: item.subVariantId || "", subVariantLabel: item.subVariantLabel || "",
@@ -2498,7 +2498,8 @@ function startEditOrder(order) {
     const issue = product && designServiceIssue(product, line.fileServiceId);
     if (issue) cartRefreshIssues.set(line.cartId, issue);
   }
-  cartReviewBlocked = cartRefreshIssues.size > 0;
+  const rollPriceChanged = order.items.some(hasCappedFl280Snapshot);
+  cartReviewBlocked = cartRefreshIssues.size > 0 || rollPriceChanged;
   state.draft = { customerId:order.customerId || null, customerName: order.customerName || "", phone: order.phone || "", deadline: localDateTimeInput(order.deadline), fileStatus: order.fileStatus || "SIAP_CETAK", fileReadiness: order.fileReadiness || "UNCONFIRMED" };
   if (order.taxGrossUp) {
     state.draft.taxEnabled = true;
@@ -2509,6 +2510,7 @@ function startEditOrder(order) {
   state.selectedCategory = categoryKey(state.products.find((product) => product.id === state.selectedProduct) || {});
   state.view = "pos";
   dialog.close(); render(); window.scrollTo({ top: 0, behavior: "smooth" });
+  if (rollPriceChanged) void dataSync.refresh({ checkout: true });
 }
 
 async function printOrder(order, type) {

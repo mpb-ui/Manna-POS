@@ -1,6 +1,6 @@
 import { currentRollCalculationVersion, rollPlacements, rollPlacementNote, supportsOutdoorPlacement, usesLfRollPlacement } from './roll-placement.js';
 import { candidateRollPrice, usesPrintAreaTier } from './product-pricing.js';
-import { LF_ROLL_CALCULATION_VERSION, printRollCapacity, printRollLengthLimit } from './outdoor-sizing.js';
+import { LF_ROLL_CALCULATION_VERSION, printRollCapacity, fitsFl280NominalSquare, usesFl280RollPricing } from './outdoor-sizing.js';
 const n = value => Number(value).toLocaleString('id-ID', {maximumFractionDigits:4});
 const money = value => new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(value);
 
@@ -68,8 +68,8 @@ export function syncRollConfigurator(scope, product, line) {
   if (!line.rollPlacement) { target.textContent=message || (line.legacyPlacement ? 'Perhitungan lama dipertahankan selama ukuran dan jumlah tidak diubah.' : 'Isi lebar dan panjang gambar.'); return; }
   const p=line.rollPlacement,candidates=rollPlacements(product,line);
   const rounding = `Panjang dibulatkan per ${n(Number(product.billingIncrement || .5)*100)} cm, minimum 1 m.`;
-  const limit = printRollLengthLimit(product, p.capacityCm, line.rollCalculationVersion);
-  const cap = Number.isFinite(limit) ? ` Panjang tagih maksimum ${limit} m untuk roll ${n(p.capacityCm)} cm.` : '';
+  const tolerance = usesFl280RollPricing(product) && fitsFl280NominalSquare(p) && p.actualLength > 3 && p.billedLength === 3
+    ? ' Toleransi 3 × 3 m berlaku karena ukuran fisik termasuk lebihan muat dalam 320 × 320 cm.' : '';
   const allowance = outdoor ? ` Lebihan hingga 5 cm per sisi memakai ruang roll tanpa menambah panjang tagih.` : '';
   const priority = lf ? rollVersion === LF_ROLL_CALCULATION_VERSION
     ? ' Sistem memprioritaskan roll terkecil yang dapat memuat gambar, kemudian menentukan orientasi yang paling efisien pada roll tersebut.'
@@ -77,9 +77,9 @@ export function syncRollConfigurator(scope, product, line) {
   const tier = usesPrintAreaTier(product, line) ? `<p>Dasar harga grosir cetak <b>${n(line.wholesaleQuantity)} m² per lembar</b></p>` : '';
   const effectiveRate = line.unitPrice * (product.priceBasis === 'sqm' ? p.nominalWidth : 1);
   target.innerHTML=`<p>${rollPlacementNote(line)}${p.rotated?' · Diputar 90°':''}</p>
-    <p>${n(p.billedLength)} m tertagih × ${n(line.quantity)} lembar × ${money(effectiveRate)}/m = <b>${money(line.baseTotal)}</b></p>${tier}
-    <div class="roll-plan-values"><span>Estimasi bahan <b>${n(p.usedArea)} m² / lembar</b></span></div>
-    <p class="roll-plan-help">${rounding}${cap}${allowance}${priority}</p>
+    <p>${n(p.billedLength)} m tertagih × ${n(line.quantity)} lembar × ${money(effectiveRate)}/m lari = <b>${money(line.baseTotal)}</b></p>${tier}
+    <div class="roll-plan-values">${outdoor ? `<span>Panjang dasar tagihan <b>${n(p.actualLength)} m</b></span>` : ''}${outdoor && product.priceBasis === 'sqm' ? `<span>Luas tertagih <b>${n(p.billingUnits)} m² / lembar</b></span>` : ''}<span>Estimasi bahan <b>${n(p.usedArea)} m² / lembar</b></span></div>
+    <p class="roll-plan-help">${rounding}${tolerance}${allowance}${priority}</p>
     <details data-placement-preview ${previewOpen?'open':''}><summary>Pratinjau penempatan</summary>${placementSvg(p)}</details>
     <details data-placement-compare ${compareOpen?'open':''}><summary>Bandingkan penempatan</summary><div class="roll-table-scroll"><table><thead><tr><th>Penempatan</th><th>Roll</th><th>Bahan / lembar</th><th>Harga cetak</th></tr></thead><tbody>${candidates.map((c, index) => {
       const chosen = lf ? c.nominalWidth === p.nominalWidth && c.acrossCm === p.acrossCm && c.alongCm === p.alongCm : index === 0;

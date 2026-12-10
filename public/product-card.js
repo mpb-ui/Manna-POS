@@ -1,5 +1,7 @@
+import { productPriceUnitLabel } from './sale-units.js';
+
 export function productCardContent(product, { e, money }, {
-  price = product.price, unit = product.unitLabel || '', startingFrom = false,
+  price = product.price, unit = productPriceUnitLabel(product), startingFrom = false,
   originalPrice, discountLabel, promo = false
 } = {}) {
   const name = `<strong class="product-card-name">${e(product.name)}</strong>`;

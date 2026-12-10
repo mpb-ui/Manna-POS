@@ -21,6 +21,8 @@ export const LF_CAPACITIES = {
 
 export const PRINT_ROLL_VERSION = 2;
 export const LF_ROLL_CALCULATION_VERSION = 3;
+export const FL280_ROLL_CALCULATION_VERSION = 4;
+const FL280_PRODUCT_ID = 'fl-280-glossy';
 const PRINT_ROLL_UPDATES = {
   'fl-280-glossy': {},
   'poster-albatros': {0.9:[90,91], 1.2:[125,127]},
@@ -29,6 +31,7 @@ const PRINT_ROLL_UPDATES = {
 
 export const usesPrintRollRules = product => !product.templateProduct && product.priceBasis === 'sqm'
   && Object.hasOwn(PRINT_ROLL_UPDATES, product.id);
+export const usesFl280RollPricing = product => product.id === FL280_PRODUCT_ID && usesPrintRollRules(product);
 
 export function printRollCapacity(product, width, version) {
   const capacity = outdoorCapacity(product, width);
@@ -42,8 +45,16 @@ export function printRollCapacity(product, width, version) {
   return product.id === 'fl-280-glossy' ? configured : Math.min(152, configured);
 }
 
-export function printRollLengthLimit(product, capacity, version) {
-  return version === PRINT_ROLL_VERSION && product.id === 'fl-280-glossy' && capacity === 320 ? 3 : Infinity;
+export function fitsFl280NominalSquare({ nominalWidth, capacityCm, allowanceCm, acrossCm, alongCm }) {
+  return nominalWidth === 3 && capacityCm === 320 && allowanceCm <= 5 && acrossCm <= 320 && alongCm <= 320;
+}
+
+export function hasCappedFl280Snapshot(item) {
+  const placement = item.rollPlacement;
+  return item.productId === FL280_PRODUCT_ID && item.rollCalculationVersion === PRINT_ROLL_VERSION
+    && placement?.capacityCm === 320 && item.billedLength === 3
+    && (placement.actualLength > 3 || item.stockConsumption / item.quantity > 3)
+    && !fitsFl280NominalSquare(placement);
 }
 
 export function supportsAutoRollWidth(product) {
