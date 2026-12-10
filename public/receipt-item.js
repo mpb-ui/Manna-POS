@@ -8,9 +8,16 @@ const money = value => Number.isSafeInteger(value) && value >= 0;
 const positive = value => Number.isFinite(value) && value > 0;
 const identity = value => text(value).toLocaleLowerCase('id-ID').replace(/(\d)\s*[×x]\s*(?=\d)/g, '$1 ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
+export function shirtReceiptDetails(item) {
+  const { shirtVariants, shirtVariantSubtotals: amounts } = item;
+  const canShowAmounts = Array.isArray(amounts) && amounts.length === shirtVariants.length && amounts.every(money)
+    && amounts.reduce((total,amount)=>total+amount,0) === (item.baseTotal ?? item.subtotal);
+  return shirtVariants.map((variant,index) => `${variant.color} · ${variant.size} × ${number(variant.quantity)} pcs${canShowAmounts ? ` · Rp${number(amounts[index])}` : ''}`);
+}
+
 function productDetails(item, name) {
   if (item.shirtVariants?.length) {
-    return [item.dtfPackageLabel, ...item.shirtVariants.map(v => `${v.color} · ${v.size} × ${number(v.quantity)} pcs`)].filter(Boolean);
+    return [item.dtfPackageLabel, ...shirtReceiptDetails(item)].filter(Boolean);
   }
   const title = ` ${identity(name)} `;
   const variants = [item.materialVariantLabel, item.sizeVariantLabel, item.subVariantLabel,

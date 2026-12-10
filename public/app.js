@@ -63,7 +63,8 @@ import { printFinishingInputs, printFinishingSections, readPrintFinishings, rest
 import { configurationSections, productInformationHtml, configurationNotes, configurationActions, bindConfigurationNotes, usesStickyQuantityFooter } from "./product-configurator.js";
 import { designServiceAvailable, designServiceIssue } from './product-design-service.js';
 import { bindShirtStockSelection } from "./dtf-stock-selection.js";
-import { MAX_DTF_VARIANTS, dtfSizeSurcharge, dtfLinePrice, dtfWholesaleTier } from "./dtf-variants.js";
+import { MAX_DTF_VARIANTS, dtfPackageKey, dtfLinePrice } from "./dtf-variants.js";
+import { updateDtfWholesalePrices } from './dtf-wholesale-prices.js';
 import { dtfProductEditor } from "./dtf-product-editor.js";
 import { createOrderHistory } from "./order-history-ui.js";
 import { paymentReceipts } from "./order-history.js";
@@ -842,10 +843,12 @@ function dtfShirtRowHtml(product,index,saved) {
 
 function dtfShirtConfigurationHtml(product) {
   const { section } = configurationSections();
-  const packages = `<div class="dtf-packages" role="group" aria-label="Paket sablon">${product.dtfPackages.map((pack, index) => `<div class="chip"><input type="radio" name="dtf-package" id="dtf-package-${escapeHtml(pack.id)}" value="${escapeHtml(pack.id)}" ${index === 0 ? "checked" : ""}><label for="dtf-package-${escapeHtml(pack.id)}"><strong>${escapeHtml(pack.label)}</strong><small><span class="config-price">${rupiah.format(pack.price)}</span> / kaos</small></label></div>`).join("")}</div>`;
+  const packages = `<div class="dtf-packages" role="group" aria-label="Paket sablon">${product.dtfPackages.map((pack, index) => `<div class="chip"><input type="radio" name="dtf-package" id="dtf-package-${escapeHtml(pack.id)}" value="${escapeHtml(pack.id)}" ${index === 0 ? "checked" : ""}><label for="dtf-package-${escapeHtml(pack.id)}"><strong>${escapeHtml(pack.label)}</strong><small><span class="config-price" data-dtf-package-price="${escapeHtml(pack.id)}">${rupiah.format(pack.price)}</span> / kaos</small></label></div>`).join("")}</div>`;
   const notice = inventoryNotice(state.inventoryCycle?.status);
   const variants = `<div id="dtf-shirt-rows">${dtfShirtRowHtml(product,0)}</div><button id="add-shirt-row" type="button" class="secondary dtf-add-row">+ Tambah kombinasi warna/ukuran</button><p class="product-note">Stok mengikuti warna dan ukuran. Tambahan harga ukuran, jika ada, dihitung per kaos.</p><div class="dtf-stock-feedback" data-dtf-stock-feedback hidden><span id="dtf-stock-feedback-message" data-dtf-stock-message role="status" aria-live="polite"></span><button type="button" class="text-button" data-dtf-stock-retry hidden>Cek ulang stok</button></div><p class="dtf-stock-help">Stok tersedia memperhitungkan pesanan aktif dan kaos di keranjang.</p>${notice ? `<p class="dtf-stock-help">${escapeHtml(notice)}</p>` : ''}`;
-  return `<div class="product-config">${section("PILIH PAKET SABLON", packages)}${section("WARNA, UKURAN & JUMLAH KAOS", variants)}${configurationNotes()}${configurationActions()}</div>`;
+  return `<div class="product-config">${section("PILIH PAKET SABLON", packages)}${section("WARNA, UKURAN & JUMLAH KAOS", variants)}
+    <section class="dtf-order-pricing" data-dtf-order-pricing aria-label="Perhitungan harga paket sablon" hidden></section>
+    ${configurationNotes()}${configurationActions()}</div>`;
 }
 
 function renderPos({ animateTotal = false, preserveCheckout = false } = {}) {
@@ -1193,12 +1196,14 @@ function readCurrentLine() {
       color: row.querySelector("[data-shirt-color]").value, size: row.querySelector("[data-shirt-size]").value,
       quantity: row.querySelector("[data-shirt-quantity]").value === "" ? null : Number(row.querySelector("[data-shirt-quantity]").value)
     }));
-    const quantity = shirtVariants.reduce((sum, item) => sum + (Number.isFinite(item.quantity) ? item.quantity : 0), 0);
-    const packageQuantity = state.cart.reduce((sum, line) => line.productId === product.id && line.dtfPackageId === pack.id && line.cartId !== configurationEditingLine?.cartId ? sum + line.quantity : sum, quantity);
-    const { unitPrice, subtotal: previewTotal } = dtfLinePrice(product, pack, shirtVariants, packageQuantity);
-    const tier = dtfWholesaleTier(product, packageQuantity);
+    const pricedVariants = shirtVariants.filter(row => row.color && row.size && Number.isSafeInteger(row.quantity) && row.quantity > 0);
+    const quantity = pricedVariants.reduce((sum, item) => sum + item.quantity, 0);
+    const group = dtfPackageKey(product.id, pack.id);
+    const packageQuantity = state.cart.reduce((sum, line) => dtfPackageKey(line.productId, line.dtfPackageId) === group
+      && line.cartId !== configurationEditingLine?.cartId ? sum + line.quantity : sum, quantity);
+    const { unitPrice, subtotal: previewTotal, wholesaleTier, sizeCharges } = dtfLinePrice(product, pack, pricedVariants, packageQuantity);
     return { productId: product.id, productName: product.name, dtfPackageId: pack.id, shirtVariants,
-      quantity, unitPrice, packageQuantity, dtfTierApplied: Boolean(tier), previewTotal, baseTotal: previewTotal, fileServiceId: "READY", fileServiceName: "File Siap Cetak", fileServicePrice: 0,
+      quantity, unitPrice, packageQuantity, wholesaleTier, sizeCharges, previewTotal, baseTotal: previewTotal, fileServiceId: "READY", fileServiceName: "File Siap Cetak", fileServicePrice: 0,
       displaySize: `${pack.label} · ${shirtVariants.map((item) => `${item.color} ${item.size} × ${item.quantity}`).join(", ")}`,
       productionNote: document.querySelector("#production-note")?.value.trim() || "" };
   }
@@ -1307,9 +1312,10 @@ function updatePreview() {
   const line = readCurrentLine();
   const product = selectedProduct();
   if (product?.dtfShirt) {
-    document.querySelector("#item-price").textContent = rupiah.format(Number.isFinite(line.previewTotal) ? line.previewTotal : 0);
-    const surcharge = line.shirtVariants.reduce((sum,item)=>sum+(Number.isFinite(item.quantity)?item.quantity:0)*dtfSizeSurcharge(product,item.size),0);
-    document.querySelector("#formula-text").textContent = `${line.quantity} kaos${line.dtfTierApplied ? ` · Grosir ${rupiah.format(line.unitPrice)}/kaos (total paket ${line.packageQuantity} kaos)` : ""}${surcharge>0?` · Tambahan ukuran ${rupiah.format(surcharge)}`:''}`;
+    const money = amount => rupiah.format(amount);
+    updateDtfWholesalePrices(document.querySelector('#order-detail'), product, line, { escapeHtml, money });
+    document.querySelector("#item-price").textContent = Number.isSafeInteger(line.previewTotal) ? money(line.previewTotal) : '—';
+    document.querySelector("#formula-text").textContent = `${line.quantity.toLocaleString('id-ID')} kaos`;
     shirtStockController?.sync();
     return;
   }
@@ -1614,7 +1620,12 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
   });
   const fixedSizePrices = (product.sizeVariants || []).map(size => spandukTemplatePrintPrice(product, size.width, size.length)).filter(price => price !== null);
   const unitLabel = productPriceUnitLabel(product);
-  detail.innerHTML = `<div class="detail-head configurator-head"><div class="configurator-title"><span class="product-category">${escapeHtml(product.category)}</span><h2>${escapeHtml(product.name)}</h2><p>${fixedSizePrices.length ? `Mulai dari ${rupiah.format(Math.min(...fixedSizePrices))}` : !printConfig && discountActive(product) ? `<span class="discount-badge">DISKON</span> ${escapeHtml(discountLabel(product))}` : `${rupiah.format(product.price)} ${escapeHtml(unitLabel)}`}</p></div>${stickyQuantity && sheetCalculatorKind(product) ? '<div data-sheet-entry></div>' : ''}<button type="button" class="detail-close" aria-label="Tutup konfigurasi">×</button></div>
+  const priceLabel = product.dtfShirt
+    ? `Harga paket <span data-dtf-selected-price>${rupiah.format(product.dtfPackages[0].price)}</span> ${escapeHtml(unitLabel)}`
+    : fixedSizePrices.length ? `Mulai dari ${rupiah.format(Math.min(...fixedSizePrices))}`
+    : !printConfig && discountActive(product) ? `<span class="discount-badge">DISKON</span> ${escapeHtml(discountLabel(product))}`
+    : `${rupiah.format(product.price)} ${escapeHtml(unitLabel)}`;
+  detail.innerHTML = `<div class="detail-head configurator-head"><div class="configurator-title"><span class="product-category">${escapeHtml(product.category)}</span><h2>${escapeHtml(product.name)}</h2><p>${priceLabel}</p></div>${stickyQuantity && sheetCalculatorKind(product) ? '<div data-sheet-entry></div>' : ''}<button type="button" class="detail-close" aria-label="Tutup konfigurasi">×</button></div>
     <div class="detail-body configurator-body">${designIssue ? `<p class="operation-error" role="status">${escapeHtml(designIssue)} Pilih Simpan Tanpa Biaya Design untuk memperbarui item ini.</p>` : ''}${productInformationHtml(product, escapeHtml)}${productConfigurationHtml(product)}</div>${stickyQuantity ? configurationActions(quantitySelectorHtml(product)) : ''}`;
   const saved = carryDraft || (editingLine ? {line:editingLine,fields:[],sheetDraft:cartSheetDraft(editingLine)} : configurationDrafts.get(product.id));
   if (saved) {

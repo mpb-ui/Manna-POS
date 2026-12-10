@@ -8,6 +8,7 @@ export const DTF_LABEL_LENGTH = 40;
 export const dtfLabel = value => typeof value === 'string' ? value.normalize('NFC').trim().replace(/\s+/g,' ') : '';
 export const dtfSize = value => dtfLabel(value).toUpperCase();
 export const dtfVariantKey = (color,size) => JSON.stringify([dtfLabel(color).toLocaleLowerCase('id-ID'),dtfSize(size)]);
+export const dtfPackageKey = (productId, packageId) => JSON.stringify([productId, packageId]);
 export const dtfSizeSurcharge = (product,size) => {
   const key=dtfSize(size);
   return product.dtfSizeSurcharges?.find(row=>row.size===key)?.amount ?? (product.id===LEGACY_DTF_SHIRT_ID && key==='XXL' ? 15000 : 0);
@@ -24,8 +25,21 @@ export function dtfWholesaleTier(product, quantity) {
 }
 
 export function dtfLinePrice(product, pack, variants, packageQuantity) {
-  const unitPrice = dtfWholesaleTier(product, packageQuantity)?.prices[pack.id] ?? pack.price;
-  const variantSubtotals = variants.map(row => row.quantity * (unitPrice + dtfSizeSurcharge(product, row.size)));
+  const tier = dtfWholesaleTier(product, packageQuantity);
+  const wholesalePrice = tier?.prices?.[pack.id];
+  const unitPrice = wholesalePrice ?? pack.price;
+  const sizeQuantities = new Map();
+  const variantSubtotals = variants.map(row => {
+    const size = dtfSize(row.size);
+    const surcharge = dtfSizeSurcharge(product, size);
+    if (surcharge > 0) {
+      const charge = sizeQuantities.get(size) ?? { size, surcharge, quantity:0 };
+      charge.quantity += row.quantity;
+      sizeQuantities.set(size, charge);
+    }
+    return row.quantity * (unitPrice + surcharge);
+  });
   const subtotal = variantSubtotals.reduce((sum, amount) => sum + amount, 0);
-  return { unitPrice, subtotal, variantSubtotals };
+  return { unitPrice, subtotal, variantSubtotals, wholesaleTier:wholesalePrice == null ? null : tier,
+    sizeCharges:[...sizeQuantities.values()] };
 }
