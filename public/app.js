@@ -145,6 +145,11 @@ let cartReviewBlocked = false, cartReviewRevision, displayedCatalogRevision;
 const toast = createToastProvider();
 const securityUI=createSecurityUI({api,user:()=>state.currentUser,e:escapeHtml,toast,onSignOut:()=>showLogin()});
 const root = document.querySelector("#view-root");
+// A local benchmark can opt in before loading this module. No data leaves the browser.
+const uiTiming = globalThis.__MANNA_PROFILE_UI__ === true ? performance : null;
+function finishUiTiming(name, start, detail) {
+  if (start !== undefined) uiTiming.measure('manna-' + name, { start, end: uiTiming.now(), detail });
+}
 let animatedCartTotal;
 const dialog = document.querySelector("#order-dialog");
 const printDocument = document.querySelector("#print-document");
@@ -221,7 +226,9 @@ async function api(path, options = {}) {
       if (error.name === 'TimeoutError') throw Object.assign(new Error('Waktu menunggu respons habis. Periksa koneksi.'), { name: error.name, cause: error });
       throw error;
     });
+    const parseStarted = uiTiming?.now();
     const body = await response.json().catch(() => ({}));
+    if (uiTiming && path === '/api/orders/check') finishUiTiming('cart-response-body', parseStarted);
     if (requestUser && requestUser !== state.currentUser?.id && path !== '/api/login' && path !== '/api/session') throw new Error('Akun telah berubah. Muat ulang data.');
     if (body.csrfToken) csrfToken = body.csrfToken;
     if (response.status === 401 && path !== '/api/login' && body.code !== 'AUTH_FAILED') showLogin();
@@ -946,7 +953,9 @@ async function scanPosProduct(code) {
   const identity = state.currentUser?.id;
   try {
     const added = await mutateCart(async cart => {
+      const lookupStarted = uiTiming?.now();
       const result = await api(`/api/pos-barcodes/lookup?code=${encodeURIComponent(code)}`, { signal: AbortSignal.timeout(10000) });
+      finishUiTiming('barcode-lookup-request', lookupStarted);
       const product = state.products.find(row => row.id === result.productId);
       if (!product) throw new Error("Produk barcode belum ada di katalog. Muat ulang POS.");
       return addCartLine(cart, { productId: product.id, ...result.selection, quantity: 1, finishing: [], fileServiceId: "READY" }, product);
@@ -1088,10 +1097,15 @@ function showCartCommit({ summaryOnly, addedId, scanned }) {
 
 function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false, validateRetailStock = false, correctedId, addition } = {}) {
   const uid = state.currentUser?.id, orderId = state.editingOrderId;
+  const enqueuedAt = uiTiming?.now();
   cartPending += 1; syncCartBusy();
+  const depth = cartPending;
   const task = cartQueue.then(async () => {
+    finishUiTiming('cart-queue', enqueuedAt, depth);
     if (state.currentUser?.id !== uid || state.editingOrderId !== orderId || !guard()) return false;
+    const proposalStarted = uiTiming?.now();
     const before = state.cart, proposal = await plan(before);
+    finishUiTiming('cart-proposal', proposalStarted);
     if (state.currentUser?.id !== uid || state.editingOrderId !== orderId || state.cart !== before || !guard()) return false;
     if (proposal.length < before.length && proposal.every(line => before.includes(line)) && (cartReviewBlocked || cartRefreshIssues.size)) {
       state.cart = proposal;
@@ -1102,7 +1116,14 @@ function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false
       if (proposal.length && !cartRefreshIssues.size) setTimeout(() => { void dataSync.refresh({ checkout: true }); }, 0);
       return true;
     }
-    const quote = await api('/api/orders/check', { method:'POST', signal:AbortSignal.timeout(10000), body:JSON.stringify({ items:proposal, editingOrderId:orderId, includeItems:true, includeRevision:true, validateRetailStock }) });
+    const quoteTimeout = AbortSignal.timeout(10000);
+    const encodingStarted = uiTiming?.now();
+    const body = JSON.stringify({ items:proposal, editingOrderId:orderId, includeItems:true, includeRevision:true, validateRetailStock });
+    finishUiTiming('cart-encode', encodingStarted);
+    const requestStarted = uiTiming?.now();
+    const quote = await api('/api/orders/check', { method:'POST', signal:quoteTimeout, body });
+    finishUiTiming('cart-request', requestStarted);
+    const acceptedAt = uiTiming?.now();
     if (state.currentUser?.id !== uid || state.editingOrderId !== orderId || state.cart !== before || !guard()) return false;
     if (before.length && (before.some(hasCappedFl280Snapshot) || changedRevisions(cartReviewRevision, quote.revision, CATALOG_REVISIONS).length)) {
       const remaining = new Set(proposal.map(line => line.cartId));
@@ -1133,7 +1154,10 @@ function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false
     state.cartCheck = { cart:state.cart, data:quote, at:Date.now() };
     afterCommit?.();
     const addedId = addition && committedCartAddition(before, proposal, state.cart);
+    const renderStarted = uiTiming?.now();
     showCartCommit({ summaryOnly, addedId, scanned: addition === "barcode" });
+    finishUiTiming('cart-render', renderStarted);
+    finishUiTiming('cart-commit', acceptedAt);
     return true;
   }).finally(() => { cartPending -= 1; syncCartBusy(); });
   cartQueue = task.catch(() => {});
@@ -1308,8 +1332,10 @@ function configuratorQuantityError(product, quantity, line) {
 }
 
 function updatePreview() {
+  const previewStarted = uiTiming?.now();
   sheetController?.sync();
   const line = readCurrentLine();
+  finishUiTiming('configurator-calculate', previewStarted);
   const product = selectedProduct();
   if (product?.dtfShirt) {
     const money = amount => rupiah.format(amount);
@@ -1317,6 +1343,7 @@ function updatePreview() {
     document.querySelector("#item-price").textContent = Number.isSafeInteger(line.previewTotal) ? money(line.previewTotal) : '—';
     document.querySelector("#formula-text").textContent = `${line.quantity.toLocaleString('id-ID')} kaos`;
     shirtStockController?.sync();
+    finishUiTiming('configurator-preview', previewStarted);
     return;
   }
   const fixedVariant = product.fixedSizeVariants?.find(item => item.id === line.sizeVariantId);
@@ -1364,6 +1391,7 @@ function updatePreview() {
     : product.priceBasis === "unit"
     ? `${quantityLabel}${line.originalUnitPrice !== product.price ? ` · Grosir ${rupiah.format(line.originalUnitPrice)}` : ""}${line.discountApplied ? ` · Promo ${rupiah.format(line.unitPrice)}` : ""}`
     : `${line.width} m × ${line.billedLength} m × ${quantityLabel}${line.templateDesign ? ` · ${line.templateDesign} + ${rupiah.format(line.templateDesignTotal)}` : ""}${line.fileServicePrice ? ` · ${line.fileServiceName} × ${line.fileServiceQuantity || 1}` : ""}${line.originalUnitPrice !== product.price ? ` · Grosir ${rupiah.format(line.originalUnitPrice)}` : ""}${line.discountApplied ? ` · Promo ${rupiah.format(line.unitPrice)}` : ""}`;
+  finishUiTiming('configurator-preview', previewStarted);
 }
 
 function syncFixedSizeUi() {
@@ -1625,8 +1653,10 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
     : fixedSizePrices.length ? `Mulai dari ${rupiah.format(Math.min(...fixedSizePrices))}`
     : !printConfig && discountActive(product) ? `<span class="discount-badge">DISKON</span> ${escapeHtml(discountLabel(product))}`
     : `${rupiah.format(product.price)} ${escapeHtml(unitLabel)}`;
+  const htmlStarted = uiTiming?.now();
   detail.innerHTML = `<div class="detail-head configurator-head"><div class="configurator-title"><span class="product-category">${escapeHtml(product.category)}</span><h2>${escapeHtml(product.name)}</h2><p>${priceLabel}</p></div>${stickyQuantity && sheetCalculatorKind(product) ? '<div data-sheet-entry></div>' : ''}<button type="button" class="detail-close" aria-label="Tutup konfigurasi">×</button></div>
     <div class="detail-body configurator-body">${designIssue ? `<p class="operation-error" role="status">${escapeHtml(designIssue)} Pilih Simpan Tanpa Biaya Design untuk memperbarui item ini.</p>` : ''}${productInformationHtml(product, escapeHtml)}${productConfigurationHtml(product)}</div>${stickyQuantity ? configurationActions(quantitySelectorHtml(product)) : ''}`;
+  finishUiTiming('configurator-html-dom', htmlStarted);
   const saved = carryDraft || (editingLine ? {line:editingLine,fields:[],sheetDraft:cartSheetDraft(editingLine)} : configurationDrafts.get(product.id));
   if (saved) {
     if (product.dtfShirt) {
