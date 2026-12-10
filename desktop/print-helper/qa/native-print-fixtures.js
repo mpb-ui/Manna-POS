@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { administrativeCancellation } from '../../../test/helpers/administrative-cancellation.js';
 
-export async function nativePrintFixtures(owner, { extended = false } = {}) {
+export async function nativePrintFixtures(owner, { extended = false, includeLongReceipt = false } = {}) {
   const productId = 'a3-paper-art-paper-ap-ap-260-a3-1s';
   const { products } = await owner.ok('/api/bootstrap?view=master');
   const paper = products.find(product => product.id === productId);
@@ -70,6 +70,14 @@ export async function nativePrintFixtures(owner, { extended = false } = {}) {
       { name: 'diskon-deposit', kind: 'invoice', orderId: discounted.id },
       { name: 'dibatalkan', kind: 'invoice', orderId: cancelled.id }
     );
+  }
+  if (includeLongReceipt) {
+    const manyItems = Array.from({ length: 50 }, (_, index) => index % 5 === 0
+      ? { ...items[1], productionNote: "Periksa finishing.\nSimpan nota ini sebagai contoh." }
+      : { ...items[0], quantity: 1, productionNote: "" });
+    const long = await create('Bajo Creative Nota Panjang', { items: manyItems });
+    assert.equal(long.items.length, 50);
+    await pay(long, 'native-print-long', long.total);
   }
   return jobs;
 }

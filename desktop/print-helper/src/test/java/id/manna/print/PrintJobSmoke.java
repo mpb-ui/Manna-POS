@@ -137,6 +137,12 @@ public final class PrintJobSmoke {
         try {
             SwingUtilities.invokeAndWait(() -> window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE));
             var robot = new Robot();
+            if (!name.equals("native-spk")) {
+                await(() -> {
+                    JButton copy = button(window, "Salin Gambar");
+                    return copy != null && copy.isEnabled();
+                });
+            }
             robot.waitForIdle();
             robot.delay(220);
             ImageIO.write(robot.createScreenCapture(window.getBounds()), "png", out.resolve(name + "-preview.png").toFile());

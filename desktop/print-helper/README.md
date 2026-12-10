@@ -1,12 +1,12 @@
-# Manna Print Helper 1.0.9
+# Manna Print Helper 1.0.10
 
 On-demand Windows 11 x64 protocol handler for Manna POS. Bundles Java 17,
-JasperReports 7.0.8, JasperViewer, Roboto Mono and the supplied Manna logo.
+JasperReports 7.0.8, JasperViewer, IBM Plex Sans, Roboto Mono and the supplied Manna logo.
 No always-on service, local HTTP listener, database login or browser cookie.
 
 ## User installation
 
-For the 1.0.9 physical smoke test, use the Windows x64 installer and the separate
+For the 1.0.10 acceptance test, use the Windows x64 installer and the separate
 staging kit from the same verified GitHub Actions run. The stable POS download
 continues to use the published installer during this test. Extract the installer
 ZIP and run `Install.cmd` on the cashier's Windows account. Close existing
@@ -16,7 +16,11 @@ The installer preserves the versioned printer settings beside the app folder.
 
 POS buttons issue a short-lived, one-use print capability. The Helper claims
 the structured document over HTTPS from the fixed Manna POS origin. The
-selected engine controls the preview and the Print action.
+selected engine controls the Print action. Customer receipts default to the
+bundled IBM Plex Sans Digital Preview, with Thermal Preview available in the same
+window. **Salin Gambar** and Ctrl+Shift+C always copy the full digital receipt to
+the Windows clipboard at 3× when it fits the image budget.
+[Digital Preview and acceptance guide](../../docs/digital-receipt-preview.md)
 
 - JasperReports opens JasperViewer and uses the Windows Print Dialog with
   Roboto Mono. It is the initial engine on a fresh install and the safe default
