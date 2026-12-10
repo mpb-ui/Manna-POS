@@ -75,6 +75,7 @@ import { projectDeadlineInfo } from "./project-deadline.js";
 import { PROJECT_STAGES, sortProjectDeadlines, projectPicTone } from "./project-management.js";
 import { holdLabel } from "./hold-label.js";
 import { ensureCartIds, addCartLine, editCartLine, plainRetailLine } from "./cart.js";
+import { committedCartAddition, revealCartLine } from "./cart-summary.js";
 import { mountAnimatedCurrency } from "./animated-currency.js";
 import { restoreCartEditor, restoreCartDesign, cartSheetDraft } from "./cart-editor.js";
 import { requiredPhone } from "./customer-validation.js";
@@ -137,6 +138,7 @@ const state = {
 };
 const masterFilters=createMasterFilters({identity:()=>state.currentUser?.id});
 let csrfToken='', revisionMutations = 0;
+let lastScannedCartId = null;
 const cartRefreshIssues = new Map();
 let cartReviewBlocked = false, cartReviewRevision, displayedCatalogRevision;
 const toast = createToastProvider();
@@ -178,7 +180,7 @@ const assistance = createOrderAssistance({
   useRepeat: quote => {
     unmountCartTotal();
     resetCartReview();
-    state.cart = quote.items.map(cartLineFromPricedItem); savedTemplateItems.clear(); state.editingOrderId = null;
+    replaceOrderCart(quote.items.map(cartLineFromPricedItem)); savedTemplateItems.clear(); state.editingOrderId = null;
     state.draft = { customerId:quote.customerId || null,customerName: quote.customerName, phone: quote.phone, deadline: "", fileStatus: "SIAP_CETAK", fileReadiness: "UNCONFIRMED" };
     state.selectedProduct = state.cart[0]?.productId || null;
     state.selectedCategory = categoryKey(state.products.find(p=>p.id===state.selectedProduct) || {});
@@ -442,7 +444,7 @@ function showLogin() {
   masterFilters.clear();
   savedTemplateItems.clear();
   securityUI.reset();csrfToken='';loadSequence++;
-  state.cart=[];state.editingOrderId=null;state.draft={customerName:'',phone:'',deadline:'',fileStatus:'SIAP_CETAK',fileReadiness:'UNCONFIRMED'};
+  replaceOrderCart();state.editingOrderId=null;state.draft={customerName:'',phone:'',deadline:'',fileStatus:'SIAP_CETAK',fileReadiness:'UNCONFIRMED'};
   for(const name of ['products','allProducts','orders','materials','finishings','machines','users','auditLogs','inventory','stockMovements','shirtStock'])state[name]=[];
   printHelper.reset();
   closeNavigation();
@@ -943,14 +945,14 @@ async function scanPosProduct(code) {
       const product = state.products.find(row => row.id === result.productId);
       if (!product) throw new Error("Produk barcode belum ada di katalog. Muat ulang POS.");
       return addCartLine(cart, { productId: product.id, ...result.selection, quantity: 1, finishing: [], fileServiceId: "READY" }, product);
-    }, { guard: () => posBarcodeActive() && !document.querySelector("dialog[open]"), summaryOnly: true, validateRetailStock: true });
+    }, { guard: () => posBarcodeActive() && !document.querySelector("dialog[open]"), summaryOnly: true, validateRetailStock: true, addition: "barcode" });
     if (!added) return;
     barcodeFeedback(true);
   } catch (error) {
     if (state.currentUser?.id !== identity || state.view !== "pos") return;
     if (error.code === "BARCODE_DISABLED") {
       state.posBarcodeEnabled = false;
-      renderPos();
+      refreshPreservingView(root, renderPos);
     }
     const connectionFailed = error.name === "TimeoutError" || error.name === "AbortError" || error instanceof TypeError || error.status >= 500;
     const warning = [404, 409, 422].includes(error.status);
@@ -981,9 +983,10 @@ function cartHtml() {
       <button type="button" data-cart-step="1" aria-label="Tambah jumlah ${escapeHtml(line.productName)}">+</button>
     </div>` : "";
     const issue = cartRefreshIssues.get(line.cartId);
+    const scanHighlight = line.cartId === lastScannedCartId ? " is-last-scanned" : "";
     const dimensions = line.imageWidthCm > 0 && line.imageLengthCm > 0 ? `Ukuran gambar: ${Number(line.imageWidthCm).toLocaleString("id-ID")} × ${Number(line.imageLengthCm).toLocaleString("id-ID")} cm${line.allowanceCm > 0 ? ` · Lebihan ${Number(line.allowanceCm).toLocaleString("id-ID")} cm/sisi` : ""}` : line.sheetCalculation ? sheetSpecification(line.sheetCalculation) : "";
     const design = line.fileServicePrice ? `${line.fileServiceName} × ${line.fileServiceQuantity || 1}${line.fileServiceNote ? ` · ${line.fileServiceNote}` : ""}` : line.templateDesign ? `Design Template ${line.templateDesign} × ${line.templateDesignQuantity || 1}` : "";
-    return `<article class="cart-item" data-cart-row="${line.cartId}"><span class="cart-item-number" aria-hidden="true">${i + 1}</span><div class="cart-item-content"><div class="cart-item-heading"><h4><button class="cart-edit-button" type="button" aria-label="Edit ${escapeHtml(line.productName)}">${escapeHtml(line.productName)}</button></h4><strong>${rupiah.format(line.previewTotal)}</strong></div><p>${escapeHtml(line.displaySize || `${line.quantity} ${product?.unitName || "unit"}`)}</p>${dimensions ? `<p class="image-size-note">${escapeHtml(dimensions)}</p>` : ""}${design ? `<p>${escapeHtml(design)}</p>` : ""}${line.productionNote ? `<p class="cart-production-note">Catatan: ${escapeHtml(line.productionNote)}</p>` : ""}${issue ? `<p class="cart-refresh-issue">${escapeHtml(issue)}</p>` : ''}<div class="cart-item-footer"><div class="cart-item-detail">${quantity || (retail ? "" : `<p>${escapeHtml(line.finishingNames || "Tanpa finishing tambahan")}</p>`)}</div><button type="button" data-remove="${line.cartId}" aria-label="Hapus ${escapeHtml(line.productName)}">Hapus</button></div></div></article>`;
+    return `<article class="cart-item${scanHighlight}" data-cart-row="${line.cartId}"><span class="cart-item-number" aria-hidden="true">${i + 1}</span><div class="cart-item-content"><div class="cart-item-heading"><h4><button class="cart-edit-button" type="button" aria-label="Edit ${escapeHtml(line.productName)}">${escapeHtml(line.productName)}</button></h4><strong>${rupiah.format(line.previewTotal)}</strong></div><p>${escapeHtml(line.displaySize || `${line.quantity} ${product?.unitName || "unit"}`)}</p>${dimensions ? `<p class="image-size-note">${escapeHtml(dimensions)}</p>` : ""}${design ? `<p>${escapeHtml(design)}</p>` : ""}${line.productionNote ? `<p class="cart-production-note">Catatan: ${escapeHtml(line.productionNote)}</p>` : ""}${issue ? `<p class="cart-refresh-issue">${escapeHtml(issue)}</p>` : ''}<div class="cart-item-footer"><div class="cart-item-detail">${quantity || (retail ? "" : `<p>${escapeHtml(line.finishingNames || "Tanpa finishing tambahan")}</p>`)}</div><button type="button" data-remove="${line.cartId}" aria-label="Hapus ${escapeHtml(line.productName)}">Hapus</button></div></div></article>`;
   }).join("");
 }
 
@@ -1053,7 +1056,32 @@ function renderCartSummary({ animateTotal = false } = {}) {
   syncCartBusy();
 }
 
-function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false, validateRetailStock = false, correctedId } = {}) {
+function replaceOrderCart(items = []) {
+  state.cart = items;
+  lastScannedCartId = null;
+}
+
+const cartScrollBody = () => root.querySelector(".pos-layout .sticky-summary > .panel-body");
+
+function showCartCommit({ summaryOnly, addedId, scanned }) {
+  if (scanned && addedId) lastScannedCartId = addedId;
+  else if (lastScannedCartId && !state.cart.some(line => line.cartId === lastScannedCartId)) lastScannedCartId = null;
+  if (state.view !== "pos") return;
+
+  const viewOptions = { animateTotal: true };
+  if (summaryOnly) {
+    const body = cartScrollBody();
+    const top = body?.scrollTop ?? 0;
+    renderCartSummary(viewOptions);
+    // Replacing the active animation here makes the latest committed scan win.
+    body?.scrollTo({ top, behavior: "instant" });
+  } else {
+    refreshPreservingView(root, () => renderPos(viewOptions));
+  }
+  if (addedId) revealCartLine(cartScrollBody(), addedId);
+}
+
+function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false, validateRetailStock = false, correctedId, addition } = {}) {
   const uid = state.currentUser?.id, orderId = state.editingOrderId;
   cartPending += 1; syncCartBusy();
   const task = cartQueue.then(async () => {
@@ -1065,7 +1093,7 @@ function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false
       const visible = new Set(proposal.map(line => line.cartId));
       for (const id of cartRefreshIssues.keys()) if (!visible.has(id)) cartRefreshIssues.delete(id);
       if (!proposal.length) resetCartReview();
-      renderCartSummary({ animateTotal: true });
+      showCartCommit({ summaryOnly: true });
       if (proposal.length && !cartRefreshIssues.size) setTimeout(() => { void dataSync.refresh({ checkout: true }); }, 0);
       return true;
     }
@@ -1094,17 +1122,13 @@ function mutateCart(plan, { guard = () => true, afterCommit, summaryOnly = false
     shirtRows.forEach(row=>dtfIds.add(row.materialId));
     const shortage = quote.stock.shortages.find(row=>dtfIds.has(row.materialId));
     if (shortage) throw new Error(`Stok ${shortage.name} tidak cukup untuk jumlah pesanan ini`);
-    const scroll = root.querySelector('.sticky-summary>.panel-body')?.scrollTop || 0;
     state.cart = quote.items.map((item,index) => ({ ...cartLineFromPricedItem({ ...item, itemId:proposal[index].itemId }), cartId:proposal[index].cartId }));
     resetCartReview();
     cartReviewRevision = quote.revision;
     state.cartCheck = { cart:state.cart, data:quote, at:Date.now() };
     afterCommit?.();
-    if (state.view === 'pos') {
-      const viewOptions = { animateTotal: true };
-      if (summaryOnly) renderCartSummary(viewOptions); else renderPos(viewOptions);
-      const body=root.querySelector('.sticky-summary>.panel-body');if(body)body.scrollTop=scroll;
-    }
+    const addedId = addition && committedCartAddition(before, proposal, state.cart);
+    showCartCommit({ summaryOnly, addedId, scanned: addition === "barcode" });
     return true;
   }).finally(() => { cartPending -= 1; syncCartBusy(); });
   cartQueue = task.catch(() => {});
@@ -1631,6 +1655,7 @@ function openProductConfigurator(productId, carryDraft = null, editCartId = null
     try {
       const changed = await mutateCart(cart => editCartId ? editCartLine(cart,editCartId,line) : addCartLine(cart,line,product), {
         guard:()=>token.active && dialog.open && detail.contains(body),
+        addition: editCartId ? undefined : "manual",
         correctedId: cartRefreshIssues.has(editCartId) ? editCartId : undefined,
         afterCommit:()=>{token.active=false;configurationDrafts.delete(product.id);if(product.a3Family)a3FamilyProducts(product).forEach(p=>configurationDrafts.delete(p.id));if(needsFile(line,product))state.draft.fileReadiness='UNCONFIRMED';dialog.close();detail.replaceChildren();}
       });
@@ -1682,8 +1707,8 @@ function bindPos(checkoutAlreadyBound = false) {
         if(!quantity)return cart.filter(line=>line!==existing);
         const line={productId,productName:product.name,width:1,length:1,quantity,fileServiceId:'READY',finishing:[],productionNote:''};
         return existing?editCartLine(cart,existing.cartId,line):addCartLine(cart,line,product);
-      });
-    }catch(error){if(state.view==='pos')renderPos();toast(error.message,'error');}
+      }, { addition: "manual" });
+    }catch(error){if(state.view==='pos')refreshPreservingView(root, renderPos);toast(error.message,'error');}
   };
 
   document.querySelectorAll("[data-atk-group]").forEach((button) => button.addEventListener("click", () => {
@@ -1824,7 +1849,7 @@ function bindPos(checkoutAlreadyBound = false) {
       savedOrder = order;
       toast.dismiss(key);
       unmountCartTotal();
-      state.cart = []; resetCartReview(); configurationDrafts.clear(); savedTemplateItems.clear(); state.editingOrderId = null;
+      replaceOrderCart(); resetCartReview(); configurationDrafts.clear(); savedTemplateItems.clear(); state.editingOrderId = null;
       state.draft = { customerName: "", phone: "", deadline: "", fileStatus: "SIAP_CETAK", fileReadiness: "UNCONFIRMED" };
       await load();
       state.view = openPayment || !can("orders.view") ? "pos" : "order-history"; render();
@@ -1863,7 +1888,7 @@ function bindPos(checkoutAlreadyBound = false) {
   });
   document.querySelector("#cancel-edit")?.addEventListener("click", () => {
     unmountCartTotal();
-    state.cart = []; resetCartReview(); configurationDrafts.clear(); savedTemplateItems.clear(); state.editingOrderId = null;
+    replaceOrderCart(); resetCartReview(); configurationDrafts.clear(); savedTemplateItems.clear(); state.editingOrderId = null;
     state.draft = { customerName: "", phone: "", deadline: "", fileStatus: "SIAP_CETAK" };
     renderPos();
   });
@@ -2466,7 +2491,7 @@ function startEditOrder(order) {
   unmountCartTotal();
   savedTemplateItems.clear();
   for (const item of order.items) if (item.templateDesign && item.itemId) savedTemplateItems.set(item.itemId, item);
-  state.cart = ensureCartIds(order.items.map(cartLineFromPricedItem));
+  replaceOrderCart(ensureCartIds(order.items.map(cartLineFromPricedItem)));
   const products = new Map(state.products.map(product => [product.id, product]));
   for (const line of state.cart) {
     const product = products.get(line.productId);

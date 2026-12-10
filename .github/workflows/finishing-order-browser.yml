@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/finishing-order-browser.yml'
       - 'public/app.js'
+      - 'public/cart-summary.js'
       - 'public/assets/icons/**'
       - 'public/cancellation*.js'
       - 'public/cancellation.css'
@@ -51,6 +52,7 @@ on:
       - 'test/finishing-order-shortcut-browser.test.js'
       - 'test/material-source-input-browser.test.js'
       - 'test/pos-sidebar-search-browser.test.js'
+      - 'test/pos-smart-cart-browser.test.js'
       - 'test/product-card-browser.test.js'
       - 'test/product-display-order-browser.test.js'
       - 'test/pos-product-information-browser.test.js'
@@ -103,6 +105,12 @@ jobs:
           test/product-card-browser.test.js test/pos-sidebar-search-browser.test.js
           test/cancellation-review-browser.test.js test/stock-list-browser.test.js
           test/reports-dashboard-browser.test.js test/product-display-order-browser.test.js
+      - name: Check Smart Cart barcode and scroll
+        if: ${{ !cancelled() && matrix.engine == 'chromium' }}
+        env:
+          TEST_SMART_CART_CHROMIUM: '1'
+          TEST_SMART_CART_ARTIFACTS: smart-cart-evidence
+        run: node --test test/pos-smart-cart-browser.test.js
       - name: Check POS product information
         if: ${{ !cancelled() }}
         env:
@@ -162,3 +170,8 @@ jobs:
         with:
           name: product-information-${{ matrix.os }}
           path: product-information-evidence
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && matrix.engine == 'chromium' }}
+        with:
+          name: smart-cart-${{ matrix.os }}
+          path: smart-cart-evidence
