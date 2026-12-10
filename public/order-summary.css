@@ -56,6 +56,7 @@
 /* Editable cards and the simplified Figma checkout. */
 .pos-layout .sticky-summary .cart-item{cursor:pointer}
 .pos-layout .sticky-summary .cart-item:hover{border-color:#9bbbe7}
+.pos-layout .sticky-summary .cart-item.is-last-scanned{border-color:#b9cde7;background:#edf4ff;box-shadow:inset 2px 0 var(--pos-accent)}
 .pos-layout .sticky-summary .cart-edit-button{display:block;width:100%;border:0;background:transparent;padding:0;margin:0;text-align:left;color:#17263c;font:inherit;line-height:inherit;cursor:pointer;overflow-wrap:anywhere}
 .pos-layout .sticky-summary .cart-edit-button:focus-visible{outline:2px solid #0a68f4;outline-offset:4px;border-radius:3px}
 .pos-layout .sticky-summary .cart-production-note{color:#52627a}

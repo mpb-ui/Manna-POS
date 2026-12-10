@@ -4,6 +4,7 @@ import { Store } from '../lib/store.js';
 import { calculateLine } from '../lib/domain.js';
 import { addCartLine, editCartLine, ensureCartIds, cartMergeKey, plainRetailLine } from '../public/cart.js';
 import { remainingShirtStock } from '../public/dtf-stock-selection.js';
+import { committedCartAddition } from '../public/cart-summary.js';
 
 const state=await new Store().read(), product=id=>state.products.find(p=>p.id===id);
 const request=(extra={})=>({productId:'direct-akrilik-display-7x4',width:1,length:1,quantity:1,fileServiceId:'READY',finishing:[],...extra});
@@ -90,4 +91,20 @@ test('template design fees follow product quantity when cart lines merge',()=>{
   assert.equal(calculateLine(p,cart[0],[],null,legacy).templateDesignTotal,35000);
   assert.equal(calculateLine(p,{...cart[0],quantity:3},[],null,legacy).templateDesignTotal,105000);
   assert.equal(calculateLine(p,{...cart[0],templateDesign:'SB-02'},[],null,legacy).templateDesignTotal,70000);
+});
+
+
+test('cart feedback identifies an actual committed addition by identity, including a merge into the first row', () => {
+  const before = [
+    { cartId: 'sample-a', productId: 'fixture', materialVariantId: 'a5', quantity: 2 },
+    { cartId: 'sample-b', productId: 'fixture', materialVariantId: 'a6', quantity: 1 }
+  ];
+  const merged = [{ ...before[0], quantity: 3 }, before[1]];
+  assert.equal(committedCartAddition(before, merged, structuredClone(merged)), 'sample-a');
+  const appended = [...before, { ...before[0], cartId: 'sample-c', materialVariantId: 'a7', quantity: 1 }];
+  assert.equal(committedCartAddition(before, appended, structuredClone(appended)), 'sample-c');
+  assert.equal(committedCartAddition(before, merged, before), undefined);
+  assert.equal(committedCartAddition(before, [before[1]], [before[1]]), undefined);
+  const reduced = [{ ...before[0], quantity: 1 }, before[1]];
+  assert.equal(committedCartAddition(before, reduced, structuredClone(reduced)), undefined);
 });
