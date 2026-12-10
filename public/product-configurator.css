@@ -88,6 +88,49 @@
 .product-config-dialog .dtf-shirt-row [data-remove-shirt]{width:40px;height:44px;padding:0;border:1px solid #D7DFE9;border-radius:8px;color:#BC3038;font-size:24px;background:#fff}
 .product-config-dialog :is(.dtf-add-row,.sheet-toggle){width:max-content;max-width:100%;min-height:40px;padding:8px 12px;border:1px solid #D7DFE9;border-radius:8px;background:#fff;color:#0A68F4;font-size:13px;font-weight:700}
 .product-config-dialog .dtf-add-row{white-space:normal}
+.dtf-order-pricing:not([hidden]) {
+  display: grid;
+  gap: 12px;
+}
+.dtf-wholesale-prices h4 {
+  margin: 0;
+  padding: 10px 12px 2px;
+  color: #17263c;
+  font-size: 13px;
+}
+.dtf-wholesale-prices tr.wholesale-active td {
+  background: #e9f1fe;
+  color: #0a68f4;
+  font-weight: 600;
+}
+.dtf-price-breakdown {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.dtf-size-breakdown {
+  border: 1px solid #dce5f0;
+  border-radius: 8px;
+  background: #f3f7fc;
+}
+.dtf-price-breakdown > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.dtf-price-breakdown dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+.dtf-price-breakdown dt small {
+  display: block;
+  color: #52627a;
+}
+.dtf-next-tier { padding-bottom: 8px; }
 .product-config-dialog .product-config :is(.dtf-stock-error .dtf-stock-note,.stock-error){color:#bc3038}
 .product-config-dialog .sheet-config-layout,.product-config-dialog .sheet-config-layout.sheet-open{display:block}
 .product-config-dialog .sheet-calculator{margin:0;padding:16px;border:1px solid #D7DFE9;border-radius:8px;background:#F7F9FC}

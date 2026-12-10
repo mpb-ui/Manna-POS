@@ -6,7 +6,7 @@ import { invoiceDiscount, invoiceGross, settledOrder } from './order-discount.js
 import { cancelled, needsProduction } from './order-rules.js';
 import { sheetSpecification } from './sheet-calculator.js';
 import { rollPlacementNote } from './roll-placement.js';
-import { receiptItemData } from './receipt-item.js';
+import { receiptItemData, shirtReceiptDetails } from './receipt-item.js';
 import { finishingUnit } from './finishing-pricing.js';
 
 export const RECEIPT_FOOTER = {
@@ -61,7 +61,7 @@ export function thermalItemData(item, {work = false, deadline, showItemDeadline 
   const alreadyInName = value => name.includes(` ${specificationKey(value)} `);
   if (item.shirtVariants?.length) {
     if (item.dtfPackageLabel && !alreadyInName(item.dtfPackageLabel)) detail.push(item.dtfPackageLabel);
-    detail.push(...item.shirtVariants.map(v => `${v.color} · ${v.size} × ${n(v.quantity)} pcs`));
+    detail.push(...(work ? item.shirtVariants.map(v => `${v.color} · ${v.size} × ${n(v.quantity)} pcs`) : shirtReceiptDetails(item)));
   } else {
     if (row.variant !== '—') detail.push(...row.variant.split(' | ').filter(value =>
       !work || (!alreadyInName(value) && (!item.templateDesign || value !== `Template ${item.templateDesign}`))));

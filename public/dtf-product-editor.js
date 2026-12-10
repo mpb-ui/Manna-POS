@@ -30,7 +30,9 @@ export function dtfProductEditor(product, materials, { e, moneyField, bindMoneyI
     <div class="pe-tabs" role="tablist" aria-label="Edit ${e(product.name)}">${tabs.map(([key,label], i) => `<button type="button" role="tab" id="dtf-tab-${key}" aria-controls="dtf-panel-${key}" aria-selected="${i === 0}" tabindex="${i ? -1 : 0}" data-dtf-tab="${key}">${label}</button>`).join('')}</div>
     <div class="pe-scroll" data-dtf-scroll>
       <div id="dtf-panel-prices" role="tabpanel" aria-labelledby="dtf-tab-prices">
-        <section class="dtf-editor-section">${heading(1, 'Harga Paket Sablon Kaos', '<button type="button" class="text-button" data-dtf-add-tier>+ Harga Grosir</button>')}<div data-dtf-pricing></div></section>
+        <section class="dtf-editor-section">${heading(1, 'Harga Paket Sablon Kaos', '<button type="button" class="text-button" data-dtf-add-tier>+ Harga Grosir</button>')}
+          <p class="product-note dtf-cost-note">Harga grosir dihitung berdasarkan total jumlah kaos dalam paket sablon yang sama. Warna dan ukuran dapat dicampur. Tambahan harga ukuran tetap berlaku penuh.</p>
+          <div data-dtf-pricing></div></section>
         <section class="dtf-editor-section">${heading(2, 'Harga Dasar / HPP')}<div class="dtf-editor-card">
           <div class="dtf-cost-columns">
             <div><h4>Biaya Cetak</h4>${packs.map(pack => `<label><span>${e(pack.label)}</span>${amount('print-cost-'+pack.id, pack.printCost, 'data-optional-money placeholder="5.000"')}</label>`).join('')}</div>
