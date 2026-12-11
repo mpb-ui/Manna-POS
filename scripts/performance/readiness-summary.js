@@ -5,7 +5,7 @@ const { summary, startup, container } = report;
 const memory = bytes => Number.isFinite(bytes) ? Math.round(bytes / 1048576 * 100) / 100 : null;
 const profile = order => order && {
   passed: order.succeeded, failed: order.failed, errorRate: order.errorRate,
-  p50: order.latencyMs?.p50, p95: order.latencyMs?.p95, p99: order.latencyMs?.p99
+  p50: order.measurements.elapsedMs?.p50, p95: order.measurements.elapsedMs?.p95, p99: order.measurements.elapsedMs?.p99
 };
 console.log('CAPACITY ' + JSON.stringify({
   status: report.status, sha: report.appCommit, limits: report.limits, fixture: report.counts,

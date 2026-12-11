@@ -51,7 +51,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p validation
-          node scripts/performance/benchmark-readiness.js --source "$PWD/reference" --orders ${{ matrix.orders }} --seconds ${{ matrix.seconds }} --memory-mib ${{ matrix.memory }} --cpu ${{ matrix.cpu }} --out "validation/baseline-${{ matrix.label }}.json" > validation/baseline.stdout.log
+          node scripts/performance/benchmark-readiness.js --source "$PWD/reference" --orders ${{ matrix.orders }} --seconds ${{ matrix.seconds }} --memory-mib ${{ matrix.memory }} --cpu ${{ matrix.cpu }} --output "validation/baseline-${{ matrix.label }}.json" > validation/baseline.stdout.log
           node scripts/performance/readiness-summary.js "validation/baseline-${{ matrix.label }}.json"
       - uses: actions/upload-artifact@v4
         if: always()
