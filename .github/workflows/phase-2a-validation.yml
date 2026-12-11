@@ -1,0 +1,95 @@
+name: Phase 2A isolated benchmark
+on:
+  push:
+    branches: [perf/phase-2a-pos-data-retrieval]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        orders: [1000, 5000, 10000, 25000, 50000]
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-ci-only@127.0.0.1:5432/postgres
+      HISTORY_SIZE: ${{ matrix.orders }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          path: phase0
+          ref: 737e37de3d43af0f900a921d0a8160cd848422aa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Run paired loopback workloads
+        run: |
+          mkdir benchmark-output
+          ln -s ../node_modules phase0/node_modules
+          cp scripts/performance/benchmark-pos.js phase0/scripts/performance/benchmark-pos.js
+          coordinate=no
+          if [ "$HISTORY_SIZE" = 10000 ]; then coordinate=yes; fi
+          root=$(pwd)
+          (cd phase0 && node scripts/performance/benchmark-pos.js --orders "$HISTORY_SIZE" --coordination "$coordinate" --output "$root/benchmark-output/baseline.json") || echo "Baseline run incomplete"
+          node scripts/performance/benchmark-pos.js --orders "$HISTORY_SIZE" --coordination "$coordinate" --output "$root/benchmark-output/candidate.json" || echo "Candidate run incomplete"
+      - name: Summarize benchmarks
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, existsSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          const result = {};
+          for (const side of ['baseline', 'candidate']) {
+            const path = 'benchmark-output/' + side + '.json';
+            if (!existsSync(path)) { console.log('PHASE2A ' + side + ' Incomplete'); continue; }
+            const report = JSON.parse(readFileSync(path));
+            result[side] = report;
+            const mib = bytes => +(bytes / 1024 / 1024).toFixed(2);
+            console.log('PHASE2A ' + JSON.stringify({ side, orders: report.dataset.orders, counts: report.counts,
+              postgres: report.postgres, node: report.node, os: report.os, cpu: report.cpu, cpus: report.logicalCpus,
+              rssBefore: mib(report.before.memory.rss), rssAfter: mib(report.after.memory.rss),
+              heapUsedMiB: mib(report.after.memory.heapUsed), signatures: report.responseSignatures }));
+            for (const row of report.measurements) {
+              const { elapsedMs, responseBytes } = row.measurements;
+              const failed = Object.values(row.errors).reduce((sum, count) => sum + count, 0);
+              const n = elapsedMs?.n ?? 0, total = n + failed;
+              console.log('PHASE2A ' + JSON.stringify({ side, orders: report.dataset.orders, name: row.name,
+                status: total !== row.plannedRequests ? 'Incomplete' : !n ? 'Failed' : failed ? 'Incomplete' : 'Success',
+                n, failed, errorRate: total ? failed / total : null, p50: elapsedMs?.p50, p95: elapsedMs?.p95,
+                dbP50: row.spans.db_read?.p50, dbP95: row.spans.db_read?.p95, bytes: responseBytes?.p50, rps: row.requestsPerSecond }));
+            }
+          }
+          if (!result.baseline || !result.candidate) process.exitCode = 1;
+          else {
+            for (const key of ['dataset', 'counts', 'node', 'postgres', 'cpu', 'samples', 'warmups', 'coldSamples']) {
+              assert.deepEqual(result.candidate[key], result.baseline[key], key);
+            }
+            for (const name of Object.keys(result.baseline.responseSignatures)) {
+              const equal = result.baseline.responseSignatures[name] === result.candidate.responseSignatures[name];
+              console.log('PHASE2A proof ' + name + ' ' + equal);
+              if (!equal) process.exitCode = 1;
+            }
+          }
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-2a-paired-${{ matrix.orders }}
+          path: benchmark-output/
+          if-no-files-found: ignore
