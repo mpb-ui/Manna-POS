@@ -1128,7 +1128,7 @@ app.patch("/api/orders/:id/deadline", async (req, res, next) => {
 
 app.patch("/api/orders/:id/design-pic", requirePermission("projects.assign"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateProjectPic(req.params.id, (state) => {
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
@@ -1432,16 +1432,15 @@ app.use((error, _req, res, _next) => {
 
 await store.init();
 await notificationPush.init();
-await store.mutate((state) => {
-  if (state.users.length) return;
+await store.initializeStartupOwner(() => {
   if(production && !validOwnerPin(appPin))throw new Error('Atur APP_PIN awal 4–12 digit angka');
   const pinSalt = crypto.randomBytes(16).toString("hex");
-  state.users.push({
+  return {
     id: crypto.randomUUID(), name: "Owner Manna", username: "admin", role: "OWNER",
     permissions: ROLE_PRESETS.OWNER.permissions, reportScope: "all", pinSalt,
     pinHash: hashPin(appPin || "1234", pinSalt), active: true, sessionVersion: 1,
     createdAt: now(), lastLoginAt: null
-  });
+  };
 });
 await security.init();
 await backups.init();
