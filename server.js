@@ -257,7 +257,9 @@ registerDataSync(app, { store, catalogData, stockData, shirtAvailability });
 app.get('/api/bootstrap', async (req, res, next) => {
   try {
     const view = ['pos', 'projects', 'stock', 'master', 'reports', 'order-history', 'employees'].includes(req.query.view) ? req.query.view : 'full';
-    const { data: state, meta } = view === 'pos' ? await store.readPosSnapshot('bootstrap') : await store.readRevisionSnapshot();
+    const snapshot = view === 'pos' ? await store.readPosSnapshot('bootstrap')
+      : view === 'master' ? await store.readMasterSnapshot() : await store.readRevisionSnapshot();
+    const { data: state, meta, stockMovementCount = state.stockMovements.length } = snapshot;
     measurePerformance('order_normalization', () => state.orders.forEach(normalizeOrder));
     const permissions = effectivePermissions(req.user);
     const includeMaster = ['full', 'master'].includes(view);
@@ -282,7 +284,7 @@ app.get('/api/bootstrap', async (req, res, next) => {
         return result;
       })),
       shirtStock: canCatalog ? shirtAvailability(state) : [],
-      stockMovementCount: canStock ? state.stockMovements.length : 0,
+      stockMovementCount: canStock ? stockMovementCount : 0,
       stockMovements: canStock ? listStockMovements(state, 0, view === 'full' ? 50 : 15, permissions.includes('orders.view')) : [],
       statusLabels: { ...STATUS_LABEL, BATAL: 'Dibatalkan' },
       users: includeMaster && permissions.includes('users.manage') ? state.users.filter(item => !item.deletedAt).map(publicUser) : [],
