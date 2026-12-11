@@ -1,3 +1,4 @@
+import { measurePerformance, performanceMiddleware } from './lib/performance-profile.js';
 import { registerDataSync, userRevision, serveApp, catalogRecordVersions } from './lib/data-sync-routes.js';
 import { cancellationView, createCancellationIndex, registerCancellationRoutes } from './lib/cancellation-requests.js';
 import { createNotificationPush } from './lib/notification-push.js';
@@ -75,6 +76,8 @@ if(production && (!process.env.SESSION_SECRET || sessionSecret.length<32 || sess
 const store = new Store(process.env.DATABASE_URL);
 
 installSecurityHeaders(app,{production,origin:process.env.APP_ORIGIN || process.env.RENDER_EXTERNAL_URL || 'https://manna-pos.onrender.com'});
+const profileRequests = performanceMiddleware();
+if (profileRequests) app.use('/api', profileRequests);
 app.use("/api/stock/scan", express.json({ limit: "24kb" }));
 app.use(express.json({ limit: "5mb" }));
 const security=createSecurity({app,store,secret:sessionSecret,production});
@@ -253,7 +256,7 @@ registerDataSync(app, { store, catalogData, stockData, shirtAvailability });
 app.get('/api/bootstrap', async (req, res, next) => {
   try {
     const { data: state, meta } = await store.readRevisionSnapshot();
-    state.orders.forEach(normalizeOrder);
+    measurePerformance('order_normalization', () => state.orders.forEach(normalizeOrder));
     const permissions = effectivePermissions(req.user);
     const view = ['pos', 'projects', 'stock', 'master', 'reports', 'order-history', 'employees'].includes(req.query.view) ? req.query.view : 'full';
     const includeMaster = ['full', 'master'].includes(view);
@@ -262,11 +265,11 @@ app.get('/api/bootstrap', async (req, res, next) => {
     const canStock = includeStock && (permissions.includes('stock.view') || permissions.includes('master.view'));
     res.json({
       currentUser: publicUser(req.user), permissions, revision: userRevision(meta, req.user, view),
-      ...await catalogData(state, req.user, view),
-      ...(canStock ? stockData(state, req.user) : { materials: [], inventory: [], inventoryCycle: { status: 'NORMAL' } }),
+      ...await measurePerformance('catalog_projection', () => catalogData(state, req.user, view)),
+      ...(canStock ? measurePerformance('stock_projection', () => stockData(state, req.user)) : { materials: [], inventory: [], inventoryCycle: { status: 'NORMAL' } }),
       assetLinks: includeMaster && ['OWNER', 'ADMIN'].includes(req.user.role) ? assetReport(state).rows.filter(row => row.machineId && !row.cancelled).map(row => ({ id: row.id, machineId: row.machineId, name: row.name, archivedAt: row.archivedAt, disposedAt: row.disposal?.date || null, acquisitionCost: row.acquisitionCost, ...row.calculation })) : [],
       permissionCatalog: includeMaster && permissions.includes('users.manage') ? PERMISSIONS : [], rolePresets: includeMaster && permissions.includes('users.manage') ? ROLE_PRESETS : {},
-      orders: state.orders.filter(order => (view === 'full' || !['DIAMBIL', 'BATAL', 'CANCELLED', 'CANCELED'].includes(order.status)) && orderVisibleToUser(order, req.user)).map(order => {
+      orders: measurePerformance('permission_projection', () => state.orders.filter(order => (view === 'full' || !['DIAMBIL', 'BATAL', 'CANCELLED', 'CANCELED'].includes(order.status)) && orderVisibleToUser(order, req.user)).map(order => {
         const result = sanitizeOrder(order, req.user);
         if (view !== 'full') {
           delete result.poAttachment; result.payments = result.payments?.map(({ poAttachment, ...payment }) => payment);
@@ -276,7 +279,7 @@ app.get('/api/bootstrap', async (req, res, next) => {
         const checklist = checklistForOrder(order, state.products);
         result.assistanceSummary = { issueCount: completeness(order, state.products).length, checklistDone: checklist.reduce((n, i) => n + i.steps.filter(s => s.done).length, 0), checklistTotal: checklist.reduce((n, i) => n + i.steps.length, 0) };
         return result;
-      }),
+      })),
       shirtStock: canCatalog ? shirtAvailability(state) : [],
       stockMovementCount: canStock ? state.stockMovements.length : 0,
       stockMovements: canStock ? listStockMovements(state, 0, view === 'full' ? 50 : 15, permissions.includes('orders.view')) : [],
@@ -1410,7 +1413,7 @@ app.delete("/api/users/:id", requirePermission("users.manage"), async (req, res,
 
 
 app.get("/api/reports", requirePermission("reports.view"), async (req, res, next) => {
-  try { const state = await store.read(); res.json(aggregateReport(state, req.user, req.query)); } catch (error) { next(error); }
+  try { const state = await store.read(); res.json(measurePerformance('report', () => aggregateReport(state, req.user, req.query))); } catch (error) { next(error); }
 });
 
 app.get("/vendor/pdf-lib.min.js", (_req, res) => res.sendFile(new URL("./node_modules/pdf-lib/dist/pdf-lib.min.js", import.meta.url).pathname));

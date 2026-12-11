@@ -1,0 +1,487 @@
+# Inventaris code path yang diaudit
+
+Baseline `fae682b084d8a21868b2492e7c3ae27b0ecba05e`. Pemeriksaan struktur mencakup semua modul production yang terlacak, graph import awal, aturan static delivery, akses database, konfigurasi workflow, dan file desktop. Audit call path dan profiling difokuskan pada jalur di bawah. Daftar ini membedakan cakupan inventaris dari jalur yang mendapat pengukuran runtime.
+
+| Area | Modul yang direview | Pemeriksaan dan batas |
+| --- | --- | --- |
+| Entry point, login, bootstrap | `public/index.html`, `public/app.js`, `server.js`, `lib/security.js`, `lib/security-store.js`, `lib/data-sync-routes.js` | Perbedaan guest/authenticated, permission, snapshot penuh dan selective projection. CSS dari index, graph modul, Navigation/Resource Timing, JS/CSS coverage. |
+| POS, pricing, dan opsi | `public/pos-home.js`, `pos-search.js`, `product-configurator.js`, `roll-configurator.js`, `product-pricing.js`, `a3-selection.js`, `sheet-calculator.js`, `sticker-a3-calculator.js`, `dtf-variants.js`, `dtf-wholesale-prices.js`, `product-card.js`, `lib/domain.js`, `lib/cart-review.js`, `lib/assistance-routes.js` | Search index, render katalog, modal, kalkulasi roll/sheet/finishing/grosir, queue, cart full quotation dan receipt snapshots. |
+| Barcode POS dan Stock Scan | `public/pos-barcode-scan.js`, `public/pos-barcode-admin.js`, `lib/pos-barcode-routes.js`, `lib/pos-barcode-store.js`, `lib/stock-scan-routes.js`, `lib/stock-scan-barcodes.js` | Registry relational dan lookup JSONB, guard scanner, stock lookup, sesi staf dan proyeksi histori. HID-like input browser serta API lokal. |
+| Status Order dan Project Management | `public/order-history-ui.js`, `public/order-history.js`, `public/item-workflow.js`, `public/project-live.js`, `lib/order-history-routes.js`, `lib/item-workflow-routes.js`, `lib/project-events.js`, `lib/order-assistance.js` | Normalisasi dan filter sebelum pagination, serialisasi projection, SSE per user/permission dan pembaruan board. |
+| Stok, Master Data, dan payroll | `public/stock-ui.js`, `public/stock-list.js`, `public/inventory-cycle-ui.js`, `public/product-editor.js`, `public/finishing-order-ui.js`, `public/product-order-ui.js`, `lib/physical-stock.js`, `lib/inventory-cycle.js`, `lib/catalog-settings.js`, `lib/payroll-routes.js` | Stock UI dimuat dinamis. Filter lokal, tabel dan form besar, jalur satu row lock, urutan dan revisi master. Payroll/assets ditinjau statis. |
+| Customer, laporan, dan finansial | `public/customers-ui.js`, `public/reports-ui.js`, `lib/reports.js`, `lib/report-period.js`, `lib/goods-return-report.js`, `lib/deposit-reports.js`, `lib/customer-routes.js`, `lib/customer-directory.js`, `lib/customer-deposits.js`, `lib/cancellation-requests.js`, `lib/asset-routes.js` | Riwayat pembayaran lintas tanggal, biaya, koreksi, PO, piutang, customer filter, dan array JSONB. Laporan, Status Order, dan checkout diuji melalui route asli. |
+| Database dan integritas | `lib/store.js`, `lib/data-revisions.js`, `lib/database-config.js`, `lib/request-context.js`, `lib/backups.js` | Pool max 5, pembacaan snapshot, TOAST, satu row lock, syncCatalog, patch JSONB, revision CTE, dan backup. Probe PostgreSQL berjalan pada database sintetis. |
+| Realtime dan background | `public/data-revision-sync.js`, `public/data-revision-policy.js`, `lib/data-sync-routes.js`, `lib/project-events.js`, `lib/cancellation-requests.js`, `lib/notification-push.js`, `lib/backups.js` | Polling 30 s, visibility/coalescing, reconnect, SSE backpressure dan heartbeat, notifikasi, penjadwalan backup. Durasi proses background belum diatribusikan pada transaksi. |
+| Static, delivery dan build | `public/styles.css`, `public/pos-search.css`, `public/product-configurator.css`, `public/fonts/`, `render.yaml`, `package.json`, `package-lock.json`, `.github/workflows/` | Cache policy, minification simulation, conditional GET, fonts dan CSS. Workflow menguji Node, PostgreSQL, browser, dan packaging Windows. |
+| Desktop Print Helper | `lib/print-document.js`, `lib/print-helper-routes.js`, `public/print-helper-ui.js`, `public/thermal-documents.js`, `desktop/print-helper/src/main/java/id/manna/print/`, `desktop/print-helper/build-resources.py`, `desktop/print-helper/pom.xml` | Claim token dan layout snapshot, font IBM Plex Sans, bitmap/clipboard, native ESC/POS, JasperReports dan spooler. Runtime Windows tidak tersedia. |
+| Coverage pengujian | `test/`, `test/helpers/`, `desktop/print-helper/src/test/` | Tes bisnis dan browser existing, kontrak security, payment, stock, concurrency, receipt, history, price serta selective refresh. Regression suite terpisah dari benchmark durasi. |
+
+## Area yang dipertahankan
+
+- Project SSE menyiapkan proyeksi committed, melayani subscriber berdasarkan role dan kontrol session, serta menangani backpressure. DOM project mempertahankan struktur tabel/board dan memproses row yang berubah. [SSE](../../lib/project-events.js) · [Project update](../../public/app.js#L2091)
+- Stock memakai proyeksi pada beberapa jalur, termasuk saldo dan scanner. Riwayat mutasi memfilter sebelum pagination, meskipun query masih membawa seluruh section yang relevan. [Stock list](../../public/stock-ui.js) · [Stock endpoint](../../server.js#L1197)
+- JNA Windows RAW dan Jasper fallback memakai jalur terpisah. Preview/render native dan pengiriman printer memakai worker, sedangkan bitmap struk panjang dan penggunaan heap perlu diteliti di Windows. [ThermalViewer](../../desktop/print-helper/src/main/java/id/manna/print/ThermalViewer.java) · [Main](../../desktop/print-helper/src/main/java/id/manna/print/Main.java)
+
+## Daftar file yang dipetakan
+
+<details><summary>Frontend JS dan CSS (146)</summary>
+
+- `public/a3-selection.js`
+- `public/albatros-sizing.js`
+- `public/animated-currency.js`
+- `public/app.js`
+- `public/asset-domain.js`
+- `public/assets-ui.js`
+- `public/calendar-picker.js`
+- `public/campaign-rules.js`
+- `public/cancellation-review.js`
+- `public/cancellation-rules.js`
+- `public/cancellation-ui.js`
+- `public/cancellation.css`
+- `public/cart-editor.js`
+- `public/cart-refresh-review.js`
+- `public/cart-summary.js`
+- `public/cart.js`
+- `public/checkout-deadline.js`
+- `public/compact-pos.css`
+- `public/customer-autocomplete.js`
+- `public/customer-documents.js`
+- `public/customer-identity.js`
+- `public/customer-payment.js`
+- `public/customer-picker.js`
+- `public/customer-search.js`
+- `public/customer-validation.js`
+- `public/customers-ui.js`
+- `public/customers.css`
+- `public/data-revision-policy.js`
+- `public/data-revision-sync.js`
+- `public/date-picker.js`
+- `public/dialog-dismiss.js`
+- `public/display-order-drag.js`
+- `public/dtf-product-editor.js`
+- `public/dtf-stock-selection.js`
+- `public/dtf-variants.js`
+- `public/dtf-wholesale-prices.js`
+- `public/employees-ui.js`
+- `public/finishing-availability.js`
+- `public/finishing-order-ui.js`
+- `public/finishing-pricing.js`
+- `public/finishing-types.css`
+- `public/finishing-types.js`
+- `public/form-validation.js`
+- `public/goods-return-rules.js`
+- `public/goods-returns-ui.js`
+- `public/goods-returns.css`
+- `public/hold-label.js`
+- `public/home-campaign-ui.js`
+- `public/home-campaign.css`
+- `public/inventory-cycle-ui.js`
+- `public/inventory-cycle.js`
+- `public/invoice-detail.css`
+- `public/invoice-detail.js`
+- `public/item-workflow.js`
+- `public/lf-draft-pricing.js`
+- `public/master-filters.js`
+- `public/material-picker.css`
+- `public/material-picker.js`
+- `public/navigation.css`
+- `public/notification-settings.js`
+- `public/notification-worker.js`
+- `public/order-assistance-ui.js`
+- `public/order-discount.js`
+- `public/order-history-detail.js`
+- `public/order-history-ui.js`
+- `public/order-history.css`
+- `public/order-history.js`
+- `public/order-pickup-ui.js`
+- `public/order-pickup.js`
+- `public/order-rules.js`
+- `public/order-summary.css`
+- `public/order-tax.js`
+- `public/outdoor-sizing.js`
+- `public/page-header.css`
+- `public/page-header.js`
+- `public/paper-product-tabs.js`
+- `public/payment-dialog.css`
+- `public/payment-dialog.js`
+- `public/payment-discount-ui.js`
+- `public/payment-documents.js`
+- `public/payroll-domain.js`
+- `public/po-documents.js`
+- `public/pos-barcode-admin.js`
+- `public/pos-barcode-layout.js`
+- `public/pos-barcode-print.js`
+- `public/pos-barcode-rules.js`
+- `public/pos-barcode-scan.js`
+- `public/pos-barcodes.css`
+- `public/pos-category-icons.js`
+- `public/pos-home.js`
+- `public/pos-search.css`
+- `public/pos-search.js`
+- `public/print-finishing.js`
+- `public/print-helper-ui.js`
+- `public/print-helper.css`
+- `public/product-card.css`
+- `public/product-card.js`
+- `public/product-configurator.css`
+- `public/product-configurator.js`
+- `public/product-design-service.js`
+- `public/product-display-order.js`
+- `public/product-editor.css`
+- `public/product-editor.js`
+- `public/product-kind.js`
+- `public/product-order-ui.js`
+- `public/product-pricing.js`
+- `public/product-variants.js`
+- `public/product-widths.js`
+- `public/project-board-dom.js`
+- `public/project-deadline.js`
+- `public/project-item-ui.js`
+- `public/project-item.js`
+- `public/project-live.js`
+- `public/project-management.css`
+- `public/project-management.js`
+- `public/receipt-item.js`
+- `public/reports-ui.js`
+- `public/reports.css`
+- `public/roll-configurator.js`
+- `public/roll-placement.js`
+- `public/sale-units.js`
+- `public/security-ui.js`
+- `public/security.css`
+- `public/sheet-calculator-ui.js`
+- `public/sheet-calculator.css`
+- `public/sheet-calculator.js`
+- `public/sheet-profile-ui.js`
+- `public/sticker-a3-calculator.js`
+- `public/stock-barcode.css`
+- `public/stock-barcode.js`
+- `public/stock-list.js`
+- `public/stock-methods.js`
+- `public/stock-scan-machine.js`
+- `public/stock-scan-rules.js`
+- `public/stock-scan-session.js`
+- `public/stock-scan.css`
+- `public/stock-scan.js`
+- `public/stock-ui.js`
+- `public/styles.css`
+- `public/thermal-documents.css`
+- `public/thermal-documents.js`
+- `public/thermal-print.js`
+- `public/toast.css`
+- `public/toast.js`
+- `public/wholesale-prices.css`
+- `public/wholesale-prices.js`
+
+</details>
+
+<details><summary>Server, route, shared domain dan penyimpanan (65)</summary>
+
+- `lib/a3-catalog.js`
+- `lib/a3-presentation.js`
+- `lib/a3-ready-catalog.js`
+- `lib/access.js`
+- `lib/asset-routes.js`
+- `lib/assets.js`
+- `lib/assistance-routes.js`
+- `lib/atk-catalog.js`
+- `lib/backups.js`
+- `lib/cancellation-requests.js`
+- `lib/canonical-json.js`
+- `lib/cart-review.js`
+- `lib/catalog-settings.js`
+- `lib/client-address.js`
+- `lib/customer-deposits.js`
+- `lib/customer-directory.js`
+- `lib/customer-routes.js`
+- `lib/data-revisions.js`
+- `lib/data-sync-routes.js`
+- `lib/database-config.js`
+- `lib/deposit-reports.js`
+- `lib/direct-catalog.js`
+- `lib/domain.js`
+- `lib/dtf-catalog.js`
+- `lib/dtf-stock.js`
+- `lib/dtf-variants.js`
+- `lib/finishing-identity.js`
+- `lib/goods-return-report.js`
+- `lib/goods-return-routes.js`
+- `lib/goods-returns.js`
+- `lib/home-campaign.js`
+- `lib/inventory-cycle-routes.js`
+- `lib/inventory-cycle.js`
+- `lib/invoice-numbers.js`
+- `lib/item-workflow-routes.js`
+- `lib/lf-rolls.js`
+- `lib/media.js`
+- `lib/notification-push.js`
+- `lib/order-assistance.js`
+- `lib/order-discount.js`
+- `lib/order-history-routes.js`
+- `lib/order-tax.js`
+- `lib/owner-pins.js`
+- `lib/payroll-routes.js`
+- `lib/payroll.js`
+- `lib/physical-stock.js`
+- `lib/pos-barcode-routes.js`
+- `lib/pos-barcode-store.js`
+- `lib/print-document.js`
+- `lib/print-helper-routes.js`
+- `lib/product-display-order.js`
+- `lib/project-events.js`
+- `lib/report-period.js`
+- `lib/report-products.js`
+- `lib/reports.js`
+- `lib/request-context.js`
+- `lib/sale-unit-migration.js`
+- `lib/security-store.js`
+- `lib/security.js`
+- `lib/sheet-calculator.js`
+- `lib/stock-scan-barcodes.js`
+- `lib/stock-scan-routes.js`
+- `lib/stock-scan.js`
+- `lib/store.js`
+- `server.js`
+
+</details>
+
+<details><summary>HTML, font, dan konfigurasi (22)</summary>
+
+- `.github/workflows/finishing-order-browser.yml`
+- `.github/workflows/print-helper.yml`
+- `.github/workflows/security.yml`
+- `package-lock.json`
+- `package.json`
+- `public/fonts/ibm-plex-sans/IBMPlexSans-Bold.woff2`
+- `public/fonts/ibm-plex-sans/IBMPlexSans-Italic.woff2`
+- `public/fonts/ibm-plex-sans/IBMPlexSans-Regular.woff2`
+- `public/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.woff2`
+- `public/fonts/inter/Inter-Bold.woff2`
+- `public/fonts/inter/Inter-ExtraBold.woff2`
+- `public/fonts/inter/Inter-Italic.woff2`
+- `public/fonts/inter/Inter-Medium.woff2`
+- `public/fonts/inter/Inter-Regular.woff2`
+- `public/fonts/inter/Inter-SemiBold.woff2`
+- `public/fonts/inter/Inter-SemiBoldItalic.woff2`
+- `public/fonts/inter/InterGuideVariable.woff2`
+- `public/fonts/roboto-mono/RobotoMono.woff2`
+- `public/index.html`
+- `public/stock-barcode.html`
+- `public/stock-scan.html`
+- `render.yaml`
+
+</details>
+
+<details><summary>Print Helper dan uji Windows (42)</summary>
+
+- `desktop/print-helper/build-resources.py`
+- `desktop/print-helper/pom.xml`
+- `desktop/print-helper/qa/check-windows-clipboard.ps1`
+- `desktop/print-helper/src/main/java/id/manna/print/ClipboardImage.java`
+- `desktop/print-helper/src/main/java/id/manna/print/DiagnosticPrint.java`
+- `desktop/print-helper/src/main/java/id/manna/print/DigitalReceiptRenderer.java`
+- `desktop/print-helper/src/main/java/id/manna/print/EscPosEncoder.java`
+- `desktop/print-helper/src/main/java/id/manna/print/EscPosProfile.java`
+- `desktop/print-helper/src/main/java/id/manna/print/GrandTotalDiagnostic.java`
+- `desktop/print-helper/src/main/java/id/manna/print/HelperSelfTest.java`
+- `desktop/print-helper/src/main/java/id/manna/print/HybridBitmapText.java`
+- `desktop/print-helper/src/main/java/id/manna/print/LocalPrinterSettings.java`
+- `desktop/print-helper/src/main/java/id/manna/print/Main.java`
+- `desktop/print-helper/src/main/java/id/manna/print/NativeDocumentFixtures.java`
+- `desktop/print-helper/src/main/java/id/manna/print/NativeDocumentPreview.java`
+- `desktop/print-helper/src/main/java/id/manna/print/NativeDocumentRenderer.java`
+- `desktop/print-helper/src/main/java/id/manna/print/PrintJobClient.java`
+- `desktop/print-helper/src/main/java/id/manna/print/PrinterBackend.java`
+- `desktop/print-helper/src/main/java/id/manna/print/PrinterSettings.java`
+- `desktop/print-helper/src/main/java/id/manna/print/PrinterSettingsDialog.java`
+- `desktop/print-helper/src/main/java/id/manna/print/ReceiptPreview.java`
+- `desktop/print-helper/src/main/java/id/manna/print/ReceiptRenderer.java`
+- `desktop/print-helper/src/main/java/id/manna/print/ThermalDocumentText.java`
+- `desktop/print-helper/src/main/java/id/manna/print/ThermalPrinter.java`
+- `desktop/print-helper/src/main/java/id/manna/print/ThermalViewer.java`
+- `desktop/print-helper/src/main/java/id/manna/print/TransactionPrint.java`
+- `desktop/print-helper/src/main/java/id/manna/print/WindowsRawPrinter.java`
+- `desktop/print-helper/src/main/resources/fonts/fonts.xml`
+- `desktop/print-helper/src/test/java/id/manna/print/DigitalReceiptRendererTest.java`
+- `desktop/print-helper/src/test/java/id/manna/print/DigitalReceiptUiSmoke.java`
+- `desktop/print-helper/src/test/java/id/manna/print/EscPosBaselineProbe.java`
+- `desktop/print-helper/src/test/java/id/manna/print/EscPosEncoderTest.java`
+- `desktop/print-helper/src/test/java/id/manna/print/GrandTotalDiagnosticTest.java`
+- `desktop/print-helper/src/test/java/id/manna/print/NativeDocumentRendererTest.java`
+- `desktop/print-helper/src/test/java/id/manna/print/PrintJobSmoke.java`
+- `desktop/print-helper/src/test/java/id/manna/print/PrinterSettingsTest.java`
+- `desktop/print-helper/src/test/java/id/manna/print/ReceiptRendererTest.java`
+- `desktop/print-helper/src/test/java/id/manna/print/ThermalPrinterTest.java`
+- `desktop/print-helper/src/test/java/id/manna/print/TransactionPrintTest.java`
+- `desktop/print-helper/src/test/java/id/manna/print/WindowsRawPrinterTest.java`
+- `desktop/print-helper/windows/Install.ps1`
+- `desktop/print-helper/windows/Uninstall.ps1`
+
+</details>
+
+<details><summary>Tes Node dan browser (162)</summary>
+
+- `test/a3-catalog.test.js`
+- `test/a3-finishing-api.test.js`
+- `test/a3-ready-catalog.test.js`
+- `test/a3-selection-api.test.js`
+- `test/a3-selection.test.js`
+- `test/access.test.js`
+- `test/albatros-sizing-api.test.js`
+- `test/albatros-sizing.test.js`
+- `test/animated-currency.test.js`
+- `test/animated-order-total-browser.test.js`
+- `test/archive-master.test.js`
+- `test/assets-api.test.js`
+- `test/assets.test.js`
+- `test/atk-catalog.test.js`
+- `test/cancellation-access-migration.test.js`
+- `test/cancellation-browser.test.js`
+- `test/cancellation-identity-api.test.js`
+- `test/cancellation-request-api.test.js`
+- `test/cancellation-review-browser.test.js`
+- `test/cancellation-web-push.test.js`
+- `test/cart-api.test.js`
+- `test/cart.test.js`
+- `test/catalog-settings-api.test.js`
+- `test/catalog-settings.test.js`
+- `test/checkout-deadline.test.js`
+- `test/customer-deposits-api.test.js`
+- `test/customer-deposits.test.js`
+- `test/customer-directory-api.test.js`
+- `test/customer-directory.test.js`
+- `test/customer-payment.test.js`
+- `test/data-revision-browser.test.js`
+- `test/data-revisions.test.js`
+- `test/design-quantity-api.test.js`
+- `test/design-quantity.test.js`
+- `test/design-queue-api.test.js`
+- `test/design-queue-browser.test.js`
+- `test/direct-catalog.test.js`
+- `test/domain.test.js`
+- `test/dtf-long-sleeve-browser.test.js`
+- `test/dtf-long-sleeve.test.js`
+- `test/dtf-package-wholesale-api.test.js`
+- `test/dtf-package-wholesale-browser.test.js`
+- `test/dtf-package-wholesale.test.js`
+- `test/dtf-shirt.test.js`
+- `test/dtf-stock-selection-api.test.js`
+- `test/dtf-stock-selection.test.js`
+- `test/finishing-display-order.test.js`
+- `test/finishing-identity.test.js`
+- `test/finishing-order-shortcut-browser.test.js`
+- `test/finishing-types-api.test.js`
+- `test/finishing-types.test.js`
+- `test/finishing-wholesale-api.test.js`
+- `test/finishing-wholesale.test.js`
+- `test/goods-returns-api.test.js`
+- `test/goods-returns.test.js`
+- `test/image-dimensions.test.js`
+- `test/inventory-cycle-api.test.js`
+- `test/inventory-cycle-browser.test.js`
+- `test/inventory-cycle.test.js`
+- `test/invoice-detail.test.js`
+- `test/invoice-numbers.test.js`
+- `test/item-workflow-api.test.js`
+- `test/item-workflow.test.js`
+- `test/lf-placement-api.test.js`
+- `test/lf-placement-browser.test.js`
+- `test/lf-placement.test.js`
+- `test/lf-roll-widths.test.js`
+- `test/master-ui-state.test.js`
+- `test/material-catalog.test.js`
+- `test/material-source-input-browser.test.js`
+- `test/order-assistance-api.test.js`
+- `test/order-assistance.test.js`
+- `test/order-detail-access-api.test.js`
+- `test/order-detail-api.test.js`
+- `test/order-discount-api.test.js`
+- `test/order-discount.test.js`
+- `test/order-history-api.test.js`
+- `test/order-history-detail.test.js`
+- `test/order-history.test.js`
+- `test/order-pickup-api.test.js`
+- `test/order-pickup-browser.test.js`
+- `test/order-tax-api.test.js`
+- `test/outdoor-placement-api.test.js`
+- `test/outdoor-placement.test.js`
+- `test/outdoor-sizing.test.js`
+- `test/owner-pins.test.js`
+- `test/payment-radio-validation-browser.test.js`
+- `test/payroll-api.test.js`
+- `test/payroll.test.js`
+- `test/physical-stock-api.test.js`
+- `test/physical-stock.test.js`
+- `test/po-documents.test.js`
+- `test/pos-barcode-browser.test.js`
+- `test/pos-barcode.test.js`
+- `test/pos-home.test.js`
+- `test/pos-product-information-browser.test.js`
+- `test/pos-search.test.js`
+- `test/pos-sidebar-search-browser.test.js`
+- `test/pos-smart-cart-browser.test.js`
+- `test/print-configuration.test.js`
+- `test/print-finishing-browser.test.js`
+- `test/print-helper-api.test.js`
+- `test/print-helper.test.js`
+- `test/print-order-receipt-browser.test.js`
+- `test/print-stock.test.js`
+- `test/product-card-browser.test.js`
+- `test/product-design-service-browser.test.js`
+- `test/product-design-service.test.js`
+- `test/product-display-order-browser.test.js`
+- `test/product-display-order.test.js`
+- `test/product-editor-api.test.js`
+- `test/product-editor-browser.test.js`
+- `test/product-editor-wholesale-browser.test.js`
+- `test/product-editor.test.js`
+- `test/product-information.test.js`
+- `test/product-kind-api.test.js`
+- `test/product-pricing-api.test.js`
+- `test/product-pricing.test.js`
+- `test/product-widths-api.test.js`
+- `test/product-widths.test.js`
+- `test/project-deadline.test.js`
+- `test/project-item-api.test.js`
+- `test/project-item.test.js`
+- `test/project-management.test.js`
+- `test/project-realtime-api.test.js`
+- `test/project-realtime-browser.test.js`
+- `test/receipt-item.test.js`
+- `test/report-cancellation-api.test.js`
+- `test/report-period.test.js`
+- `test/report-product-variants.test.js`
+- `test/reports-dashboard-browser.test.js`
+- `test/reports.test.js`
+- `test/retail-barcode-labels-browser.test.js`
+- `test/retail-barcode-layout.test.js`
+- `test/roll-based-pricing-api.test.js`
+- `test/roll-based-pricing-regression.test.js`
+- `test/sale-units-api.test.js`
+- `test/sale-units.test.js`
+- `test/security-api.test.js`
+- `test/security-postgres.test.js`
+- `test/security-session.test.js`
+- `test/security.test.js`
+- `test/sheet-calculator-api.test.js`
+- `test/sheet-calculator.test.js`
+- `test/sticker-a3-api.test.js`
+- `test/sticker-a3-browser.test.js`
+- `test/sticker-a3-calculator.test.js`
+- `test/stock-list-browser.test.js`
+- `test/stock-movement-browser.test.js`
+- `test/stock-movement-filters.test.js`
+- `test/stock-scan-browser.test.js`
+- `test/stock-scan-layout-browser.test.js`
+- `test/stock-scan-postgres.test.js`
+- `test/stock-scan-quantity-browser.test.js`
+- `test/stock-scan.test.js`
+- `test/stock-store-postgres.test.js`
+- `test/thermal-documents.test.js`
+- `test/toast-browser.test.js`
+- `test/ui-fonts.test.js`
+- `test/ui-regression.test.js`
+- `test/wholesale-prices.test.js`
+- `test/work-order.test.js`
+
+</details>

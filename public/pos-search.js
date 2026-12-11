@@ -1,3 +1,8 @@
+const searchTiming = globalThis.__MANNA_PROFILE_UI__ === true ? performance : null;
+function finishSearchTiming(name, start) {
+  if (start !== undefined) searchTiming.measure(name, { start, end: searchTiming.now() });
+}
+
 // Index once per catalog render; searching never needs an API request.
 export function productSearchIndex(products) {
   return products.filter(product => product.active !== false).map(product => ({ product, text: `${product.name} ${product.category || ''} ${product.sku || ''} ${product.barcode || ''}`.toLocaleLowerCase('id') }));
@@ -43,7 +48,10 @@ export function mountPosSearch({ root, products, escapeHtml: e, price, onSelect 
   };
   const refresh = () => {
     if (!input.value.trim()) { rows = []; active = -1; list.replaceChildren(); status.textContent = ''; close(); return; }
+    const filterStarted = searchTiming?.now();
     const matches = matchingProducts(index, input.value);
+    finishSearchTiming('manna-search-filter', filterStarted);
+    const renderStarted = searchTiming?.now();
     list.innerHTML = matches.map((product, i) => `<button type="button" role="option" aria-selected="false" tabindex="-1" id="pos-search-option-${i}" class="search-result" data-search-product="${e(product.id)}" title="${e(product.name)} · ${e(product.category || '')}"><strong class="pos-search-name">${e(product.name)}</strong><span class="pos-search-price"><b>${e(price(product))}</b><small>${e(product.unitLabel || '')}</small></span></button>`).join('') || '<div class="search-empty">Produk tidak ditemukan</div>';
     rows = [...list.querySelectorAll('[data-search-product]')];
     active = -1;
@@ -54,6 +62,7 @@ export function mountPosSearch({ root, products, escapeHtml: e, price, onSelect 
     popover.hidden = false;
     input.setAttribute('aria-expanded', 'true');
     size();
+    finishSearchTiming('manna-search-dom', renderStarted);
   };
   listen(input, 'focus', refresh);
   listen(input, 'input', refresh);
