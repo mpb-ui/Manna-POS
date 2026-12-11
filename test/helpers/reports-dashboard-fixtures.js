@@ -94,6 +94,12 @@ export function reportsDashboardFixture(cwd = fileURLToPath(new URL('../..', imp
     import { Store } from ${JSON.stringify(store)};
     import { seedReportsDashboard } from ${JSON.stringify(import.meta.url)};
     const init = Store.prototype.init;
+    const initializeStartupOwner = Store.prototype.initializeStartupOwner;
+    // Report navigation does not depend on the daily briefing. Disable automatic
+    // briefing for this fixture, including across the midnight WITA boundary.
+    Store.prototype.initializeStartupOwner = function (createOwner) {
+      return initializeStartupOwner.call(this, () => ({ ...createOwner(), briefingProfile: 'none' }));
+    };
     Store.prototype.init = async function () {
       if (this.pool) throw new Error('Reports fixtures require an in-memory store');
       await init.call(this);
