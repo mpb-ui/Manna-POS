@@ -108,6 +108,19 @@ async function traceStartup() {
   };
 }
 
+if (process.env.READINESS_REPEAT_BACKUP === '1') {
+  // Each scheduled call uses the normal daily copy and verification with a new
+  // synthetic date. Keep the application host clock and retention timestamps.
+  const { BackupManager } = await import(pathToFileURL(resolve('lib/backups.js')).href);
+  const capture = BackupManager.prototype.capture;
+  let day = 0;
+  BackupManager.prototype.capture = function (...args) {
+    const clock = this.clock;
+    this.clock = () => clock() + day++ * 86_400_000;
+    try { return capture.apply(this, args); } finally { this.clock = clock; }
+  };
+}
+
 sample('preload');
 if (process.env.READINESS_STARTUP_STAGES === '1') await traceStartup();
 setInterval(() => sample('periodic'), 1000).unref();

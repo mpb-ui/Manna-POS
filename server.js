@@ -1071,10 +1071,10 @@ app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (re
     };
     const { type, method, requestId, customerId, depositAmount, reference, excessAction } = req.body;
     const bounded = type !== 'PO' && String(method || '').trim().toUpperCase() === 'TUNAI' &&
-      !customerId && !Number(depositAmount) && !reference && excessAction !== 'DEPOSIT' &&
+      (!customerId || typeof customerId === 'string') && !Number(depositAmount) && !reference && excessAction !== 'DEPOSIT' &&
       (!requestId || typeof requestId === 'string');
     const result = bounded
-      ? await store.mutateOperational({ kind: 'cash-payment', orderId: req.params.id, requestId: requestId || null }, update)
+      ? await store.mutateOperational({ kind: 'cash-payment', orderId: req.params.id, requestId: requestId || null, customerId }, update)
       : await store.mutate(update);
     res.json(sanitizeOrder(result, req.user));
   } catch (error) { next(error); }

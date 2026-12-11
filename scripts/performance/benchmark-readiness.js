@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -13,7 +14,10 @@ import { args, databaseTarget, get, integer, saveReport, sampleStats, root } fro
 import { runReadinessWorkload, summarizeRequests } from './readiness-workload.js';
 
 const options = args();
+const coverage = options.coverage || 'phase-2a1';
+assert.ok(['phase-2a1', 'extended'].includes(coverage), 'Use --coverage phase-2a1 or extended.');
 const duration = {
+  coverage,
   mixedSeconds: integer(options.seconds, 180, 18, 43_200),
   writeIntervalSeconds: integer(options['write-interval'], 18, 18, 600),
   idleSeconds: integer(options.idle, 15, 2, 120),
@@ -188,6 +192,37 @@ function reportSummary(report) {
   };
 }
 
+async function observeDatabase(url, callback) {
+  const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 3000, statement_timeout: 1500 });
+  const samples = [];
+  let pending;
+  async function sample() {
+    if (pending) return pending;
+    pending = (async () => {
+      try {
+        const { rows: [row] } = await pool.query(`
+          SELECT d.xact_commit, d.xact_rollback, d.tup_updated, d.blks_read, d.blks_hit, d.temp_bytes,
+            pg_current_wal_insert_lsn()::text AS wal,
+            (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()) AS connections,
+            (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock') AS lock_waiters
+          FROM pg_stat_database d WHERE d.datname = current_database()
+        `);
+        samples.push({ at: Date.now(), ...row });
+      } catch (error) { samples.push({ at: Date.now(), error: error.code || error.name }); }
+    })();
+    try { await pending; } finally { pending = undefined; }
+  }
+  const timer = setInterval(() => void sample(), 5000);
+  try {
+    await sample();
+    return await callback(samples);
+  } finally {
+    clearInterval(timer);
+    await pending;
+    await pool.end();
+  }
+}
+
 async function assess(url, dataset) {
   assertSynthetic(url);
   const sha = (await git('rev-parse', 'HEAD')).trim();
@@ -207,12 +242,13 @@ async function assess(url, dataset) {
     '--env', 'TZ=Asia/Makassar', '--env', 'NODE_ENV=production', '--env', 'PORT=' + port,
     '--env', 'DATABASE_URL=' + url, '--env', 'APP_ORIGIN=' + origin,
     '--env', 'APP_PIN=4321', '--env', 'SESSION_SECRET=' + randomBytes(32).toString('hex'),
+    '--env', 'READINESS_REPEAT_BACKUP=' + (coverage === 'extended' ? '1' : '0'),
     '--env', 'READINESS_STARTUP_STAGES=' + (options['startup-diagnostics'] === 'yes' ? '1' : '0'),
     '--env', 'PERFORMANCE_PROFILING=true', '--env', 'PERFORMANCE_SAMPLE_RATE=1',
     '--env', 'PERFORMANCE_LOGS_PER_MINUTE=600', appImage, 'node', '--expose-gc',
     '--import', '/readiness-probe.mjs', 'server.js');
   try {
-    await observeContainer(name, async ({ inspect, samples, sample }) => {
+    await observeDatabase(url, database => observeContainer(name, async ({ inspect, samples, sample }) => {
       const readyDeadline = Date.now() + 120_000;
       let ready = false, state;
       while (Date.now() < readyDeadline) {
@@ -243,21 +279,23 @@ async function assess(url, dataset) {
       report.container = { running: finished.State.Running, oomKilled: finished.State.OOMKilled,
         exitCode: finished.State.Running ? null : finished.State.ExitCode, restarts: finished.RestartCount };
       const logs = await execute('docker', ['logs', '--timestamps', name], { maxBuffer: 64 * mib, timeout: 90_000 });
-      report.observations = { cgroup: samples, ...decodeLogs(logs.stdout + '\n' + logs.stderr) };
+      report.observations = { cgroup: samples, database, ...decodeLogs(logs.stdout + '\n' + logs.stderr) };
       report.summary = reportSummary(report);
-    });
+    }));
   } finally {
     await docker('rm', '--force', name).catch(() => {});
   }
   const a = report.assertions;
   const finished = report.summary.mixed.operations;
-  const regression = [a.permissionDenied, a.orders?.reconciled, a.stock?.manual, a.stock?.retail].some(v => v === false);
+  const regression = [a.permissionDenied, a.orders?.reconciled, a.stock?.manual, a.stock?.retail, a.deposit].some(v => v === false);
   const failed = report.container.oomKilled || report.observations.heapFatal || report.container.restarts ||
     (!report.container.running && report.container.exitCode !== 0) || report.events.some(row => row.status !== 'ok') || regression;
   const required = ['cart', 'cart-edit', 'bootstrap', 'order-create', 'order-edit', 'payment', 'project-status', 'pic', 'stock', 'master-edit', 'post-commit-price'];
+  if (coverage === 'extended') required.push('login', 'customer', 'report', 'deposit', 'backup');
   const complete = report.startup.ready && report.summary.verifiedLimit && !report.workloadError &&
     required.every(name => finished[name]?.succeeded > 0) && Object.keys(report.proof || {}).length === 3 &&
-    a.permissionDenied && a.orders?.reconciled && a.stock?.manual && a.stock?.retail;
+    a.permissionDenied && a.orders?.reconciled && a.stock?.manual && a.stock?.retail &&
+    (coverage !== 'extended' || a.deposit === true);
   report.status = failed ? 'Failed' : complete ? 'Success' : 'Incomplete';
   return report;
 }
