@@ -21,7 +21,7 @@ async function databaseFixture({legacyLf=false,legacyCustomer=false,legacyInvoic
  if(legacyDtf){data.stockSchemaVersion=1;data.lfRollWidthVersion=1;data.customerSchemaVersion=1;delete data.dtfMerchandiseVersion;const p=data.products.find(p=>p.dtfShirt);p.category='Sablon DTF';p.price=123456;data.catalogOptions.categories.push('Sablon DTF');data.catalogOptions.categoryKeys['Sablon DTF']='sablon-dtf';}
  if(legacyDirectory){delete data.customerDirectoryVersion;Object.assign(data.orders[0],{customerName:'Baccala',phone:'081234567890'});}
  if(legacySaleUnit){data.stockSchemaVersion=1;delete data.saleUnitPricingVersion;data.products[0].saleUnit='pcs';data.products[0].priceBasis='sqm';}
- let state=structuredClone(data),working,revisionsInitialized=false,backups=new Map(),savedBackups,queries=[];
+ let state=structuredClone(data),working,revisionsInitialized=false,backups=new Map(),savedBackups,queries=[],cursorRows=[];
  const query=async(sql,params=[])=>{
   queries.push({sql,params});
   if(sql==='BEGIN'){working=structuredClone(state);savedBackups=new Map(backups);}
@@ -29,6 +29,24 @@ async function databaseFixture({legacyLf=false,legacyCustomer=false,legacyInvoic
   else if(sql==='ROLLBACK'){working=null;backups=savedBackups;}
   else if(sql.startsWith('SELECT generation FROM app_data_revisions'))return{rows:revisionsInitialized?[{generation:'fixture-generation'}]:[]};
   else if(sql.startsWith('INSERT INTO app_data_revisions'))revisionsInitialized=true;
+  else if (sql.includes('AS "revisionsReady"')) {
+   const entries = Object.entries(working || state).filter(([key]) => params[0].includes(key));
+   return { rows: [{ data: structuredClone(Object.fromEntries(entries)), revisionsReady: revisionsInitialized }] };
+  } else if (sql.includes('ARRAY(SELECT jsonb_object_keys(data)) AS keys')) {
+   return { rows: [{ keys: Object.keys(working || state) }] };
+  } else if (sql.includes('DECLARE manna_jsonb_sections')) {
+   const document = working || state;
+   cursorRows = params[1].flatMap(key => {
+    const value = document[key];
+    if (!Array.isArray(value)) return [{ key, kind: typeof value, position: 1, value: structuredClone(value) }];
+    if (!value.length) return [{ key, kind: 'array', position: null, value: null }];
+    return value.map((item, index) => ({ key, kind: 'array', position: index + 1, value: structuredClone(item) }));
+   });
+  } else if (sql === 'FETCH FORWARD 64 FROM manna_jsonb_sections') {
+   return { rows: cursorRows.splice(0, 64) };
+  } else if (sql === 'CLOSE manna_jsonb_sections') {
+   cursorRows = [];
+  }
   else if(sql.startsWith('SELECT data FROM'))return{rows:[{data:structuredClone(working||state)}]};
   else if(sql.startsWith('SELECT EXISTS'))return{rows:[{verified:backups.has(params[0])}]};
   else if(sql.startsWith('SELECT data = $2::jsonb AS verified'))return{rows:[{verified:isDeepStrictEqual(backups.get(params[0]),JSON.parse(params[1]))}]};
