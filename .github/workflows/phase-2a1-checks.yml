@@ -100,10 +100,16 @@ jobs:
       - run: npm ci
       - name: Run migrations, backup, cross-instance consistency and cancellation cases
         run: |
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
+          const pool = new pg.Pool({ connectionString: process.env.PERF_DATABASE_URL });
+          for (const schema of ['identity_case', 'cancellation_case', 'push_case']) await pool.query('CREATE SCHEMA ' + schema);
+          await pool.end();
+          NODE
           export TEST_SECURITY_DATABASE_URL="$PERF_DATABASE_URL"
-          export TEST_CANCELLATION_IDENTITY_DATABASE_URL="$PERF_DATABASE_URL"
-          export TEST_CANCELLATION_DATABASE_URL="$PERF_DATABASE_URL"
-          export TEST_CANCELLATION_PUSH_DATABASE_URL="$PERF_DATABASE_URL"
+          export TEST_CANCELLATION_IDENTITY_DATABASE_URL="$PERF_DATABASE_URL?options=-csearch_path%3Didentity_case"
+          export TEST_CANCELLATION_DATABASE_URL="$PERF_DATABASE_URL?options=-csearch_path%3Dcancellation_case"
+          export TEST_CANCELLATION_PUSH_DATABASE_URL="$PERF_DATABASE_URL?options=-csearch_path%3Dpush_case"
           node --test --test-concurrency=1 test/data-revisions.test.js test/security-postgres.test.js \
             test/cancellation-identity-api.test.js test/cancellation-request-api.test.js test/cancellation-web-push.test.js
   financial-parity:
