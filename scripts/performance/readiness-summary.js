@@ -11,6 +11,9 @@ const wal = value => {
 const usage = database.length > 1 ? {
   samples: database.length, maxLockWaiters: Math.max(...database.map(row => Number(row.lock_waiters))),
   maxConnections: Math.max(...database.map(row => Number(row.connections))),
+  dbPeakMiB: database.some(row => Number.isFinite(row.memoryPeak)) ? memory(Math.max(...database.map(row => row.memoryPeak || 0))) : null,
+  dbCpuUsec: database.at(-1).cpuUsec === undefined || database[0].cpuUsec === undefined
+    ? null : database.at(-1).cpuUsec - database[0].cpuUsec,
   tempBytes: Number(database.at(-1).temp_bytes) - Number(database[0].temp_bytes),
   walBytes: Number(wal(database.at(-1).wal) - wal(database[0].wal))
 } : null;
@@ -28,7 +31,7 @@ console.log('CAPACITY ' + JSON.stringify({
   mixedLateMiB: memory(summary.windows.mixedLate?.container.current.p50),
   gc: summary.gc, cpuUsageUsec: summary.cpuUsageUsec, cacheMixed: summary.cacheMixed,
   requestsPerSecond: summary.mixed.successfulRequestsPerSecond ?? summary.mixed.requestsPerSecond,
-  database: usage,
+  database: usage, masterIsolated: profile(summary.masterIsolated),
   writeP50: Object.fromEntries(Object.entries(summary.writeTiming).map(([name, row]) => [name,
     Object.fromEntries(['lock_wait', 'locked_read', 'locked_work', 'hydrate', 'comparison', 'revision_write', 'commit']
       .map(key => [key, row[key]?.p50 ?? null]))])),

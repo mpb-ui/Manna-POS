@@ -18,6 +18,7 @@ const coverage = options.coverage || 'phase-2a1';
 assert.ok(['phase-2a1', 'extended'].includes(coverage), 'Use --coverage phase-2a1 or extended.');
 const duration = {
   coverage,
+  masterSamples: integer(options['master-samples'], 0, 0, 100),
   mixedSeconds: integer(options.seconds, 180, 18, 43_200),
   writeIntervalSeconds: integer(options['write-interval'], 18, 18, 600),
   idleSeconds: integer(options.idle, 15, 2, 120),
@@ -188,6 +189,7 @@ function reportSummary(report) {
     cachePostWrite: cache(windows['pre-write']?.last.process?.cache, windows['post-write']?.last.process?.cache),
     diagnostics: runtime.filter(row => row.label.includes('explicit-gc')),
     mixed: summarizeRequests(report.events, 'mixed', mixedElapsed),
+    masterIsolated: summarizeRequests(report.events, 'master-isolated').operations['master-bootstrap-isolated'],
     timing, writeTiming
   };
 }
@@ -195,6 +197,12 @@ function reportSummary(report) {
 async function observeDatabase(url, callback) {
   const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 3000, statement_timeout: 1500 });
   const samples = [];
+  const id = process.env.PERF_POSTGRES_CONTAINER || '';
+  let cgroup = null;
+  if (/^[0-9a-f]{64}$/.test(id)) {
+    const pid = Number((await docker('inspect', '--format', '{{.State.Pid}}', id)).trim());
+    cgroup = await cgroupOf(pid);
+  }
   let pending;
   async function sample() {
     if (pending) return pending;
@@ -207,7 +215,12 @@ async function observeDatabase(url, callback) {
             (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock') AS lock_waiters
           FROM pg_stat_database d WHERE d.datname = current_database()
         `);
-        samples.push({ at: Date.now(), ...row });
+        const resources = cgroup ? await Promise.all(['memory.current', 'memory.peak', 'cpu.stat']
+          .map(file => readFile(join(cgroup, file), 'utf8').catch(() => ''))) : [];
+        const [current, peak, cpu] = resources;
+        samples.push({ at: Date.now(), ...row, memory: current ? Number(current.trim()) : undefined,
+          memoryPeak: peak ? Number(peak.trim()) : undefined,
+          cpuUsec: cpu ? Number(/^usage_usec (\\d+)/m.exec(cpu)?.[1]) : undefined });
       } catch (error) { samples.push({ at: Date.now(), error: error.code || error.name }); }
     })();
     try { await pending; } finally { pending = undefined; }

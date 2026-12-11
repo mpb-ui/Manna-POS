@@ -579,3 +579,41 @@ test('PostgreSQL project board projection preserves order visibility and row ord
   await store.pool.query("UPDATE app_state SET data = jsonb_set(data, '{orders}', $1::jsonb) WHERE id = 'main'", [JSON.stringify(orders)]);
   assert.deepEqual((await store.readProjectState()).orders, [orders[0], orders[1], orders[4]]);
 });
+
+test('PostgreSQL operational lock timeout and interrupted transaction leave the invoice sequence intact', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 30_000
+}, async t => {
+  const url = await scopedDatabase(t);
+  const limited = new URL(url);
+  limited.searchParams.set('options', limited.searchParams.get('options') + ' -clock_timeout=250ms');
+  const store = new Store(url);
+  const waiting = new Store(limited.toString());
+  t.after(async () => { await Promise.all([store.pool.end(), waiting.pool.end()]); });
+  await store.init();
+  await store.initializeStartupOwner(() => ({ id: 'failure-owner', name: 'Owner', role: 'OWNER', active: true }));
+  const before = await store.readRevisionSnapshot(['nextOrderNumber', 'cashReceipts', 'depositLedger']);
+  const blocker = await store.pool.connect();
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query("SELECT id FROM app_state WHERE id = 'main' FOR UPDATE");
+    await assert.rejects(waiting.mutateOperational({ kind: 'catalog' }, () => assert.fail('Timed out mutation ran')),
+      { code: '55P03' });
+    assert.deepEqual(await store.readRevisionSnapshot(['nextOrderNumber', 'cashReceipts', 'depositLedger']), before);
+  } finally {
+    await blocker.query('ROLLBACK');
+    blocker.release();
+  }
+  await assert.rejects(store.withStateWrite(async client => {
+    const { rows: [backend] } = await client.query('SELECT pg_backend_pid() AS pid');
+    await client.query("UPDATE app_state SET data = jsonb_set(data, '{nextOrderNumber}', '9999') WHERE id = 'main'");
+    // A SELECT on the leased connection receives the disconnect. The test
+    // server and database are isolated, and the session owns both connections.
+    const interrupted = assert.rejects(client.query('SELECT pg_sleep(5)'));
+    const { rows: [result] } = await store.pool.query('SELECT pg_terminate_backend($1) AS stopped', [backend.pid]);
+    assert.equal(result.stopped, true);
+    await interrupted;
+    // A connection loss can occur before the caller learns the result.
+    return { result: 'interrupted' };
+  }));
+  assert.deepEqual(await store.readRevisionSnapshot(['nextOrderNumber', 'cashReceipts', 'depositLedger']), before);
+});

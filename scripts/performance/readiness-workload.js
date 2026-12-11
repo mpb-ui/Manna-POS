@@ -128,6 +128,14 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       }
     };
 
+    if (options.masterSamples) {
+      phase('master-isolated');
+      for (let index = 0; index < options.masterSamples; index++) {
+        await hit('master-bootstrap-isolated', owner, '/api/bootstrap?view=master', 'GET', undefined,
+          data => assert.ok(data.allProducts.some(product => product.id === mug.id)));
+      }
+    }
+
     phase('warm');
     await readBurst();
     phase('idle');
