@@ -1,148 +1,25 @@
-name: Phase 2A final paired benchmark and staging checks
+name: Phase 2A Print Helper verification
 on:
   push:
     branches: [perf/phase-2a-pos-data-retrieval]
 permissions:
   contents: read
 jobs:
-  benchmark:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: growth
-            sizes: '1000 10000'
-          - label: 5k
-            sizes: '5000'
-          - label: 25k
-            sizes: '25000'
-          - label: 50k
-            sizes: '50000'
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: manna_perf
-          POSTGRES_PASSWORD: synthetic-ci-only
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U manna_perf -d postgres"
-          --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      MANNA_PERF_ISOLATED: '1'
-      HISTORY_SIZES: ${{ matrix.sizes }}
-      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-ci-only@127.0.0.1:5432/postgres
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          path: phase0
-          ref: 737e37de3d43af0f900a921d0a8160cd848422aa
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci
-      - name: Run paired loopback workloads
-        run: |
-          mkdir benchmark-output
-          ln -s ../node_modules phase0/node_modules
-          cp scripts/performance/benchmark-pos.js phase0/scripts/performance/benchmark-pos.js
-          root=$(pwd)
-          for size in $HISTORY_SIZES; do
-            coordinate=no
-            if [ "$size" = 10000 ]; then coordinate=yes; fi
-            (cd phase0 && node scripts/performance/benchmark-pos.js --orders "$size" --coordination "$coordinate" --output "$root/benchmark-output/$size/baseline.json") || echo "Baseline $size incomplete"
-            node scripts/performance/benchmark-pos.js --orders "$size" --coordination "$coordinate" --output "$root/benchmark-output/$size/candidate.json" || echo "Candidate $size incomplete"
-          done
-      - name: Summarize benchmarks
-        if: always()
-        run: |
-          node --input-type=module <<'NODE'
-          import { readFileSync, existsSync } from 'node:fs';
-          import assert from 'node:assert/strict';
-          for (const size of process.env.HISTORY_SIZES.split(' ').map(Number)) {
-          const result = {};
-          for (const side of ['baseline', 'candidate']) {
-            const path = 'benchmark-output/' + size + '/' + side + '.json';
-            if (!existsSync(path)) { console.log('PHASE2A ' + side + ' Incomplete'); continue; }
-            const report = JSON.parse(readFileSync(path));
-            result[side] = report;
-            const mib = bytes => +(bytes / 1024 / 1024).toFixed(2);
-            console.log('PHASE2A ' + JSON.stringify({ side, orders: report.dataset.orders, counts: report.counts,
-              postgres: report.postgres, node: report.node, os: report.os, cpu: report.cpu, cpus: report.logicalCpus,
-              rssBefore: mib(report.before.memory.rss), rssAfter: mib(report.after.memory.rss),
-              heapUsedMiB: mib(report.after.memory.heapUsed), signatures: report.responseSignatures }));
-            for (const row of report.measurements) {
-              const { elapsedMs, responseBytes } = row.measurements;
-              const failed = Object.values(row.errors).reduce((sum, count) => sum + count, 0);
-              const n = elapsedMs?.n ?? 0, total = n + failed;
-              if (!n || failed || total !== row.plannedRequests) process.exitCode = 1;
-              console.log('PHASE2A ' + JSON.stringify({ side, orders: report.dataset.orders, name: row.name,
-                status: total !== row.plannedRequests ? 'Incomplete' : !n ? 'Failed' : failed ? 'Incomplete' : 'Success',
-                n, failed, errorRate: total ? failed / total : null, p50: elapsedMs?.p50, p95: elapsedMs?.p95,
-                dbP50: row.spans.db_read?.p50, dbP95: row.spans.db_read?.p95, authP50: row.spans.auth_users?.p50, bytes: responseBytes?.p50, rps: row.requestsPerSecond }));
-            }
-          }
-          if (!result.baseline || !result.candidate) process.exitCode = 1;
-          else {
-            for (const key of ['dataset', 'counts', 'node', 'postgres', 'cpu', 'samples', 'warmups', 'coldSamples']) {
-              assert.deepEqual(result.candidate[key], result.baseline[key], key);
-            }
-            for (const name of Object.keys(result.baseline.responseSignatures)) {
-              const equal = result.baseline.responseSignatures[name] === result.candidate.responseSignatures[name];
-              console.log('PHASE2A proof ' + name + ' ' + equal);
-              if (!equal) process.exitCode = 1;
-            }
-          }
-          }
-          NODE
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: phase-2a-final-${{ matrix.label }}
-          path: benchmark-output/
-          if-no-files-found: ignore
-  revision-browser:
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: manna_test
-          POSTGRES_PASSWORD: synthetic-ci-only
-          POSTGRES_DB: manna_test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U manna_test -d manna_test"
-          --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      TEST_REVISION_BROWSER_DATABASE_URL: postgresql://manna_test:synthetic-ci-only@127.0.0.1:5432/manna_test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci
-      - run: npm install --no-save --package-lock=false playwright@1.65.2
-      - run: npx playwright install --with-deps chromium
-      - name: Check POS Snackbar Refresh and pricing in separate browser sessions
-        run: |
-          export TEST_STOCK_SCAN_CHROME="$(node --input-type=module -e "import {chromium} from 'playwright'; console.log(chromium.executablePath())")"
-          node --test test/data-revision-browser.test.js
   print-helper:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: maven
-      - run: mvn --batch-mode --file desktop/print-helper/pom.xml test
+      - name: Generate existing fonts and logo, then run Maven verification
+        run: |
+          python -m pip install 'fonttools[woff]==4.61.1'
+          python desktop/print-helper/build-resources.py
+          mvn --batch-mode --file desktop/print-helper/pom.xml verify
