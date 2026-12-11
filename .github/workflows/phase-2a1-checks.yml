@@ -1,0 +1,128 @@
+name: Phase 2A.1 targeted regressions and warm replay
+on:
+  push:
+    branches: [perf/phase-2a1-startup-write-memory]
+    paths: ['.github/workflows/phase-2a1-checks.yml']
+permissions:
+  contents: read
+jobs:
+  warm-head:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-readiness-only
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-readiness-only@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: fce62571e8f1de1e604853a3d23bdacaca5f192b
+          path: baseline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci --omit=dev
+      - name: Repeat the Phase 2A warm workload on the final application code
+        run: |
+          ln -s ../node_modules baseline/node_modules
+          root=$(pwd)
+          for orders in 1000 10000; do
+            coordination=no
+            if [ "$orders" = 10000 ]; then coordination=yes; fi
+            (cd baseline && node scripts/performance/benchmark-pos.js --orders "$orders" --coordination "$coordination" --output "$root/warm-evidence/$orders/baseline.json")
+            node scripts/performance/benchmark-pos.js --orders "$orders" --coordination "$coordination" --output "$root/warm-evidence/$orders/candidate.json"
+          done
+      - name: Verify paired results and signature parity
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          for (const orders of [1000, 10000]) {
+            const pair = ['baseline', 'candidate'].map(side => JSON.parse(readFileSync('warm-evidence/' + orders + '/' + side + '.json')));
+            for (const key of ['dataset', 'counts', 'postgres', 'node', 'cpu', 'samples', 'warmups', 'coldSamples', 'coordination', 'responseSignatures']) {
+              assert.deepEqual(pair[0][key], pair[1][key], key);
+            }
+            for (const [index, r] of pair.entries()) {
+              const rows = r.measurements.map(row => {
+                const n = row.measurements.elapsedMs?.n || 0;
+                const failed = Object.values(row.errors).reduce((a,b)=>a+b,0);
+                assert.equal(failed, 0, row.name);
+                assert.equal(n, row.plannedRequests, row.name);
+                return { name: row.name, n, failed, p50: row.measurements.elapsedMs?.p50, p95: row.measurements.elapsedMs?.p95,
+                  rps: row.requestsPerSecond, dbP50: row.spans.db_read?.p50, bytes: row.measurements.responseBytes?.p50 };
+              });
+              console.log('GATE_WARM ' + JSON.stringify({ side: index ? 'candidate' : 'baseline', commit: r.commit, orders,
+                node: r.node, postgres: r.postgres, cpu: r.cpu, equal: true, rows }));
+            }
+          }
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-2a1-warm-head
+          path: warm-evidence/
+          if-no-files-found: ignore
+  postgres-targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-readiness-only
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-readiness-only@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Run migrations, backup, cross-instance consistency and cancellation cases
+        run: |
+          export TEST_SECURITY_DATABASE_URL="$PERF_DATABASE_URL"
+          export TEST_CANCELLATION_IDENTITY_DATABASE_URL="$PERF_DATABASE_URL"
+          export TEST_CANCELLATION_DATABASE_URL="$PERF_DATABASE_URL"
+          export TEST_CANCELLATION_PUSH_DATABASE_URL="$PERF_DATABASE_URL"
+          node --test --test-concurrency=1 test/data-revisions.test.js test/security-postgres.test.js \
+            test/cancellation-identity-api.test.js test/cancellation-request-api.test.js test/cancellation-web-push.test.js
+  financial-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: fce62571e8f1de1e604853a3d23bdacaca5f192b
+          path: baseline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - run: npm ci --omit=dev --prefix baseline
+      - run: npm install --no-save --package-lock=false playwright@1.65.2
+      - run: npx playwright install --with-deps chromium
+      - name: Compare financial report payloads, CSV, and print
+        run: |
+          TEST_REPORTS_BROWSER=chromium TEST_REPORTS_BASELINE="$PWD/baseline" node --test --test-name-pattern='baseline dan kandidat' test/reports-dashboard-browser.test.js

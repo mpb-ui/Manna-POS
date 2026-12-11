@@ -4,6 +4,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { databaseConfig } from '../lib/database-config.js';
 import { Store } from '../lib/store.js';
+import { BackupManager, checksum } from '../lib/backups.js';
 import { changedDataGroups, newDataRevisions, revisionMetadata } from '../lib/data-revisions.js';
 import { calculateOrder, discountedPrice } from '../lib/domain.js';
 import { shirtAvailability } from '../lib/dtf-stock.js';
@@ -287,4 +288,113 @@ test('PostgreSQL POS reads preserve persisted A3 settings and normalize an older
     assert.deepEqual(stockReadiness(editing, { items: price(editing).items }),
       stockReadiness(full, { items: price(full).items }));
   }
+});
+
+test('PostgreSQL startup skips completed normalization and catches a legacy invoice written afterward', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 50_000
+}, async t => {
+  const url = await scopedDatabase(t);
+  const store = new Store(url);
+  const restarted = new Store(url);
+  t.after(async () => { await Promise.all([store.pool.end(), restarted.pool.end()]); });
+  await store.init();
+  const owner = { id: 'startup-owner', name: 'Owner', role: 'OWNER', username: 'admin', active: true, sessionVersion: 1 };
+  await store.initializeStartupOwner(() => owner);
+
+  const statements = [];
+  restarted.pool.on('connect', client => {
+    const query = client.query.bind(client);
+    client.query = (statement, ...args) => {
+      if (typeof statement === 'string') statements.push(statement);
+      return query(statement, ...args);
+    };
+  });
+  await restarted.init();
+  await restarted.initializeStartupOwner(() => assert.fail('Owner already exists'));
+  assert.ok(!statements.some(sql => /^SELECT data FROM app_state/.test(sql)), 'completed startup avoids a full-state read');
+
+  const legacy = { id: 'legacy-after-startup', code: 'MP-20261207-0042', items: [], status: 'DIAMBIL', stockCommitted: true };
+  await store.pool.query(`
+    UPDATE app_state SET data = jsonb_set(data, '{orders}', $1::jsonb) WHERE id = 'main'
+  `, [JSON.stringify([legacy])]);
+  await restarted.initializeStartupOwner(() => assert.fail('Owner already exists'));
+  const persisted = await store.readProjectOrder(legacy.id);
+  assert.equal(persisted.code, 'INV-120726-042');
+  assert.deepEqual(persisted.invoiceAliases, [legacy.code]);
+  assert.equal(persisted.stockCommitted, true);
+});
+
+test('PostgreSQL PIC edits serialize across instances and preserve history, audit, and order revisions', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 50_000
+}, async t => {
+  const url = await scopedDatabase(t);
+  const first = await startStockTestServer(t, { databaseUrl: url });
+  const second = await startStockTestServer(t, { databaseUrl: url });
+  const store = new Store(url);
+  t.after(() => store.pool.end());
+  const [ownerA, ownerB] = await Promise.all([stockTestLogin(first), stockTestLogin(second)]);
+  const stamp = '2026-12-07T04:00:00.000Z';
+  const historic = { id: 'older', code: 'INV-120726-004', items: [], status: 'DIAMBIL', createdAt: stamp, stockCommitted: true, total: 5000 };
+  await store.mutate(state => {
+    state.orders.push(historic, {
+      id: 'pic-race', code: 'INV-120726-005', status: 'DESAIN', designPic: '', createdAt: stamp,
+      total: 25000, paidAmount: 25000, paymentConfirmed: true, payments: [{ amount: 25000 }],
+      items: [{ itemId: 'target-item', productName: 'Produk uji', quantity: 1, status: 'DESAIN', stockTiming: 'PRODUCTION' }]
+    });
+  });
+  const originalHistoric = await store.readProjectOrder(historic.id);
+  const before = await store.readRevisionSnapshot(['activities', 'auditLogs', 'depositLedger', 'inventory']);
+  const path = '/api/orders/pic-race/items/target-item/design-pic';
+  const results = await Promise.all([
+    ownerA.request(path, 'PATCH', { designPic: 'Gema', expectedDesignPic: '' }),
+    ownerB.request(path, 'PATCH', { designPic: 'Qori', expectedDesignPic: '' })
+  ]);
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 409], JSON.stringify(results));
+  assert.equal(results.find(result => result.status === 409).body.code, 'STALE_ITEM_PIC');
+  const persisted = await store.readProjectOrder('pic-race');
+  assert.equal(persisted.items[0].designPic, results.find(result => result.status === 200).body.items[0].designPic);
+  assert.equal(persisted.paidAmount, 25000);
+  assert.deepEqual(persisted.payments, [{ amount: 25000 }]);
+  const after = await store.readRevisionSnapshot(['activities', 'auditLogs', 'depositLedger', 'inventory']);
+  assert.equal(after.meta.counters.orders, before.meta.counters.orders + 1);
+  assert.equal(after.meta.counters.inventory, before.meta.counters.inventory);
+  assert.equal(after.data.activities[0].orderId, 'pic-race');
+  assert.deepEqual(after.data.activities.slice(1), before.data.activities);
+  assert.equal(after.data.auditLogs[0].action, 'ORDER_ITEM_PIC');
+  assert.deepEqual(after.data.inventory, before.data.inventory);
+  assert.deepEqual(after.data.depositLedger, before.data.depositLedger);
+  assert.deepEqual(await store.readProjectOrder(historic.id), originalHistoric);
+});
+
+test('daily PostgreSQL backup streams the existing checksum and rejects a changed snapshot', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 50_000
+}, async t => {
+  const url = await scopedDatabase(t);
+  const store = new Store(url);
+  t.after(() => store.pool.end());
+  await store.init();
+  const extra = {
+    '😀': { nested: [null, {}, [], 'line\\n2', 1.2] },
+    '\uE000': true,
+    exampleRows: Array.from({ length: 150 }, (_, id) => ({ z: id, a: ['é', null] }))
+  };
+  await store.pool.query("UPDATE app_state SET data = data || $1::jsonb WHERE id = 'main'", [JSON.stringify(extra)]);
+  await store.pool.query(`
+    INSERT INTO pos_product_barcodes(code, product_id, target_key, kind)
+    VALUES ('TEST-CODE', 'synthetic-product', 'plain', 'FACTORY')
+  `);
+  const fixed = new Date('2026-12-07T04:00:00.000Z');
+  const backup = new BackupManager(store, { clock: () => +fixed });
+  await backup.init();
+  const [first, second] = await Promise.all([backup.capture(), new BackupManager(store, { clock: () => +fixed }).capture()]);
+  assert.deepEqual(first.summary, second.summary);
+  const id = 'daily:2026-12-07';
+  const snapshot = await backup.snapshot(id);
+  const { rows: [raw] } = await store.pool.query('SELECT digest FROM pos_daily_backups WHERE id = $1', [id]);
+  assert.equal(raw.digest, checksum(snapshot));
+  assert.deepEqual(snapshot.exampleRows, extra.exampleRows);
+  assert.equal(snapshot.posBarcodeRegistry[0].code, 'TEST-CODE');
+  await store.pool.query("UPDATE pos_daily_backups SET data = jsonb_set(data, '{exampleRows,0,z}', '999'::jsonb) WHERE id = $1", [id]);
+  await assert.rejects(backup.capture(), /checksum/);
+  assert.equal(backup.status.verified, false);
 });
