@@ -1,4 +1,4 @@
-name: Phase 2A matched growth and staging checks
+name: Phase 2A final paired benchmark and staging checks
 on:
   push:
     branches: [perf/phase-2a-pos-data-retrieval]
@@ -8,6 +8,18 @@ jobs:
   benchmark:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: growth
+            sizes: '1000 10000'
+          - label: 5k
+            sizes: '5000'
+          - label: 25k
+            sizes: '25000'
+          - label: 50k
+            sizes: '50000'
     services:
       postgres:
         image: postgres:18
@@ -21,6 +33,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       MANNA_PERF_ISOLATED: '1'
+      HISTORY_SIZES: ${{ matrix.sizes }}
       PERF_DATABASE_URL: postgresql://manna_perf:synthetic-ci-only@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
@@ -39,9 +52,11 @@ jobs:
           ln -s ../node_modules phase0/node_modules
           cp scripts/performance/benchmark-pos.js phase0/scripts/performance/benchmark-pos.js
           root=$(pwd)
-          for size in 1000 10000; do
-            (cd phase0 && node scripts/performance/benchmark-pos.js --orders "$size" --output "$root/benchmark-output/$size/baseline.json") || echo "Baseline $size incomplete"
-            node scripts/performance/benchmark-pos.js --orders "$size" --output "$root/benchmark-output/$size/candidate.json" || echo "Candidate $size incomplete"
+          for size in $HISTORY_SIZES; do
+            coordinate=no
+            if [ "$size" = 10000 ]; then coordinate=yes; fi
+            (cd phase0 && node scripts/performance/benchmark-pos.js --orders "$size" --coordination "$coordinate" --output "$root/benchmark-output/$size/baseline.json") || echo "Baseline $size incomplete"
+            node scripts/performance/benchmark-pos.js --orders "$size" --coordination "$coordinate" --output "$root/benchmark-output/$size/candidate.json" || echo "Candidate $size incomplete"
           done
       - name: Summarize benchmarks
         if: always()
@@ -49,7 +64,7 @@ jobs:
           node --input-type=module <<'NODE'
           import { readFileSync, existsSync } from 'node:fs';
           import assert from 'node:assert/strict';
-          for (const size of [1000, 10000]) {
+          for (const size of process.env.HISTORY_SIZES.split(' ').map(Number)) {
           const result = {};
           for (const side of ['baseline', 'candidate']) {
             const path = 'benchmark-output/' + size + '/' + side + '.json';
@@ -65,10 +80,11 @@ jobs:
               const { elapsedMs, responseBytes } = row.measurements;
               const failed = Object.values(row.errors).reduce((sum, count) => sum + count, 0);
               const n = elapsedMs?.n ?? 0, total = n + failed;
+              if (!n || failed || total !== row.plannedRequests) process.exitCode = 1;
               console.log('PHASE2A ' + JSON.stringify({ side, orders: report.dataset.orders, name: row.name,
                 status: total !== row.plannedRequests ? 'Incomplete' : !n ? 'Failed' : failed ? 'Incomplete' : 'Success',
                 n, failed, errorRate: total ? failed / total : null, p50: elapsedMs?.p50, p95: elapsedMs?.p95,
-                dbP50: row.spans.db_read?.p50, dbP95: row.spans.db_read?.p95, bytes: responseBytes?.p50, rps: row.requestsPerSecond }));
+                dbP50: row.spans.db_read?.p50, dbP95: row.spans.db_read?.p95, authP50: row.spans.auth_users?.p50, bytes: responseBytes?.p50, rps: row.requestsPerSecond }));
             }
           }
           if (!result.baseline || !result.candidate) process.exitCode = 1;
@@ -87,7 +103,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phase-2a-matched-growth
+          name: phase-2a-final-${{ matrix.label }}
           path: benchmark-output/
           if-no-files-found: ignore
   revision-browser:

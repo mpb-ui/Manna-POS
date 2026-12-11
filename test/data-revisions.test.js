@@ -75,6 +75,7 @@ for (const engine of ['memory', 'postgres']) {
     assert.equal(old.subtotal, 100_000);
     assert.deepEqual(await quote(other), old);
     const cashierPos = await other.ok('/api/bootstrap?view=pos');
+    assert.deepEqual(cashierPos.currentUser, (await other.ok('/api/session')).user);
     const ownerPos = await owner.ok('/api/bootstrap?view=pos');
     assert.equal(Object.hasOwn(cashierPos.products.find(row => row.id === product.id), 'baseCost'), false);
     assert.equal(Object.hasOwn(ownerPos.products.find(row => row.id === product.id), 'baseCost'), true);
@@ -159,6 +160,8 @@ for (const engine of ['memory', 'postgres']) {
     }
     await owner.ok('/api/users/' + operator.id, 'PUT', { ...operator, permissions: ['orders.view'] });
     assert.equal((await cashier.request('/api/data-revisions?view=pos')).status, 401);
+    assert.equal((await other.request('/api/bootstrap?view=pos')).status, 401);
+    assert.equal((await cashier.request('/api/orders/check', 'POST', { items: [line] })).status, 401);
     const restricted = await stockTestLogin(base, operator.username, '5678');
     assert.equal((await restricted.request('/api/orders/check', 'POST', { items: [line] })).status, 403);
   });
