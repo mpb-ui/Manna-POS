@@ -186,6 +186,7 @@ async function assess(url, dataset) {
     '--env', 'TZ=Asia/Makassar', '--env', 'NODE_ENV=production', '--env', 'PORT=' + port,
     '--env', 'DATABASE_URL=' + url, '--env', 'APP_ORIGIN=' + origin,
     '--env', 'APP_PIN=4321', '--env', 'SESSION_SECRET=' + randomBytes(32).toString('hex'),
+    '--env', 'READINESS_STARTUP_STAGES=' + (options['startup-diagnostics'] === 'yes' ? '1' : '0'),
     '--env', 'PERFORMANCE_PROFILING=true', '--env', 'PERFORMANCE_SAMPLE_RATE=1',
     '--env', 'PERFORMANCE_LOGS_PER_MINUTE=600', appImage, 'node', '--expose-gc',
     '--import', '/readiness-probe.mjs', 'server.js');

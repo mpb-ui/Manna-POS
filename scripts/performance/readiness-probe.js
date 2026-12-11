@@ -70,7 +70,46 @@ function sample(label) {
   }));
 }
 
+async function traceStartup() {
+  const load = path => import(pathToFileURL(resolve(path)).href);
+  const { Store } = await load('lib/store.js');
+  const { BackupManager } = await load('lib/backups.js');
+  const { default: pg } = await load('node_modules/pg/lib/index.js');
+  for (const [prototype, method, label] of [
+    [Store.prototype, 'init', 'store-init'],
+    [Store.prototype, 'mutate', 'state-mutate'],
+    [Store.prototype, 'readProjectState', 'project-state'],
+    [BackupManager.prototype, 'capture', 'backup-capture']
+  ]) {
+    const original = prototype[method];
+    prototype[method] = async function (...args) {
+      sample(label + ':start');
+      try { return await original.apply(this, args); }
+      finally { sample(label + ':end'); }
+    };
+  }
+  const query = pg.Client.prototype.query;
+  pg.Client.prototype.query = function (...args) {
+    const sql = typeof args[0] === 'string' ? args[0] : args[0]?.text;
+    const area = /\bapp_state\b/i.test(sql) ? 'app-state' : /\bpos_daily_backups\b/i.test(sql) ? 'backup' : null;
+    if (!area || !/^\s*SELECT\b/i.test(sql)) return query.apply(this, args);
+    const label = 'db-' + area;
+    sample(label + ':start');
+    const callback = args.at(-1);
+    if (typeof callback === 'function') {
+      args[args.length - 1] = function (...result) {
+        sample(label + ':end');
+        return callback.apply(this, result);
+      };
+      return query.apply(this, args);
+    }
+    const result = query.apply(this, args);
+    return result?.finally ? result.finally(() => sample(label + ':end')) : result;
+  };
+}
+
 sample('preload');
+if (process.env.READINESS_STARTUP_STAGES === '1') await traceStartup();
 setInterval(() => sample('periodic'), 1000).unref();
 // This diagnostic runs only after the workload and natural recovery window.
 process.on('SIGUSR2', () => {
