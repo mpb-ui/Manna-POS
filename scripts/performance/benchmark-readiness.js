@@ -166,7 +166,7 @@ function reportSummary(report) {
   ];
   const writeTiming = Object.fromEntries(writeRoutes.map(([name, method, route]) => {
     const rows = observations.profile.filter(row => row.method === method && row.route === route && inMixed(row) && row.status < 300);
-    const stages = ['db_acquire', 'db_mutation', 'locked_read', 'locked_work', 'hydrate', 'comparison', 'mutation', 'revision_write', 'commit', 'postcommit'];
+    const stages = ['db_acquire', 'db_mutation', 'lock_wait', 'locked_read', 'locked_work', 'hydrate', 'comparison', 'mutation', 'revision_write', 'commit', 'postcommit'];
     return [name, Object.fromEntries(stages.map(stage => [stage, sampleStats(rows.map(row => row.spansMs?.[stage]))]))];
   }));
   const peak = (rows, property) => rows.length ? Math.max(...rows.map(row => row[property])) : null;

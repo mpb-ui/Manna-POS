@@ -293,8 +293,8 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   await staff.keyboard.type('000091');
   await phone.press('Tab');
   assert.equal(await phone.inputValue(), '081200000091');
+  await phone.fill('');
   await phone.focus();
-  await phone.selectText();
   if (engine === 'chromium') {
     await staff.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await staff.evaluate(() => navigator.clipboard.writeText('081200000091'));

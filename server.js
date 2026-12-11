@@ -811,7 +811,7 @@ app.put("/api/products/display-order", requirePermission("master.products"), asy
     return res.status(428).json({ error: 'Muat ulang Master Data sebelum menyimpan urutan produk.' });
   }
   try {
-    const result = await store.mutate(state => {
+    const result = await store.mutateOperational({ kind: 'catalog' }, state => {
       saveProductDisplayOrder(state, req.body?.groups);
       audit(state, req.user, "PRODUCT_DISPLAY_ORDER", "Mengatur urutan produk pada POS", { groups: Object.keys(req.body.groups) });
       return {
@@ -838,7 +838,7 @@ app.post("/api/products", requirePermission("master.products"), async (req, res,
   try { const result = await store.mutate((state) => { const product = saveProduct(state, req.body); syncRetailProductStock(state, product); audit(state, req.user, "PRODUCT_CREATE", `Menambahkan produk ${product.name}`, { productId: product.id, price: product.price }); return product; }); res.status(201).json(result); } catch (error) { next(error); }
 });
 app.put("/api/products/:id", requirePermission("master.products"), async (req, res, next) => {
-  try { const result = await store.mutate((state) => { const product = productForWrite(state, req.params.id); const beforePrice = product.price; const previousSku = product.sku; const saved = saveProduct(state, req.body, product); syncRetailProductStock(state, saved, previousSku); audit(state, req.user, "PRODUCT_UPDATE", `Memperbarui produk ${saved.name}`, { productId: saved.id, beforePrice, price: saved.price }); return saved; }); res.json(result); } catch (error) { next(error); }
+  try { const result = await store.mutateOperational({ kind: 'catalog' }, (state) => { const product = productForWrite(state, req.params.id); const beforePrice = product.price; const previousSku = product.sku; const saved = saveProduct(state, req.body, product); syncRetailProductStock(state, saved, previousSku); audit(state, req.user, "PRODUCT_UPDATE", `Memperbarui produk ${saved.name}`, { productId: saved.id, beforePrice, price: saved.price }); return saved; }); res.json(result); } catch (error) { next(error); }
 });
 
 app.put("/api/products/:id/dtf-packages", requirePermission("master.products"), async (req, res, next) => {
@@ -889,7 +889,7 @@ app.put("/api/products/:id/dtf-packages", requirePermission("master.products"), 
 
 app.post("/api/orders", requirePermission("pos.create"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const update = (state) => {
       if (req.body.requestId) {
         const existing = state.orders.find(order => order.createRequestId === req.body.requestId && order.createdById === req.user.id);
         if (existing) return existing;
@@ -934,14 +934,18 @@ app.post("/api/orders", requirePermission("pos.create"), async (req, res, next) 
       audit(state, req.user, "ORDER_CREATE", `Membuat pesanan ${order.code}`, { orderId: order.id, total: order.total });
       state.orders.unshift(order);
       return order;
-    });
+    };
+    const { customerId, requestId, cartGuard } = req.body;
+    const result = typeof customerId === 'string' && customerId && (!requestId || typeof requestId === 'string')
+      ? await store.mutateOperational({ kind: 'create', creatorId: req.user.id, requestId: requestId || null, trackedQuote: cartGuard === true }, update)
+      : await store.mutate(update);
     res.status(201).json(sanitizeOrder(result, req.user));
   } catch (error) { next(error); }
 });
 
 app.put("/api/orders/:id", requirePermission("pos.edit"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const update = (state) => {
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
@@ -978,7 +982,10 @@ app.put("/api/orders/:id", requirePermission("pos.edit"), async (req, res, next)
       activity(state, order, "Draft pesanan diperbarui", req.user.name);
       audit(state, req.user, "ORDER_UPDATE", `Memperbarui draft ${order.code}`, { orderId: order.id });
       return order;
-    });
+    };
+    const result = typeof req.body.customerId === 'string' && req.body.customerId
+      ? await store.mutateOperational({ kind: 'edit', orderId: req.params.id, trackedQuote: req.body.cartGuard === true }, update)
+      : await store.mutate(update);
     res.json(sanitizeOrder(result, req.user));
   } catch (error) { next(error); }
 });
@@ -986,7 +993,7 @@ app.put("/api/orders/:id", requirePermission("pos.edit"), async (req, res, next)
 app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (req, res, next) => {
   try {
     const preparedAttachment=req.body.type==='PO'&&req.body.poAttachment?await prepareImage(req.body.poAttachment):null;
-    const result = await store.mutate((state) => {
+    const update = (state) => {
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
@@ -1061,7 +1068,14 @@ app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (re
       if(allocation?.used)activity(state,order,"Pembayaran melalui deposit dicatat",req.user.name);
       if(operation)finishOperation(state,req.body.requestId,operation.fingerprint,req.user,{orderId:order.id});
       return order;
-    });
+    };
+    const { type, method, requestId, customerId, depositAmount, reference, excessAction } = req.body;
+    const bounded = type !== 'PO' && String(method || '').trim().toUpperCase() === 'TUNAI' &&
+      !customerId && !Number(depositAmount) && !reference && excessAction !== 'DEPOSIT' &&
+      (!requestId || typeof requestId === 'string');
+    const result = bounded
+      ? await store.mutateOperational({ kind: 'cash-payment', orderId: req.params.id, requestId: requestId || null }, update)
+      : await store.mutate(update);
     res.json(sanitizeOrder(result, req.user));
   } catch (error) { next(error); }
 });
@@ -1258,7 +1272,7 @@ app.post("/api/inventory/:sku/count", requirePermission("stock.view"), requirePe
 
 app.patch("/api/inventory/:sku", requirePermission("stock.adjust"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const update = (state) => {
       const stock = state.inventory.find((item) => item.sku === req.params.sku);
       if (!stock) throw new Error("Item stok tidak ditemukan");
       if (state.materials.some((item) => (item.id === stock.materialId || item.sku === stock.sku) && item.deletedAt)) throw new Error("Bahan sudah dihapus");
@@ -1277,7 +1291,11 @@ app.patch("/api/inventory/:sku", requirePermission("stock.adjust"), async (req, 
       const result = adjustPhysicalStock(state, stock, req.body, req.user.name, now());
       audit(state, req.user, "STOCK_ADJUST", `Menyesuaikan stok ${stock.productName}`, { sku: stock.sku, change: result.movement.change, balance: stock.quantity, reason: result.movement.reason, movementId: result.movement.id, reversalOf: result.movement.reversalOf });
       return result;
-    });
+    };
+    const { requestId, reversalOf } = req.body;
+    const result = !reversalOf && (!requestId || typeof requestId === 'string')
+      ? await store.mutateOperational({ kind: 'stock', requestId: requestId || null }, update)
+      : await store.mutate(update);
     res.json(result);
   } catch (error) { next(error); }
 });
