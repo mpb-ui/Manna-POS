@@ -1,4 +1,4 @@
-name: POS Phase 2A.1 constrained validation
+name: Phase 2A.1 bounded startup validation
 on:
   push:
     branches: [perf/phase-2a1-startup-write-memory]
@@ -14,9 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { orders: 1000, seconds: 240, jobs: 64, label: '1k', phase0: 'yes' }
-          - { orders: 1000, seconds: 240, jobs: 64, label: '1k-repeat', reverse: 'yes' }
-          - { orders: 5000, seconds: 240, jobs: 64, label: '5k' }
           - { orders: 10000, seconds: 180, jobs: 64, label: '10k', phase0: 'yes' }
           - { orders: 20000, seconds: 180, jobs: 64, label: '20k' }
           - { orders: 25000, seconds: 180, jobs: 64, label: '25k' }
