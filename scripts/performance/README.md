@@ -21,6 +21,7 @@ Gunakan nama file baru untuk `--output`. Alat mencatat metadata benchmark, terma
 | API Scan Stok skala katalog | `npm run perf:api -- --mode stock-scan --orders 1000 --materials 2000 --output /tmp/manna-stock-scan.json` |
 | Seluruh API | `npm run perf:api -- --orders 1000 --samples 20 --output /tmp/manna-api.json` |
 | Fokus cart 1–100 baris | `npm run perf:cart -- --orders 10000 --samples 20 --output /tmp/manna-cart.json` |
+| Phase 2A dengan restart dan lima kasir | `node scripts/performance/benchmark-pos.js --orders 10000 --samples 20 --cold 2 --coordination yes --output /tmp/manna-pos-phase2a.json` |
 | Histori besar, API inti | `npm run perf:api -- --mode scale --orders 10000 --samples 20 --output /tmp/manna-api-10k.json` |
 | Proyeksi dan lock PostgreSQL | `npm run perf:database -- --orders 1000 --lock yes --output /tmp/manna-db.json` |
 | Overhead profiling | `npm run perf:api -- --mode overhead --orders 1000 --samples 30 --repetitions 3 --output /tmp/manna-overhead.json` |
@@ -50,6 +51,8 @@ Gunakan nama file baru untuk `--output`. Alat mencatat metadata benchmark, terma
 ## Membandingkan hasil
 
 `perf:report` memerlukan dua laporan JSON dengan dataset, jenis workload, dan environment yang cocok. Laporan menampilkan seluruh skenario yang tercatat pada salah satu sisi, termasuk operasi concurrency dan putaran overhead. Jalankan workload identik pada kedua commit untuk perbandingan sebelum dan sesudah. Baseline 1K dan 10K memakai ukuran dan cakupan skenario berbeda. Hasil pertumbuhan itu tercatat di [baseline](../../docs/performance/baseline.md#backend-dan-pertumbuhan-histori).
+
+Untuk membandingkan Phase 2A, salin `benchmark-pos.js` ke `scripts/performance/` pada checkout Phase 0, lalu jalankan skrip yang sama pada kedua checkout dengan konfigurasi dan runner yang sama. Cold mengukur request pertama setelah restart aplikasi dan login. Warm memakai warmup terpisah. Sidik jari respons membandingkan kontrak API dengan mengecualikan identitas generasi database dan waktu login yang berubah antar-run. Aktifkan `--coordination yes` untuk mengukur perubahan harga Owner saat lima sesi kasir memakai POS.
 
 | Status | Kondisi |
 | --- | --- |

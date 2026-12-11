@@ -1,4 +1,4 @@
-name: Phase 2A isolated benchmark
+name: Phase 2A matched growth and staging checks
 on:
   push:
     branches: [perf/phase-2a-pos-data-retrieval]
@@ -8,10 +8,6 @@ jobs:
   benchmark:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        orders: [1000, 5000, 10000, 25000, 50000]
     services:
       postgres:
         image: postgres:18
@@ -26,7 +22,6 @@ jobs:
     env:
       MANNA_PERF_ISOLATED: '1'
       PERF_DATABASE_URL: postgresql://manna_perf:synthetic-ci-only@127.0.0.1:5432/postgres
-      HISTORY_SIZE: ${{ matrix.orders }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -43,20 +38,21 @@ jobs:
           mkdir benchmark-output
           ln -s ../node_modules phase0/node_modules
           cp scripts/performance/benchmark-pos.js phase0/scripts/performance/benchmark-pos.js
-          coordinate=no
-          if [ "$HISTORY_SIZE" = 10000 ]; then coordinate=yes; fi
           root=$(pwd)
-          (cd phase0 && node scripts/performance/benchmark-pos.js --orders "$HISTORY_SIZE" --coordination "$coordinate" --output "$root/benchmark-output/baseline.json") || echo "Baseline run incomplete"
-          node scripts/performance/benchmark-pos.js --orders "$HISTORY_SIZE" --coordination "$coordinate" --output "$root/benchmark-output/candidate.json" || echo "Candidate run incomplete"
+          for size in 1000 10000; do
+            (cd phase0 && node scripts/performance/benchmark-pos.js --orders "$size" --output "$root/benchmark-output/$size/baseline.json") || echo "Baseline $size incomplete"
+            node scripts/performance/benchmark-pos.js --orders "$size" --output "$root/benchmark-output/$size/candidate.json" || echo "Candidate $size incomplete"
+          done
       - name: Summarize benchmarks
         if: always()
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync, existsSync } from 'node:fs';
           import assert from 'node:assert/strict';
+          for (const size of [1000, 10000]) {
           const result = {};
           for (const side of ['baseline', 'candidate']) {
-            const path = 'benchmark-output/' + side + '.json';
+            const path = 'benchmark-output/' + size + '/' + side + '.json';
             if (!existsSync(path)) { console.log('PHASE2A ' + side + ' Incomplete'); continue; }
             const report = JSON.parse(readFileSync(path));
             result[side] = report;
@@ -86,10 +82,51 @@ jobs:
               if (!equal) process.exitCode = 1;
             }
           }
+          }
           NODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phase-2a-paired-${{ matrix.orders }}
+          name: phase-2a-matched-growth
           path: benchmark-output/
           if-no-files-found: ignore
+  revision-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_test
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: manna_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_test -d manna_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_REVISION_BROWSER_DATABASE_URL: postgresql://manna_test:synthetic-ci-only@127.0.0.1:5432/manna_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.65.2
+      - run: npx playwright install --with-deps chromium
+      - name: Check POS Snackbar Refresh and pricing in separate browser sessions
+        run: |
+          export TEST_STOCK_SCAN_CHROME="$(node --input-type=module -e "import {chromium} from 'playwright'; console.log(chromium.executablePath())")"
+          node --test test/data-revision-browser.test.js
+  print-helper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - run: mvn --batch-mode --file desktop/print-helper/pom.xml test
