@@ -57,6 +57,7 @@ import express from "express";
 import { addCategory, renameCategory, deleteCategory, reorderCategories, categoryKey, materialCategoryLabels, savePic, deletePic } from "./lib/catalog-settings.js";
 import { allowedNextStatus, assertDesignServiceSelection, STATUS, STATUS_LABEL } from "./lib/domain.js";
 import { Store, stockScanStaffRows } from "./lib/store.js";
+import { closedPosStatuses } from "./lib/pos-state.js";
 import { registerInventoryCycle } from "./lib/inventory-cycle-routes.js";
 import { assertStockWritable, inventoryCycleView } from "./lib/inventory-cycle.js";
 import { registerStockScan } from "./lib/stock-scan-routes.js";
@@ -255,10 +256,10 @@ async function catalogData(state, user, view) {
 registerDataSync(app, { store, catalogData, stockData, shirtAvailability });
 app.get('/api/bootstrap', async (req, res, next) => {
   try {
-    const { data: state, meta } = await store.readRevisionSnapshot();
+    const view = ['pos', 'projects', 'stock', 'master', 'reports', 'order-history', 'employees'].includes(req.query.view) ? req.query.view : 'full';
+    const { data: state, meta } = view === 'pos' ? await store.readPosSnapshot('bootstrap') : await store.readRevisionSnapshot();
     measurePerformance('order_normalization', () => state.orders.forEach(normalizeOrder));
     const permissions = effectivePermissions(req.user);
-    const view = ['pos', 'projects', 'stock', 'master', 'reports', 'order-history', 'employees'].includes(req.query.view) ? req.query.view : 'full';
     const includeMaster = ['full', 'master'].includes(view);
     const includeStock = ['full', 'stock', 'master'].includes(view);
     const canCatalog = permissions.includes('pos.view') || permissions.includes('master.view');
@@ -269,7 +270,7 @@ app.get('/api/bootstrap', async (req, res, next) => {
       ...(canStock ? measurePerformance('stock_projection', () => stockData(state, req.user)) : { materials: [], inventory: [], inventoryCycle: { status: 'NORMAL' } }),
       assetLinks: includeMaster && ['OWNER', 'ADMIN'].includes(req.user.role) ? assetReport(state).rows.filter(row => row.machineId && !row.cancelled).map(row => ({ id: row.id, machineId: row.machineId, name: row.name, archivedAt: row.archivedAt, disposedAt: row.disposal?.date || null, acquisitionCost: row.acquisitionCost, ...row.calculation })) : [],
       permissionCatalog: includeMaster && permissions.includes('users.manage') ? PERMISSIONS : [], rolePresets: includeMaster && permissions.includes('users.manage') ? ROLE_PRESETS : {},
-      orders: measurePerformance('permission_projection', () => state.orders.filter(order => (view === 'full' || !['DIAMBIL', 'BATAL', 'CANCELLED', 'CANCELED'].includes(order.status)) && orderVisibleToUser(order, req.user)).map(order => {
+      orders: measurePerformance('permission_projection', () => state.orders.filter(order => (view === 'full' || !closedPosStatuses.includes(order.status)) && orderVisibleToUser(order, req.user)).map(order => {
         const result = sanitizeOrder(order, req.user);
         if (view !== 'full') {
           delete result.poAttachment; result.payments = result.payments?.map(({ poAttachment, ...payment }) => payment);
@@ -292,7 +293,7 @@ app.get('/api/bootstrap', async (req, res, next) => {
 
 app.get('/api/pos/shirt-stock', requirePermission('pos.view'), async (_req, res, next) => {
   try {
-    const state = await store.read();
+    const { data: state } = await store.readPosSnapshot('quote');
     res.set('Cache-Control', 'no-store').json({ shirtStock: shirtAvailability(state) });
   } catch (error) { next(error); }
 });
