@@ -4,6 +4,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { databaseConfig } from '../lib/database-config.js';
 import { Store } from '../lib/store.js';
+import { requestContext } from '../lib/request-context.js';
 import { BackupManager, checksum } from '../lib/backups.js';
 import { changedDataGroups, newDataRevisions, revisionMetadata } from '../lib/data-revisions.js';
 import { calculateOrder, discountedPrice } from '../lib/domain.js';
@@ -523,4 +524,39 @@ test('PostgreSQL bounded writes preserve atomic checkout, cash replay, stock, ed
   assert.equal(meta.counters.orders, beforeFailure.meta.counters.orders + 1);
   assert.equal(meta.counters.inventory, beforeFailure.meta.counters.inventory + 1);
   assert.deepEqual(await store.readProjectOrder(historic.id), archived);
+
+  const largerItem = { ...item, quantity: 2, itemId: other.items[0].itemId };
+  const larger = (await a.ok('/api/orders/check', 'POST', { items: [largerItem], includeItems: true })).items[0];
+  const otherUrl = '/api/orders/' + other.id;
+  const [edited, payment] = await Promise.all([
+    a.request(otherUrl, 'PUT', { ...body, items: [{ ...largerItem, previewTotal: larger.subtotal,
+      unitPrice: larger.unitPrice, reviewKey: larger.reviewKey }] }),
+    b.request(otherUrl + '/payments', 'POST', { method: 'TUNAI', amount: other.total, requestId: 'bounded-edit-payment-race' })
+  ]);
+  assert.equal(payment.status, 200);
+  assert.ok([200, 400].includes(edited.status));
+  const remaining = await store.readProjectOrder(other.id);
+  assert.equal(remaining.paidAmount, other.total);
+  assert.equal(remaining.total, edited.status === 200 ? larger.subtotal : other.total);
+  assert.equal(remaining.payments.length, 1);
+
+  const operator = await owner.ok('/api/users', 'POST', { name: 'QA Revoked', username: 'qa-revoked', pin: '5678', role: 'CASHIER' });
+  const blocker = await store.pool.connect();
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query("SELECT id FROM app_state WHERE id = 'main' FOR UPDATE");
+    const attempt = assert.rejects(requestContext.run({ userId: operator.id, version: 1 }, () =>
+      store.mutateOperational({ kind: 'catalog' }, () => assert.fail('Revoked actor ran the mutation'))), { status: 401 });
+    await blocker.query(`
+      UPDATE app_state SET data = jsonb_set(data, '{users}', (
+        SELECT jsonb_agg(CASE WHEN entry->>'id' = $1 THEN entry || '{"sessionVersion":2}' ELSE entry END ORDER BY position)
+        FROM jsonb_array_elements(data->'users') WITH ORDINALITY AS users(entry, position)
+      )) WHERE id = 'main'
+    `, [operator.id]);
+    await blocker.query('COMMIT');
+    await attempt;
+  } finally {
+    await blocker.query('ROLLBACK');
+    blocker.release();
+  }
 });
