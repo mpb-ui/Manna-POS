@@ -1,0 +1,54 @@
+name: Phase 2A.2 Windows baseline reproduction
+on:
+  push:
+    branches: [perf/phase-2a2-bounded-write-memory]
+    paths: ['.github/workflows/phase-2a2-browser-repro.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: Windows / ${{ matrix.label }}
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: main, ref: '737e37de3d43af0f900a921d0a8160cd848422aa' }
+          - { label: phase-2a, ref: 'fce62571e8f1de1e604853a3d23bdacaca5f192b' }
+          - { label: phase-2a1, ref: '3a5432f8e89abc3f5f576a16adbf955491a87b81' }
+    env:
+      TEST_PRODUCT_ORDER_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.65.2
+      - run: npx playwright install chromium
+      - name: Reproduce the checkout phone assertion across three attempts
+        shell: bash
+        run: |
+          mkdir -p browser-repro
+          git rev-parse HEAD > browser-repro/commit.txt
+          node --version > browser-repro/node.txt
+          failed=0
+          for i in 1 2 3; do
+            if node --test --test-concurrency=1 --test-name-pattern='Owner mengurutkan kartu di desktop dan mobile' test/product-display-order-browser.test.js > "browser-repro/attempt-$i.log" 2>&1; then
+              if ! grep -q '# pass 1' "browser-repro/attempt-$i.log"; then failed=1; fi
+            else
+              failed=1
+            fi
+            cat "browser-repro/attempt-$i.log"
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-repro-${{ matrix.label }}
+          path: browser-repro/
+          if-no-files-found: error
