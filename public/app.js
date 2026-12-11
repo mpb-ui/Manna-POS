@@ -1029,7 +1029,7 @@ function checkoutHtml() {
   const taxEnabled = Boolean(state.draft.taxEnabled);
   return `<form id="checkout" class="order-form"><div class="form-grid checkout-customer">
     <div class="field full checkout-customer-name"><div class="customer-name-heading"><label for="checkout-customer-name">Nama pelanggan *</label>${can("customers.view")?'<button type="button" class="customer-search-trigger" data-choose-customer aria-haspopup="dialog">Cari Pelanggan</button>':""}</div><input id="checkout-customer-name" name="customerName" value="${escapeHtml(state.draft.customerName)}" required></div>
-    <label class="field"><span>No. WhatsApp *</span><input name="phone" type="text" autocomplete="tel" required value="${escapeHtml(state.draft.phone)}"></label>
+    <label class="field"><span>No. WhatsApp *</span><input id="checkout-phone" name="phone" type="text" autocomplete="tel" required value="${escapeHtml(state.draft.phone)}"></label>
     ${checkoutDeadlineHtml(state.draft.deadline, escapeHtml)}
   </div><div class="checkout-footer">${can("customers.view")?'<div class="checkout-deposit-balance deposit-balance" data-customer-deposit hidden></div>':""}<div class="summary-row total" data-cart-total-row><span>Total</span><span data-cart-total></span></div><button type="button" class="checkout-tax-action" data-tax-add aria-expanded="${taxEnabled}" aria-controls="checkout-tax-fields" ${taxEnabled?'hidden':''}>+ Gross-up Pajak</button><section class="checkout-tax" id="checkout-tax-fields" ${taxEnabled?'':'hidden'}><div class="checkout-tax-head"><strong>+ Gross-up Pajak</strong><button type="button" class="checkout-tax-action" data-tax-remove>Hapus</button></div><label class="field checkout-tax-rate"><span>Tarif Pajak</span><span class="input-with-unit"><input name="taxRate" inputmode="decimal" maxlength="6" placeholder="0" value="${escapeHtml(state.draft.taxRate ?? '')}"><b aria-hidden="true">%</b></span></label><div class="summary-row"><span>Penyesuaian Harga</span><strong data-tax-adjustment></strong></div></section><div class="summary-row total checkout-tax-total" data-tax-total-row ${taxEnabled?'':'hidden'}><span>Total Tagihan</span><strong data-tax-total></strong></div><p class="operation-error" data-checkout-error hidden></p><div class="checkout-actions"><button class="secondary full${state.editingOrderId ? "" : " checkout-save-draft"}" data-save-pos-draft type="${posBarcodeActive() ? "button" : "submit"}" ${state.cart.length ? "" : "disabled"}>${state.editingOrderId ? "Simpan Perubahan Draft" : "Simpan Draft"}</button><button id="pay-order" class="primary full" type="button" ${state.cart.length ? "" : "disabled"}>Pembayaran</button>${state.editingOrderId ? '<button id="cancel-edit" class="secondary full" type="button">Batal Edit</button>' : ""}</div></div></form>`;
 }
@@ -1431,7 +1431,9 @@ function selectSearchProduct(productId) {
   if (dialog.open) {
     const identity = state.currentUser?.id;
     dialog.addEventListener('close', () => {
-      if (!dialog.open && state.view === 'pos' && state.currentUser?.id === identity && window.matchMedia('(pointer:fine)').matches) {
+      if (dialog.open || state.view !== 'pos' || state.currentUser?.id !== identity || !window.matchMedia('(pointer:fine)').matches) return;
+      // The close event can arrive after the cashier has started using another input.
+      if (document.activeElement === document.body || dialog.contains(document.activeElement)) {
         root.querySelector('#product-search')?.focus({ preventScroll: true });
       }
     }, { once: true });
