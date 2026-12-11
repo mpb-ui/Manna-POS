@@ -12,8 +12,9 @@ const usage = database.length > 1 ? {
   samples: database.length, maxLockWaiters: Math.max(...database.map(row => Number(row.lock_waiters))),
   maxConnections: Math.max(...database.map(row => Number(row.connections))),
   dbPeakMiB: database.some(row => Number.isFinite(row.memoryPeak)) ? memory(Math.max(...database.map(row => row.memoryPeak || 0))) : null,
-  dbCpuUsec: database.at(-1).cpuUsec === undefined || database[0].cpuUsec === undefined
-    ? null : database.at(-1).cpuUsec - database[0].cpuUsec,
+  dbCpuUsec: Number.isFinite(database.at(-1).cpuUsec) && Number.isFinite(database[0].cpuUsec)
+    ? database.at(-1).cpuUsec - database[0].cpuUsec : null,
+  dbLimit: database[0].memoryLimit ?? null, dbCpuLimit: database[0].cpuLimit ?? null,
   tempBytes: Number(database.at(-1).temp_bytes) - Number(database[0].temp_bytes),
   walBytes: Number(wal(database.at(-1).wal) - wal(database[0].wal))
 } : null;

@@ -215,12 +215,13 @@ async function observeDatabase(url, callback) {
             (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock') AS lock_waiters
           FROM pg_stat_database d WHERE d.datname = current_database()
         `);
-        const resources = cgroup ? await Promise.all(['memory.current', 'memory.peak', 'cpu.stat']
+        const resources = cgroup ? await Promise.all(['memory.current', 'memory.peak', 'memory.max', 'cpu.stat', 'cpu.max']
           .map(file => readFile(join(cgroup, file), 'utf8').catch(() => ''))) : [];
-        const [current, peak, cpu] = resources;
+        const [current, peak, max, cpu, cpuMax] = resources;
         samples.push({ at: Date.now(), ...row, memory: current ? Number(current.trim()) : undefined,
           memoryPeak: peak ? Number(peak.trim()) : undefined,
-          cpuUsec: cpu ? Number(/^usage_usec (\\d+)/m.exec(cpu)?.[1]) : undefined });
+          memoryLimit: max?.trim(), cpuLimit: cpuMax?.trim(),
+          cpuUsec: cpu ? Number(cpu.split('\n').find(line => line.startsWith('usage_usec '))?.split(' ')[1]) : undefined });
       } catch (error) { samples.push({ at: Date.now(), error: error.code || error.name }); }
     })();
     try { await pending; } finally { pending = undefined; }
