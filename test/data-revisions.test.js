@@ -231,3 +231,60 @@ test('PostgreSQL POS projections preserve full-read quotes, active orders, edit 
   const fresh = (await reader.readPosSnapshot('bootstrap')).data;
   assert.equal(shirtAvailability(fresh).find(row => row.materialId === changedStock.materialId).available, 26);
 });
+
+test('PostgreSQL POS reads preserve persisted A3 settings and normalize an older invoice state', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 50_000
+}, async t => {
+  const db = new Store(await scopedDatabase(t));
+  t.after(() => db.pool.end());
+  await db.init();
+  const modern = await db.read();
+  const paper = modern.catalogOptions.categories.find(name => modern.catalogOptions.categoryKeys[name] === 'print-a3');
+  const sticker = modern.products.find(product => product.a3Kind === 'sticker');
+  const finish = modern.finishings.find(row => row.id === 'fin-a3-sticker-kisscut');
+  assert.ok(paper && sticker && finish);
+  sticker.finishingIds = [finish.id];
+  finish.categories = [paper];
+  modern.a3CategorySplitVersion = 1;
+  modern.productDisplayOrder = { ...modern.productDisplayOrder, 'sticker-a3': [sticker.id] };
+  const input = { productId: 'fl-280-glossy', quantity: 2, imageWidthCm: 200, imageLengthCm: 100,
+    finishing: [{ id: 'fin-out-eyelet', units: 4 }] };
+  const priced = calculateOrder(modern.products, [input], modern.catalogOptions.sheetCalculatorProfiles);
+  const line = workflowSnapshot(priced.items, modern.products)[0];
+  modern.orders = [
+    { id: 'archive-mp-fixture', code: 'MP-20261207-015', status: 'DIAMBIL', designPic: 'PIC arsip sintetis',
+      paymentConfirmed: true, items: [structuredClone(line)] },
+    { id: 'active-mp-fixture', code: 'MP-20261207-016', status: 'CETAK', designPic: 'PIC aktif sintetis',
+      paymentConfirmed: true, items: [structuredClone(line)] }
+  ];
+  for (const legacy of [false, true]) {
+    const state = structuredClone(modern);
+    if (legacy) {
+      delete state.a3CategorySplitVersion;
+      delete state.invoiceNumberVersion;
+      delete state.stockSchemaVersion;
+      delete state.pics;
+      state.products.find(row => row.id === sticker.id).category = paper;
+    }
+    // Install a synthetic saved document as-is so startup or a write doesn't
+    // pre-normalize the old shape before the projections are exercised.
+    await db.pool.query("UPDATE app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'main'", [JSON.stringify(state)]);
+    const { data: full } = await db.readRevisionSnapshot();
+    const { data: bootstrap } = await db.readPosSnapshot('bootstrap');
+    assert.deepEqual(bootstrap.finishings.find(row => row.id === finish.id), full.finishings.find(row => row.id === finish.id));
+    assert.deepEqual(bootstrap.products.find(row => row.id === sticker.id), full.products.find(row => row.id === sticker.id));
+    assert.deepEqual(bootstrap.productDisplayOrder, full.productDisplayOrder);
+    assert.deepEqual(bootstrap.orders.filter(row => !closedPosStatuses.includes(row.status)),
+      full.orders.filter(row => !closedPosStatuses.includes(row.status)));
+    if (legacy) assert.ok(bootstrap.pics.some(pic => pic.name === 'PIC arsip sintetis'));
+
+    const { data: editing } = await db.readPosSnapshot('quote', { orderId: 'archive-mp-fixture' });
+    const savedOrder = snapshot => snapshot.orders.find(row => row.id === 'archive-mp-fixture');
+    assert.deepEqual(savedOrder(editing).items, savedOrder(full).items);
+    assert.equal(savedOrder(editing).code, 'INV-120726-015');
+    const price = snapshot => calculateOrder(snapshot.products, [input], snapshot.catalogOptions.sheetCalculatorProfiles, savedOrder(snapshot).items);
+    assert.deepEqual(price(editing), price(full));
+    assert.deepEqual(stockReadiness(editing, { items: price(editing).items }),
+      stockReadiness(full, { items: price(full).items }));
+  }
+});

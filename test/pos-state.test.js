@@ -1,12 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PosSnapshotCache, selectPosState } from '../lib/pos-state.js';
+import { splitA3Categories } from '../lib/a3-presentation.js';
 import { LEGACY_DTF_SHIRT_ID } from '../public/dtf-variants.js';
 import { stockReadiness } from '../lib/order-assistance.js';
 
 const material = { materialId: 'paper', sku: 'PAPER', productName: 'Kertas', quantity: 20 };
 const source = { materialId: 'paper', units: 2 };
 const cart = { items: [{ materials: [source] }] };
+
+test('POS snapshots honor persisted A3 scopes and still normalize an unsplit catalogue', () => {
+  const paper = 'Print A3+', sticker = 'Sticker A3+', id = 'fin-a3-sticker-kisscut';
+  const state = {
+    catalogOptions: { categories: [paper, sticker], categoryKeys: { [paper]: 'print-a3', [sticker]: 'sticker-a3' } },
+    products: [{ id: 'sticker-fixture', category: sticker, a3Kind: 'sticker', finishingIds: [id] }],
+    finishings: [{ id, categories: [paper] }],
+    orders: []
+  };
+  for (const [version, expected] of [[1, paper], [0, sticker]]) {
+    const full = structuredClone({ ...state, a3CategorySplitVersion: version });
+    for (const view of ['bootstrap', 'quote']) {
+      const projected = selectPosState(full, view);
+      assert.equal(projected.a3CategorySplitVersion, version);
+      const hydratedFull = structuredClone(full);
+      splitA3Categories(hydratedFull);
+      splitA3Categories(projected);
+      assert.deepEqual(projected.finishings, hydratedFull.finishings);
+      assert.deepEqual(projected.finishings[0].categories, [expected]);
+    }
+  }
+});
 
 test('projected cart keeps edit context and every eligible reservation, including closed legacy DTF', () => {
   const order = (id, fields) => ({ id, status: 'CETAK', paymentConfirmed: true, items: [{ materials: [source] }], ...fields });

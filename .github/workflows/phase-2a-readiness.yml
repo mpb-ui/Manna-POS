@@ -14,7 +14,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        orders: [1000]
+        include:
+          - orders: 1000
+            seconds: 240
+          - orders: 5000
+            seconds: 240
+          - orders: 10000
+            seconds: 180
+          - orders: 25000
+            seconds: 180
+          - orders: 50000
+            seconds: 180
     services:
       postgres:
         image: postgres:18
@@ -30,9 +40,9 @@ jobs:
       MANNA_PERF_ISOLATED: '1'
       PERF_DATABASE_URL: postgresql://manna_perf:synthetic-readiness-only@127.0.0.1:5432/postgres
       HISTORY: ${{ matrix.orders }}
-      SECONDS_MIXED: '36'
-      IDLE_SECONDS: '4'
-      RECOVERY_SECONDS: '5'
+      SECONDS_MIXED: ${{ matrix.seconds }}
+      IDLE_SECONDS: '15'
+      RECOVERY_SECONDS: '30'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4

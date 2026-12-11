@@ -213,6 +213,10 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
     ]);
     phases.mixed.scheduledEndAt = mixedEnd;
 
+    phase('pre-write');
+    await readBurst();
+    await sleep(1100);
+
     phase('post-write');
     await hit('isolated-pic', owner, picJobs[cycles] + '/design-pic', 'PATCH', { designPic: 'Operator Simulasi B' });
     const stablePrice = await hit('cart', cashier, cart, 'POST', quote(group), checkQuote);
@@ -223,6 +227,7 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       hashes.products = digest(stableBootstrap.products.map(({ createdAt, updatedAt, ...product }) => product));
       hashes.display = digest(stableBootstrap.productDisplayOrder);
     }
+    await sleep(1100);
     let denied = false;
     try { denied = (await printer.request(cart, 'POST', quote(group))).status === 403; } catch {}
     report.assertions.permissionDenied = denied;

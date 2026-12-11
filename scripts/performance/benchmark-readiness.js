@@ -161,7 +161,7 @@ function reportSummary(report) {
     gc: app?.gc,
     cacheWarm: cache(windows.setup?.last.process?.cache, windows.warm?.last.process?.cache),
     cacheMixed: cache(windows.idle?.last.process?.cache, windows.mixed?.last.process?.cache),
-    cachePostWrite: cache(windows.mixed?.last.process?.cache, windows['post-write']?.last.process?.cache),
+    cachePostWrite: cache(windows['pre-write']?.last.process?.cache, windows['post-write']?.last.process?.cache),
     diagnostics: runtime.filter(row => row.label.includes('explicit-gc')),
     mixed: summarizeRequests(report.events, 'mixed', mixedElapsed),
     timing
