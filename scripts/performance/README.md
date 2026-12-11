@@ -86,3 +86,31 @@ Laporan merekam status dan kode keluarnya startup, penggunaan memori cgroup, RSS
 | Incomplete | Skenario tidak tercatat, tidak ada percobaan, hanya sebagian sukses, atau data pengukuran kurang. |
 
 Persentil memakai sampel sukses dan error rate memakai seluruh percobaan yang tercatat. Di API, satu sampel adalah satu request. Di browser, satu sampel adalah satu interaksi yang diverifikasi, termasuk penolakan yang sengaja diuji dan diberi label HTTP. Nilai — berarti data tidak tersedia dan angka 0 berarti jumlahnya terukur nol. Δ p50 hanya muncul ketika kedua sisi berstatus Success dan p50 baseline positif. Jika runner berhenti sebelum menulis file, catat run tersebut sebagai Incomplete bersama penyebabnya.
+
+## Phase 2A.2 capacity and recovery
+
+Use the isolated Linux Docker and PostgreSQL engine described above. Use Node 26.15.0 for the benchmark driver and application image. Install dependencies in both clean runtime checkouts with `npm ci`. The driver uses a fresh synthetic database for each scenario. It checks the PostgreSQL host and role and verifies app cgroup v2 CPU, RAM and zero swap before reporting success. Keep all production connection settings out of this environment.
+
+```sh
+node scripts/performance/benchmark-readiness.js --source /path/to/phase-2a1 \
+  --orders 10000 --jobs 64 --seconds 180 --memory-mib 512 --cpu 0.5 \
+  --coverage phase-2a1 --output evidence/baseline-10k.json
+
+node scripts/performance/benchmark-readiness.js --source /path/to/phase-2a2 \
+  --orders 10000 --jobs 64 --seconds 180 --memory-mib 512 --cpu 0.5 \
+  --coverage phase-2a1 --output evidence/candidate-10k.json
+
+node scripts/performance/readiness-summary.js evidence/candidate-10k.json --gate
+```
+
+Run the same seed and schedule with CPU and RAM pairs `0.5/512`, `0.5/1024`, `1/1024`, `1/2048` and `2/2048` to compare resource effects. The `--orders` setting is historical orders. The `--jobs` setting adds active orders. An independent PostgreSQL sampler records aggregate connection, lock, temporary byte and WAL measurements without query payloads. The seed and logical/stored sizes are included in raw reports. Docker memory covers the application container. PostgreSQL is isolated in a separate service.
+
+The paired 5,000-order extended scenario uses `--orders 5000 --jobs 208 --seconds 900 --coverage extended`. It adds login, customer history, reports, Deposit and backup. The synthetic probe advances the backup ID so the application captures a new copy as well as verifying checksums, while its runtime clock and retention use ordinary time. For longer tests, size the active job fixture so it has at least one `CETAK` item per write cycle. Keep concurrency, scheduling and fixture parameters identical for both versions. Keep each soak continuous. `--startup-diagnostics yes` adds startup allocation samples and should be enabled on both runs when comparing startup diagnostics.
+
+```sh
+docker pull node:26.15.0-bookworm-slim
+node scripts/performance/benchmark-recovery.js --orders 10000 --jobs 64 \
+  --output evidence/recovery-10k.json
+```
+
+Recovery uses a synthetic source and a separate empty database. The restore CLI runs in a 512 MiB and 0.5 vCPU container. Export and verification stages run in the driver process and report its memory as diagnostics. Archive and passphrase are generated locally for the run. Only aggregate results belong in evidence. Preserve the raw JSON in GitHub Actions and record the app SHA from `appCommit` for capacity or `commit` for the recovery harness.
