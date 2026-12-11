@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import { args, saveReport } from './support.js';
 import { withFixture } from './fixture-database.js';
+import { projectBoardProjection } from '../../lib/operational-state.js';
 import { PRODUCTION_STATUSES } from '../../public/item-workflow.js';
 
 const options = args();
@@ -17,13 +18,7 @@ const result = await withFixture({ ...options, jobs: options.jobs || '64' }, asy
         SELECT 1 FROM jsonb_array_elements(entry->'items') AS items(item) WHERE item->>'status' = ANY($1::text[])
       )))
   `;
-  const projectedBoard = `
-    SELECT jsonb_path_query_array(data->'orders',
-      '$[*] ? (exists (@.cancellationRequests) || @.status == $statuses[*]
-        || (@.status == "MENUNGGU_PEMBAYARAN" && @.items[*].status == $statuses[*]))',
-      jsonb_build_object('statuses', to_jsonb($1::text[]))) AS data
-    FROM app_state WHERE id = 'main'
-  `;
+  const projectedBoard = `SELECT ${projectBoardProjection} AS data FROM app_state WHERE id = 'main'`;
   const scan = `
     SELECT entry FROM app_state, jsonb_array_elements(data->'orders') AS orders(entry)
     WHERE id = 'main' AND entry->>'id' = $1 LIMIT 1

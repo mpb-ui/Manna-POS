@@ -560,3 +560,22 @@ test('PostgreSQL bounded writes preserve atomic checkout, cash replay, stock, ed
     blocker.release();
   }
 });
+
+test('PostgreSQL project board projection preserves order visibility and row order for mixed legacy item states', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 30_000
+}, async t => {
+  const url = await scopedDatabase(t);
+  const store = new Store(url);
+  t.after(() => store.pool.end());
+  await store.init();
+  const orders = [
+    { id: 'waiting-active-item', status: 'MENUNGGU_PEMBAYARAN', items: [{}, { status: 'CETAK' }] },
+    { id: 'held-closed', status: 'DIAMBIL', cancellationRequests: null, items: [] },
+    { id: 'missing-legacy-status', items: [{ status: 'LAYOUT' }] },
+    { id: 'waiting-no-active-item', status: 'MENUNGGU_PEMBAYARAN', items: [{ status: 'DIAMBIL' }] },
+    { id: 'printing', status: 'CETAK', items: [] },
+    { id: 'never-eligible', status: ['CETAK'], items: [] }
+  ];
+  await store.pool.query("UPDATE app_state SET data = jsonb_set(data, '{orders}', $1::jsonb) WHERE id = 'main'", [JSON.stringify(orders)]);
+  assert.deepEqual((await store.readProjectState()).orders, [orders[0], orders[1], orders[4]]);
+});

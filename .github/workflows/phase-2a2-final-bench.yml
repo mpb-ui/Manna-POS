@@ -1,4 +1,4 @@
-name: Phase 2A.2 final paired workload
+name: Phase 2A.2 final workload after board projection
 on:
   push:
     branches: [perf/phase-2a2-bounded-write-memory]
@@ -16,7 +16,8 @@ jobs:
         include:
           - { label: A-10k-final-core, orders: 10000, memory: 512, cpu: 0.5, seconds: 180, coverage: phase-2a1 }
           - { label: A-10k-final-extended, orders: 10000, memory: 512, cpu: 0.5, seconds: 420, coverage: extended, jobs: 104 }
-          - { label: A-10k-extended-base, orders: 10000, memory: 512, cpu: 0.5, seconds: 420, coverage: extended, jobs: 104, reference: true }
+          - { label: A-20k-final-core, orders: 20000, memory: 512, cpu: 0.5, seconds: 180, coverage: phase-2a1 }
+          - { label: A-5k-final-extended, orders: 5000, memory: 512, cpu: 0.5, seconds: 900, coverage: extended, jobs: 208 }
           - { label: E-10k-final-extended, orders: 10000, memory: 2048, cpu: 2, seconds: 420, coverage: extended, jobs: 104 }
     services:
       postgres:
