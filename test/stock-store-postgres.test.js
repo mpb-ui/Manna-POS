@@ -1,5 +1,6 @@
 import { appendDeposit,allocateCustomerPayment,finishOperation } from '../lib/customer-deposits.js';
 import test from "node:test";
+import { EventEmitter } from "node:events";
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { Store, seedState } from "../lib/store.js";
@@ -56,7 +57,7 @@ async function databaseFixture({legacyLf=false,legacyCustomer=false,legacyInvoic
   else if(sql.includes("data->'users'"))return{rows:[{users:state.users}]};
   return{rows:[]};
  };
- const store=new Store();store.pool={query,connect:async()=>({query,release(){}})};
+ const store=new Store();store.pool={query,connect:async()=>Object.assign(new EventEmitter(),{query,release(){}})};
  return {store,data,backups,queries,getState:()=>state};
 }
 
