@@ -196,6 +196,7 @@ function reportSummary(report) {
 
 async function observeDatabase(url, callback) {
   const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 3000, statement_timeout: 1500 });
+  pool.on('error', error => console.error('Synthetic database sampler:', error.code || 'DB_CONNECTION_LOST'));
   const samples = [];
   const id = process.env.PERF_POSTGRES_CONTAINER || '';
   let cgroup = null;

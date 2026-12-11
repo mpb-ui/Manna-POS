@@ -1,4 +1,4 @@
-name: Phase 2A.2 matched PostgreSQL resource sensitivity
+name: Phase 2A.2 PostgreSQL resource sensitivity with failure accounting
 on:
   push:
     branches: [perf/phase-2a2-bounded-write-memory]
@@ -54,7 +54,7 @@ jobs:
           mkdir -p validation
           application="$PWD"
           if [ "${{ matrix.reference }}" = "true" ]; then application="$PWD/reference"; fi
-          node scripts/performance/benchmark-readiness.js --source "$application" --orders ${{ matrix.orders }} --jobs ${{ matrix.jobs || 64 }} --seconds ${{ matrix.seconds }} --coverage ${{ matrix.coverage }} --memory-mib ${{ matrix.memory }} --cpu ${{ matrix.cpu }} --startup-diagnostics ${{ matrix.trace || 'no' }} --output "validation/${{ matrix.label }}.json" > validation/benchmark.stdout.log || status=$?
+          node scripts/performance/benchmark-readiness.js --source "$application" --orders ${{ matrix.orders }} --jobs ${{ matrix.jobs || 64 }} --seconds ${{ matrix.seconds }} --coverage ${{ matrix.coverage }} --memory-mib ${{ matrix.memory }} --cpu ${{ matrix.cpu }} --startup-diagnostics ${{ matrix.trace || 'no' }} --output "validation/${{ matrix.label }}.json" > validation/benchmark.stdout.log || true
           node scripts/performance/readiness-summary.js "validation/${{ matrix.label }}.json"
       - name: Record PostgreSQL cgroup limits and events
         if: always()

@@ -47,6 +47,7 @@ export function summarizeRequests(events, stage, elapsedMs = null) {
 export async function runReadinessWorkload(origin, url, fixture, options, report) {
   const { events, phases } = report;
   const pool = new pg.Pool({ connectionString: url, max: 1 });
+  pool.on('error', error => console.error('Synthetic reconciliation connection:', error.code || 'DB_CONNECTION_LOST'));
   let stage = 'setup';
   const phase = name => {
     if (phases[stage]) phases[stage].endAt = Date.now();
