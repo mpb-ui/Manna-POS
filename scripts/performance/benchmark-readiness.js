@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { once } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { withFixture } from './fixture-database.js';
+import { args, databaseTarget, get, integer, saveReport, sampleStats, root } from './support.js';
+import { runReadinessWorkload, summarizeRequests } from './readiness-workload.js';
+
+const options = args();
+const duration = {
+  mixedSeconds: integer(options.seconds, 180, 18, 900),
+  idleSeconds: integer(options.idle, 15, 2, 120),
+  recoverySeconds: integer(options.recovery, 30, 4, 120)
+};
+const application = resolve(options.source || root);
+const mib = 1024 * 1024;
+const memoryLimit = 512 * mib;
+const appImage = options.image || 'node:26.15.0-bookworm-slim';
+assert.match(appImage, /^node:\d+\.\d+\.\d+-bookworm-slim$/);
+const probe = join(dirname(fileURLToPath(import.meta.url)), 'readiness-probe.js');
+const execute = promisify(execFile);
+const command = async (binary, argv) => (await execute(binary, argv, { maxBuffer: 8 * mib, timeout: 30_000 })).stdout;
+const docker = (...argv) => command('docker', argv);
+const git = (...argv) => command('git', ['-C', application, ...argv]);
+
+async function openPort() {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  await new Promise((done, fail) => server.close(error => error ? fail(error) : done()));
+  return port;
+}
+
+function assertSynthetic(databaseUrl) {
+  const authority = databaseTarget();
+  const target = new URL(databaseUrl);
+  assert.equal(target.hostname, '127.0.0.1');
+  assert.equal(target.host, authority.host);
+  assert.equal(target.username, 'manna_perf');
+  assert.match(target.pathname, /^\/manna_perf_[0-9a-f]{18}$/);
+  assert.equal(target.search || target.hash, '');
+}
+
+async function cgroupOf(pid) {
+  if (!pid) return null;
+  const path = (await readFile('/proc/' + pid + '/cgroup', 'utf8')).match(/^0::(\/.*)$/m)?.[1];
+  if (!path || path === '/') return null;
+  return join('/sys/fs/cgroup', path);
+}
+
+async function observeContainer(name, callback) {
+  let cgroup, reading = null, stopped = false;
+  const samples = [];
+  const inspect = async () => JSON.parse(await docker('inspect', name))[0];
+  async function sample() {
+    if (reading || stopped) return;
+    reading = (async () => {
+      try {
+        if (!cgroup) cgroup = await cgroupOf((await inspect()).State.Pid);
+        if (!cgroup) return;
+        const files = ['memory.current', 'memory.peak', 'memory.max', 'memory.swap.max', 'cpu.max', 'memory.events', 'cpu.stat'];
+        const values = await Promise.all(files.map(file => readFile(join(cgroup, file), 'utf8')));
+        const [current, peak, limit, swap, cpu, events, cpuStats] = values;
+        const numeric = value => Object.fromEntries(value.trim().split('\n').map(line => {
+          const [key, raw] = line.split(' ');
+          return [key, Number(raw)];
+        }));
+        samples.push({ at: Date.now(), current: Number(current), peak: Number(peak), limit: Number(limit), swap: Number(swap),
+          cpu: cpu.trim(), events: numeric(events), cpuStats: numeric(cpuStats) });
+      } catch { /* A stopped container can lose its cgroup before the final sample. */ }
+    })();
+    await reading;
+    reading = null;
+  }
+  const timer = setInterval(() => void sample(), 200);
+  try {
+    await sample();
+    return await callback({ inspect, samples, sample });
+  } finally {
+    stopped = true;
+    clearInterval(timer);
+    await reading;
+  }
+}
+
+function decodeLogs(log) {
+  const runtime = [], profile = [];
+  for (const line of log.split('\n')) {
+    const match = /^(\S+) (\{.*\})$/.exec(line);
+    if (!match) continue;
+    try {
+      const row = JSON.parse(match[2]);
+      if (row.type === 'readiness-sample') runtime.push(row);
+      if (row.type === 'performance') profile.push({ at: Date.parse(match[1]), ...row });
+    } catch { /* Ignore unrelated startup output. */ }
+  }
+  return { runtime, profile, heapFatal: /FATAL ERROR:.*(?:heap|Allocation failed)/i.test(log) };
+}
+
+function memoryWindow(observation, phase) {
+  if (!phase?.startAt || !phase.endAt) return null;
+  const select = row => row.at >= phase.startAt && row.at < phase.endAt;
+  const app = observation.runtime.filter(select);
+  const kernel = observation.cgroup.filter(select);
+  const summaries = (
+    rows, names
+  ) => Object.fromEntries(names.map(name => [name, sampleStats(rows.map(row => row[name]))]));
+  return {
+    samples: { process: app.length, cgroup: kernel.length },
+    process: summaries(app, ['rss', 'heapUsed', 'external', 'arrayBuffers']),
+    container: summaries(kernel, ['current']),
+    first: { process: app[0], cgroup: kernel[0] }, last: { process: app.at(-1), cgroup: kernel.at(-1) }
+  };
+}
+
+function reportSummary(report) {
+  const { observations, phases } = report;
+  const runtime = observations.runtime;
+  const cgroup = observations.cgroup;
+  const app = runtime.at(-1);
+  const last = cgroup.at(-1);
+  const constraints = cgroup[0];
+  const verifiedLimit = !!constraints && constraints.limit === memoryLimit && constraints.swap === 0 &&
+    Number(constraints.cpu.split(' ')[0]) / Number(constraints.cpu.split(' ')[1]) === 0.5;
+  const windows = Object.fromEntries(Object.entries(phases).map(([name, phase]) =>
+    [name, memoryWindow(observations, { ...phase, endAt: phase.scheduledEndAt || phase.endAt })]));
+  const cache = (before, after) => {
+    if (!after || !Object.keys(after).length) return null;
+    return Object.fromEntries(Object.entries(after).map(([scope, counters]) => {
+      const values = Object.fromEntries(Object.entries(counters).map(([key, value]) => [key, value - (before?.[scope]?.[key] || 0)]));
+      return [scope, { ...values, hitRate: values.reads ? values.hits / values.reads : null }];
+    }));
+  };
+  const mixed = phases.mixed;
+  const mixedElapsed = mixed ? mixed.endAt - mixed.startAt : null;
+  if (mixed) {
+    const third = (mixed.scheduledEndAt - mixed.startAt) / 3;
+    windows.mixedEarly = memoryWindow(observations, { startAt: mixed.startAt, endAt: mixed.startAt + third });
+    windows.mixedLate = memoryWindow(observations, { startAt: mixed.scheduledEndAt - third, endAt: mixed.scheduledEndAt });
+  }
+  const inMixed = row => mixed && row.at >= mixed.startAt && row.at < mixed.endAt;
+  const timing = Object.fromEntries(['cart_quote', 'bootstrap'].map(operation => {
+    const rows = observations.profile.filter(row => row.operation === operation && inMixed(row) && row.status < 300);
+    const stages = ['db_read', 'auth_users', 'hydrate', 'stock', 'catalog_projection', 'serialization'];
+    return [operation, Object.fromEntries(stages.map(stage => [stage, sampleStats(rows.map(row => row.spansMs?.[stage]))]))];
+  }));
+  const peak = (rows, property) => rows.length ? Math.max(...rows.map(row => row[property])) : null;
+  return {
+    verifiedLimit,
+    peak: { rss: peak(runtime, 'peakRss'), container: peak(cgroup, 'peak'), heap: peak(runtime, 'heapUsed'),
+      external: peak(runtime, 'external'), samplesBeforeExit: runtime.length },
+    windows,
+    kernelEvents: last?.events,
+    cpuThrottled: last?.cpuStats?.nr_throttled,
+    gc: app?.gc,
+    cacheWarm: cache(windows.setup?.last.process?.cache, windows.warm?.last.process?.cache),
+    cacheMixed: cache(windows.idle?.last.process?.cache, windows.mixed?.last.process?.cache),
+    cachePostWrite: cache(windows['pre-write']?.last.process?.cache, windows['post-write']?.last.process?.cache),
+    diagnostics: runtime.filter(row => row.label.includes('explicit-gc')),
+    mixed: summarizeRequests(report.events, 'mixed', mixedElapsed),
+    timing
+  };
+}
+
+async function assess(url, dataset) {
+  assertSynthetic(url);
+  const sha = (await git('rev-parse', 'HEAD')).trim();
+  const files = ['server.js', 'lib', 'public', 'package.json', 'package-lock.json'];
+  await git('diff', '--quiet', 'HEAD', '--', ...files);
+  assert.equal((await git('ls-files', '--others', '--exclude-standard', '--', ...files)).trim(), '');
+  const name = 'manna-readiness-' + randomBytes(6).toString('hex');
+  const port = await openPort(), origin = 'http://127.0.0.1:' + port;
+  const report = { appCommit: sha, image: appImage, dataset: dataset.config, counts: dataset.counts,
+    postgres: dataset.postgres, fixtureBytes: dataset.jsonBytes, schedule: duration,
+    assertions: {}, events: [], phases: { startup: { startAt: Date.now() } } };
+  await docker('run', '--detach', '--name', name, '--network', 'host', '--memory', '512m',
+    '--memory-swap', '512m', '--cpus', '0.5', '--restart', 'no',
+    '--workdir', '/app', '--mount', 'type=bind,source=' + application + ',target=/app,readonly',
+    '--mount', 'type=bind,source=' + probe + ',target=/readiness-probe.mjs,readonly',
+    '--env', 'TZ=Asia/Makassar', '--env', 'NODE_ENV=production', '--env', 'PORT=' + port,
+    '--env', 'DATABASE_URL=' + url, '--env', 'APP_ORIGIN=' + origin,
+    '--env', 'APP_PIN=4321', '--env', 'SESSION_SECRET=' + randomBytes(32).toString('hex'),
+    '--env', 'READINESS_STARTUP_STAGES=' + (options['startup-diagnostics'] === 'yes' ? '1' : '0'),
+    '--env', 'PERFORMANCE_PROFILING=true', '--env', 'PERFORMANCE_SAMPLE_RATE=1',
+    '--env', 'PERFORMANCE_LOGS_PER_MINUTE=600', appImage, 'node', '--expose-gc',
+    '--import', '/readiness-probe.mjs', 'server.js');
+  try {
+    await observeContainer(name, async ({ inspect, samples, sample }) => {
+      const readyDeadline = Date.now() + 120_000;
+      let ready = false, state;
+      while (Date.now() < readyDeadline) {
+        state = (await inspect()).State;
+        if (!state.Running) break;
+        const health = await get(origin, '/api/health', { timeout: 2500 }).catch(() => null);
+        if (health?.status === 200) { ready = true; break; }
+        await sleep(250);
+      }
+      report.phases.startup.endAt = Date.now();
+      report.startup = { ready, elapsedMs: report.phases.startup.endAt - report.phases.startup.startAt };
+      if (ready) {
+        try {
+          await runReadinessWorkload(origin, url, dataset, duration, report);
+        } catch (error) {
+          report.workloadError = { name: error.name, code: error.code };
+        }
+      }
+      if ((await inspect()).State.Running && ready) {
+        report.phases.recovery = { startAt: Date.now() };
+        await sleep(duration.recoverySeconds * 1000);
+        report.phases.recovery.endAt = Date.now();
+        await docker('kill', '--signal', 'USR2', name).catch(() => {});
+        await sleep(1250);
+      }
+      await sample();
+      const finished = await inspect();
+      report.container = { running: finished.State.Running, oomKilled: finished.State.OOMKilled,
+        exitCode: finished.State.Running ? null : finished.State.ExitCode, restarts: finished.RestartCount };
+      const logs = await execute('docker', ['logs', '--timestamps', name], { maxBuffer: 8 * mib, timeout: 30_000 });
+      report.observations = { cgroup: samples, ...decodeLogs(logs.stdout + '\n' + logs.stderr) };
+      report.summary = reportSummary(report);
+    });
+  } finally {
+    await docker('rm', '--force', name).catch(() => {});
+  }
+  const a = report.assertions;
+  const finished = report.summary.mixed.operations;
+  const regression = [a.permissionDenied, a.orders?.reconciled, a.stock?.manual, a.stock?.retail].some(v => v === false);
+  const failed = report.container.oomKilled || report.observations.heapFatal || report.container.restarts ||
+    (!report.container.running && report.container.exitCode !== 0) || report.events.some(row => row.status !== 'ok') || regression;
+  const required = ['cart', 'cart-edit', 'bootstrap', 'order-create', 'order-edit', 'payment', 'project-status', 'pic', 'stock', 'master-edit', 'post-commit-price'];
+  const complete = report.startup.ready && report.summary.verifiedLimit && !report.workloadError &&
+    required.every(name => finished[name]?.succeeded > 0) && Object.keys(report.proof || {}).length === 3 &&
+    a.permissionDenied && a.orders?.reconciled && a.stock?.manual && a.stock?.retail;
+  report.status = failed ? 'Failed' : complete ? 'Success' : 'Incomplete';
+  return report;
+}
+
+databaseTarget();
+await saveReport('pos-readiness', options, await withFixture({ ...options, jobs: options.jobs || '64' }, assess));

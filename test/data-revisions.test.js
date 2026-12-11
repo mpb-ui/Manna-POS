@@ -5,6 +5,11 @@ import pg from 'pg';
 import { databaseConfig } from '../lib/database-config.js';
 import { Store } from '../lib/store.js';
 import { changedDataGroups, newDataRevisions, revisionMetadata } from '../lib/data-revisions.js';
+import { calculateOrder, discountedPrice } from '../lib/domain.js';
+import { shirtAvailability } from '../lib/dtf-stock.js';
+import { stockReadiness, workflowSnapshot } from '../lib/order-assistance.js';
+import { closedPosStatuses } from '../lib/pos-state.js';
+import { LEGACY_DTF_SHIRT_ID } from '../public/dtf-variants.js';
 import { startStockTestServer, stockTestLogin } from './helpers/stock-scan-server.js';
 
 test('classify product prices, variants, promotions and material sources independently', () => {
@@ -59,13 +64,21 @@ for (const engine of ['memory', 'postgres']) {
       price: 10_000, active: true, machineIds: [master.machines[0].id], finishingIds: [], materialSources: []
     });
     const line = { productId: product.id, quantity: 10 };
-    const quote = async () => (await cashier.ok('/api/orders/check', 'POST', { items: [line], includeItems: true, includeRevision: true })).items[0];
+    const quote = async (session = cashier) => (await session.ok('/api/orders/check', 'POST', { items: [line], includeItems: true, includeRevision: true })).items[0];
+    const otherBase = engine === 'postgres' ? await startStockTestServer(t, { databaseUrl: url }) : base;
+    const other = await stockTestLogin(otherBase, operator.username, '5678');
     const order = async (item, requestId) => cashier.request('/api/orders', 'POST', {
       customerName: 'Pelanggan Uji Revisi', phone: '081234570091', requestId, cartGuard: true,
       items: [{ ...line, previewTotal: item.subtotal, unitPrice: item.unitPrice, reviewKey: item.reviewKey }]
     });
     const old = await quote();
     assert.equal(old.subtotal, 100_000);
+    assert.deepEqual(await quote(other), old);
+    const cashierPos = await other.ok('/api/bootstrap?view=pos');
+    assert.deepEqual(cashierPos.currentUser, (await other.ok('/api/session')).user);
+    const ownerPos = await owner.ok('/api/bootstrap?view=pos');
+    assert.equal(Object.hasOwn(cashierPos.products.find(row => row.id === product.id), 'baseCost'), false);
+    assert.equal(Object.hasOwn(ownerPos.products.find(row => row.id === product.id), 'baseCost'), true);
     const saved = await order(old, 'revision-old-invoice');
     assert.equal(saved.status, 201);
     const history = '/api/order-history/' + saved.body.id;
@@ -81,7 +94,11 @@ for (const engine of ['memory', 'postgres']) {
     const update = async (price, extra = {}) => owner.ok('/api/products/' + product.id, 'PUT', {
       ...product, price, finishingIds: [], materialSources: [], ...extra
     });
-    await update(12_000);
+    const [, ...concurrentQuotes] = await Promise.all([update(12_000), quote(), quote(other)]);
+    assert.ok(concurrentQuotes.every(item => [100_000, 120_000].includes(item.subtotal)));
+    assert.equal((await quote()).subtotal, 120_000);
+    assert.equal((await quote(other)).subtotal, 120_000);
+    assert.equal((await other.ok('/api/bootstrap?view=pos')).products.find(row => row.id === product.id).price, 12_000);
     const newMeta = await cashier.ok('/api/data-revisions?view=pos');
     assert.ok(newMeta.counters.pricing > shown.counters.pricing);
     assert.equal(newMeta.counters.orders, undefined);
@@ -139,13 +156,135 @@ for (const engine of ['memory', 'postgres']) {
       const after = await store.readRevisionSnapshot(['products']);
       assert.deepEqual(after, before);
 
-      const secondBase = await startStockTestServer(t, { databaseUrl: url });
-      const other = await stockTestLogin(secondBase, operator.username, '5678');
       assert.deepEqual(await other.ok('/api/data-revisions?view=pos'), await cashier.ok('/api/data-revisions?view=pos'));
     }
     await owner.ok('/api/users/' + operator.id, 'PUT', { ...operator, permissions: ['orders.view'] });
     assert.equal((await cashier.request('/api/data-revisions?view=pos')).status, 401);
+    assert.equal((await other.request('/api/bootstrap?view=pos')).status, 401);
+    assert.equal((await cashier.request('/api/orders/check', 'POST', { items: [line] })).status, 401);
     const restricted = await stockTestLogin(base, operator.username, '5678');
     assert.equal((await restricted.request('/api/orders/check', 'POST', { items: [line] })).status, 403);
   });
 }
+
+test('PostgreSQL POS projections preserve full-read quotes, active orders, edit snapshots and current stock', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 50_000
+}, async t => {
+  const url = await scopedDatabase(t);
+  const writer = new Store(url);
+  const reader = new Store(url);
+  t.after(async () => { await Promise.all([writer.pool.end(), reader.pool.end()]); });
+  await writer.init();
+  const productId = await writer.mutate(state => {
+    const product = state.products.find(row => row.id === 'fl-280-glossy');
+    const shirt = state.products.find(row => row.id === LEGACY_DTF_SHIRT_ID);
+    const { materialId } = shirt.dtfStockVariants[0];
+    state.inventory.find(row => row.materialId === materialId).quantity = 20;
+    const line = { productId: shirt.id, quantity: 2, materials: [{ materialId, units: 2 }] };
+    const order = (id, status, item) => ({
+      id, code: 'QA-' + id, status, paymentConfirmed: true, stockCommitted: false,
+      items: [item], payments: [{ amount: 10_000 }], timeline: []
+    });
+    state.orders.push(order('active-dtf', 'DESAIN', line), order('legacy-dtf', 'DIAMBIL', line),
+      order('archived-banner', 'DIAMBIL', { productId: product.id, quantity: 1 }));
+    product.discount = { enabled: true, type: 'percent', value: 10,
+      startsAt: '2026-12-01T00:00:00.000Z', endsAt: '2026-12-01T23:59:59.999Z' };
+    return shirt.id;
+  });
+
+  const full = await writer.read();
+  const bootstrap = (await reader.readPosSnapshot('bootstrap')).data;
+  assert.deepEqual(bootstrap.products, full.products);
+  assert.deepEqual(bootstrap.orders.filter(row => !closedPosStatuses.includes(row.status)),
+    full.orders.filter(row => !closedPosStatuses.includes(row.status)));
+  assert.deepEqual(shirtAvailability(bootstrap), shirtAvailability(full));
+  const { data: quote } = await reader.readPosSnapshot('quote');
+  assert.deepEqual(quote.orders.map(row => row.id), ['active-dtf', 'legacy-dtf']);
+  assert.ok(quote.orders.every(row => !Object.hasOwn(row, 'payments')));
+  const editing = (await reader.readPosSnapshot('quote', { orderId: 'archived-banner' })).data;
+  assert.deepEqual(editing.orders.find(row => row.id === 'archived-banner'), full.orders.find(row => row.id === 'archived-banner'));
+  const line = { productId: 'fl-280-glossy', quantity: 2, imageWidthCm: 200, imageLengthCm: 100,
+    finishing: [{ id: 'fin-out-eyelet', units: 4 }] };
+  const calculate = state => calculateOrder(state.products, [line], state.catalogOptions.sheetCalculatorProfiles);
+  assert.deepEqual(calculate(quote), calculate(full));
+  const basket = { items: workflowSnapshot(calculate(quote).items, quote.products) };
+  assert.deepEqual(stockReadiness(quote, basket), stockReadiness(full, basket));
+
+  const before = await reader.readPosSnapshot('catalog');
+  const banner = before.data.products.find(row => row.id === line.productId);
+  const promoAt = when => discountedPrice(banner, 100, new Date(when));
+  assert.equal(promoAt('2026-11-30T23:59:59.999Z'), 100);
+  assert.equal(promoAt('2026-12-01T00:00:00.000Z'), 90);
+  assert.equal(promoAt('2026-12-02T00:00:00.000Z'), 100);
+
+  const changedStock = await writer.mutate(state => {
+    const product = state.products.find(row => row.id === line.productId);
+    product.baseCost = Number(product.baseCost || 0) + 1000;
+    const shirt = state.products.find(row => row.id === productId);
+    const row = state.inventory.find(row => row.materialId === shirt.dtfStockVariants[0].materialId);
+    row.quantity = 30;
+    return { materialId: row.materialId, baseCost: product.baseCost };
+  });
+  const after = await reader.readPosSnapshot('catalog');
+  assert.equal(after.meta.counters.pricing, before.meta.counters.pricing);
+  assert.equal(after.data.products.find(row => row.id === line.productId).baseCost, changedStock.baseCost);
+  const fresh = (await reader.readPosSnapshot('bootstrap')).data;
+  assert.equal(shirtAvailability(fresh).find(row => row.materialId === changedStock.materialId).available, 26);
+});
+
+test('PostgreSQL POS reads preserve persisted A3 settings and normalize an older invoice state', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 50_000
+}, async t => {
+  const db = new Store(await scopedDatabase(t));
+  t.after(() => db.pool.end());
+  await db.init();
+  const modern = await db.read();
+  const paper = modern.catalogOptions.categories.find(name => modern.catalogOptions.categoryKeys[name] === 'print-a3');
+  const sticker = modern.products.find(product => product.a3Kind === 'sticker');
+  const finish = modern.finishings.find(row => row.id === 'fin-a3-sticker-kisscut');
+  assert.ok(paper && sticker && finish);
+  sticker.finishingIds = [finish.id];
+  finish.categories = [paper];
+  modern.a3CategorySplitVersion = 1;
+  modern.productDisplayOrder = { ...modern.productDisplayOrder, 'sticker-a3': [sticker.id] };
+  const input = { productId: 'fl-280-glossy', quantity: 2, imageWidthCm: 200, imageLengthCm: 100,
+    finishing: [{ id: 'fin-out-eyelet', units: 4 }] };
+  const priced = calculateOrder(modern.products, [input], modern.catalogOptions.sheetCalculatorProfiles);
+  const line = workflowSnapshot(priced.items, modern.products)[0];
+  modern.orders = [
+    { id: 'archive-mp-fixture', code: 'MP-20261207-015', status: 'DIAMBIL', designPic: 'PIC arsip sintetis',
+      paymentConfirmed: true, items: [structuredClone(line)] },
+    { id: 'active-mp-fixture', code: 'MP-20261207-016', status: 'CETAK', designPic: 'PIC aktif sintetis',
+      paymentConfirmed: true, items: [structuredClone(line)] }
+  ];
+  for (const legacy of [false, true]) {
+    const state = structuredClone(modern);
+    if (legacy) {
+      delete state.a3CategorySplitVersion;
+      delete state.invoiceNumberVersion;
+      delete state.stockSchemaVersion;
+      delete state.pics;
+      state.products.find(row => row.id === sticker.id).category = paper;
+    }
+    // Install a synthetic saved document as-is so startup or a write doesn't
+    // pre-normalize the old shape before the projections are exercised.
+    await db.pool.query("UPDATE app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'main'", [JSON.stringify(state)]);
+    const { data: full } = await db.readRevisionSnapshot();
+    const { data: bootstrap } = await db.readPosSnapshot('bootstrap');
+    assert.deepEqual(bootstrap.finishings.find(row => row.id === finish.id), full.finishings.find(row => row.id === finish.id));
+    assert.deepEqual(bootstrap.products.find(row => row.id === sticker.id), full.products.find(row => row.id === sticker.id));
+    assert.deepEqual(bootstrap.productDisplayOrder, full.productDisplayOrder);
+    assert.deepEqual(bootstrap.orders.filter(row => !closedPosStatuses.includes(row.status)),
+      full.orders.filter(row => !closedPosStatuses.includes(row.status)));
+    if (legacy) assert.ok(bootstrap.pics.some(pic => pic.name === 'PIC arsip sintetis'));
+
+    const { data: editing } = await db.readPosSnapshot('quote', { orderId: 'archive-mp-fixture' });
+    const savedOrder = snapshot => snapshot.orders.find(row => row.id === 'archive-mp-fixture');
+    assert.deepEqual(savedOrder(editing).items, savedOrder(full).items);
+    assert.equal(savedOrder(editing).code, 'INV-120726-015');
+    const price = snapshot => calculateOrder(snapshot.products, [input], snapshot.catalogOptions.sheetCalculatorProfiles, savedOrder(snapshot).items);
+    assert.deepEqual(price(editing), price(full));
+    assert.deepEqual(stockReadiness(editing, { items: price(editing).items }),
+      stockReadiness(full, { items: price(full).items }));
+  }
+});

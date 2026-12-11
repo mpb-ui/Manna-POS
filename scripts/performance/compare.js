@@ -7,7 +7,7 @@ if (!baseline || !candidate) throw new Error('Use --baseline JSON --candidate JS
 const [before, after] = await Promise.all([baseline, candidate].map(async path => JSON.parse(await readFile(path))));
 const metadata = ['kind', 'node', 'os', 'cpu', 'logicalCpus', 'visibleMemoryBytes', 'cpuQuota', 'memoryLimit',
   'postgres', 'dataset', 'counts', 'network', 'profiles', 'browser', 'viewport', 'cache',
-  'concurrency', 'rounds', 'samples', 'initialSamples', 'warmups'];
+  'concurrency', 'rounds', 'samples', 'initialSamples', 'warmups', 'coldSamples', 'coordination'];
 for (const field of metadata) {
   if (!isDeepStrictEqual(before[field], after[field])) throw new Error('Incomparable benchmark field: ' + field);
 }
@@ -34,7 +34,8 @@ function indexScenarios(report) {
     } else {
       if (!row.name) throw new Error('Expected a benchmark scenario name.');
       const expected = row.expectedStatus ? 'HTTP ' + row.expectedStatus + ' diharapkan' : null;
-      add([row.profile ?? null, row.name, expected], row, fixedSampleKinds.has(report.kind) ? report.samples : undefined);
+      const planned = row.plannedRequests ?? (fixedSampleKinds.has(report.kind) ? report.samples : undefined);
+      add([row.profile ?? null, row.name, expected], row, planned);
     }
   }
   return scenarios;

@@ -21,6 +21,7 @@ Gunakan nama file baru untuk `--output`. Alat mencatat metadata benchmark, terma
 | API Scan Stok skala katalog | `npm run perf:api -- --mode stock-scan --orders 1000 --materials 2000 --output /tmp/manna-stock-scan.json` |
 | Seluruh API | `npm run perf:api -- --orders 1000 --samples 20 --output /tmp/manna-api.json` |
 | Fokus cart 1–100 baris | `npm run perf:cart -- --orders 10000 --samples 20 --output /tmp/manna-cart.json` |
+| Phase 2A dengan restart dan lima kasir | `node scripts/performance/benchmark-pos.js --orders 10000 --samples 20 --cold 2 --coordination yes --output /tmp/manna-pos-phase2a.json` |
 | Histori besar, API inti | `npm run perf:api -- --mode scale --orders 10000 --samples 20 --output /tmp/manna-api-10k.json` |
 | Proyeksi dan lock PostgreSQL | `npm run perf:database -- --orders 1000 --lock yes --output /tmp/manna-db.json` |
 | Overhead profiling | `npm run perf:api -- --mode overhead --orders 1000 --samples 30 --repetitions 3 --output /tmp/manna-overhead.json` |
@@ -51,6 +52,8 @@ Gunakan nama file baru untuk `--output`. Alat mencatat metadata benchmark, terma
 
 `perf:report` memerlukan dua laporan JSON dengan dataset, jenis workload, dan environment yang cocok. Laporan menampilkan seluruh skenario yang tercatat pada salah satu sisi, termasuk operasi concurrency dan putaran overhead. Jalankan workload identik pada kedua commit untuk perbandingan sebelum dan sesudah. Baseline 1K dan 10K memakai ukuran dan cakupan skenario berbeda. Hasil pertumbuhan itu tercatat di [baseline](../../docs/performance/baseline.md#backend-dan-pertumbuhan-histori).
 
+Untuk membandingkan Phase 2A, salin `benchmark-pos.js` ke `scripts/performance/` pada checkout Phase 0, lalu jalankan skrip yang sama pada kedua checkout dengan konfigurasi dan runner yang sama. Cold mengukur request pertama setelah restart aplikasi dan login. Warm memakai warmup terpisah. Sidik jari respons membandingkan kontrak API dengan mengecualikan identitas generasi database dan waktu login yang berubah antar-run. Aktifkan `--coordination yes` untuk mengukur perubahan harga Owner saat lima sesi kasir memakai POS.
+
 | Status | Kondisi |
 | --- | --- |
 | Success | Semua sampel yang tercatat sukses, latency tersedia, dan jumlah percobaan sesuai rencana jika diketahui. |
@@ -64,3 +67,22 @@ Persentil memakai sampel sukses dan error rate memakai seluruh percobaan yang te
 `PERFORMANCE_PROFILING=true` mengaktifkan profiling API. `PERFORMANCE_SAMPLE_RATE` default 0,05 dan menerima nilai 0 hingga 1. `PERFORMANCE_LOGS_PER_MINUTE` default 60 dan dibatasi maksimal 600 admisi per menit per proses. `PERFORMANCE_SERVER_TIMING=true` menambahkan timing pada respons JSON tersampel di non-production. Biarkan production pada default sampai Owner menyetujui sampling log. Browser harness mengaktifkan `__MANNA_PROFILE_UI__` sebelum modul dimuat. Data pengukuran browser tetap di perangkat uji.
 
 `locked_read` mencakup SELECT dan kemungkinan wait. Probe lock terkontrol membedakan durasi SQL gabungan dan interval minimum lock teramati pada cluster sintetis. `db_mutation` adalah span induk, sehingga subspan tidak dijumlahkan lagi. Observer concurrency menghitung sampel sesi terblokir dan koneksi aktif pada interval sekitar 25 ms.
+
+## Uji kapasitas POS
+
+Jalankan `benchmark-readiness.js` pada runner Linux dengan Docker dan cgroup v2. Gunakan PostgreSQL sintetis loopback dan role `manna_perf` yang sama seperti benchmark lain. Siapkan checkout kandidat dan Phase 0 dengan dependency terpasang pada masing-masing direktori. Skrip menjalankan hanya proses aplikasi di container dengan 512 MiB, swap nol, dan 0,5 vCPU. PostgreSQL, generator fixture, dan klien berjalan di luar batas container aplikasi.
+
+```sh
+node scripts/performance/benchmark-readiness.js --source /tmp/manna-phase0 --orders 1000 --jobs 64 --seconds 240 --output /tmp/manna-ready-phase0.json
+node scripts/performance/benchmark-readiness.js --source . --orders 1000 --jobs 64 --seconds 240 --output /tmp/manna-ready-phase2a.json
+```
+
+Laporan merekam status dan kode keluarnya startup, penggunaan memori cgroup, RSS dan heap Node, aktivitas GC, serta jadwal dan hasil request. Probe menjalankan GC eksplisit sesudah jendela pemulihan alami sebagai pengukuran diagnostik terpisah. `--startup-diagnostics yes` menambahkan penanda baca database dan startup pada run diagnosis. Jalankan percobaan diagnosis terpisah dari angka latensi pembanding.
+
+| Status | Kondisi |
+| --- | --- |
+| Success | Semua sampel yang tercatat sukses, latency tersedia, dan jumlah percobaan sesuai rencana jika diketahui. |
+| Failed | Semua percobaan yang tercatat gagal dan jumlah percobaan sesuai rencana jika diketahui. |
+| Incomplete | Skenario tidak tercatat, tidak ada percobaan, hanya sebagian sukses, atau data pengukuran kurang. |
+
+Persentil memakai sampel sukses dan error rate memakai seluruh percobaan yang tercatat. Di API, satu sampel adalah satu request. Di browser, satu sampel adalah satu interaksi yang diverifikasi, termasuk penolakan yang sengaja diuji dan diberi label HTTP. Nilai — berarti data tidak tersedia dan angka 0 berarti jumlahnya terukur nol. Δ p50 hanya muncul ketika kedua sisi berstatus Success dan p50 baseline positif. Jika runner berhenti sebelum menulis file, catat run tersebut sebagai Incomplete bersama penyebabnya.
