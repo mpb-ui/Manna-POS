@@ -1,0 +1,62 @@
+name: Phase 2A.2 isolated capacity
+on:
+  push:
+    branches: [perf/phase-2a2-bounded-write-memory]
+    paths: ['.github/workflows/phase-2a2-capacity.yml']
+permissions:
+  contents: read
+jobs:
+  capacity:
+    name: Capacity / ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: A-5k, orders: 5000, memory: 512, cpu: 0.5, seconds: 240 }
+          - { label: A-10k, orders: 10000, memory: 512, cpu: 0.5, seconds: 180 }
+          - { label: B-10k, orders: 10000, memory: 1024, cpu: 0.5, seconds: 180 }
+          - { label: C-10k, orders: 10000, memory: 1024, cpu: 1, seconds: 180 }
+          - { label: D-10k, orders: 10000, memory: 2048, cpu: 1, seconds: 180 }
+          - { label: E-10k, orders: 10000, memory: 2048, cpu: 2, seconds: 180 }
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-benchmark-only
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-benchmark-only@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: '3a5432f8e89abc3f5f576a16adbf955491a87b81'
+          path: reference
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix reference
+      - run: docker pull node:26.15.0-bookworm-slim
+      - name: Measure selected limit
+        shell: bash
+        run: |
+          mkdir -p validation
+          node scripts/performance/benchmark-readiness.js --source "$PWD/reference" --orders ${{ matrix.orders }} --seconds ${{ matrix.seconds }} --memory-mib ${{ matrix.memory }} --cpu ${{ matrix.cpu }} --out "validation/baseline-${{ matrix.label }}.json" > validation/baseline.stdout.log
+          node scripts/performance/readiness-summary.js "validation/baseline-${{ matrix.label }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-2a2-capacity-${{ matrix.label }}
+          path: validation/
+          if-no-files-found: warn
+          retention-days: 90

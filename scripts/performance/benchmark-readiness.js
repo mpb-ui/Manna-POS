@@ -21,7 +21,11 @@ const duration = {
 };
 const application = resolve(options.source || root);
 const mib = 1024 * 1024;
-const memoryLimit = 512 * mib;
+const memoryMiB = integer(options['memory-mib'], 512, 512, 2048);
+const cpuLimit = Number(options.cpu ?? '0.5');
+assert.ok([0.5, 1, 2].includes(cpuLimit), 'Use --cpu 0.5, 1 or 2.');
+const memoryLimit = memoryMiB * mib;
+const memoryFlag = memoryMiB + 'm';
 const appImage = options.image || 'node:26.15.0-bookworm-slim';
 assert.match(appImage, /^node:\d+\.\d+\.\d+-bookworm-slim$/);
 const probe = join(dirname(fileURLToPath(import.meta.url)), 'readiness-probe.js');
@@ -128,7 +132,7 @@ function reportSummary(report) {
   const last = cgroup.at(-1);
   const constraints = cgroup[0];
   const verifiedLimit = !!constraints && constraints.limit === memoryLimit && constraints.swap === 0 &&
-    Number(constraints.cpu.split(' ')[0]) / Number(constraints.cpu.split(' ')[1]) === 0.5;
+    Number(constraints.cpu.split(' ')[0]) / Number(constraints.cpu.split(' ')[1]) === cpuLimit;
   const windows = Object.fromEntries(Object.entries(phases).map(([name, phase]) =>
     [name, memoryWindow(observations, { ...phase, endAt: phase.scheduledEndAt || phase.endAt })]));
   const cache = (before, after) => {
@@ -169,10 +173,11 @@ function reportSummary(report) {
   return {
     verifiedLimit,
     peak: { rss: peak(runtime, 'peakRss'), container: peak(cgroup, 'peak'), heap: peak(runtime, 'heapUsed'),
-      external: peak(runtime, 'external'), samplesBeforeExit: runtime.length },
+      external: peak(runtime, 'external'), arrayBuffers: peak(runtime, 'arrayBuffers'), samplesBeforeExit: runtime.length },
     windows,
     kernelEvents: last?.events,
     cpuThrottled: last?.cpuStats?.nr_throttled,
+    cpuUsageUsec: last?.cpuStats?.usage_usec,
     gc: app?.gc,
     cacheWarm: cache(windows.setup?.last.process?.cache, windows.warm?.last.process?.cache),
     cacheMixed: cache(windows.idle?.last.process?.cache, windows.mixed?.last.process?.cache),
@@ -192,10 +197,11 @@ async function assess(url, dataset) {
   const name = 'manna-readiness-' + randomBytes(6).toString('hex');
   const port = await openPort(), origin = 'http://127.0.0.1:' + port;
   const report = { appCommit: sha, image: appImage, dataset: dataset.config, counts: dataset.counts,
-    postgres: dataset.postgres, fixtureBytes: dataset.jsonBytes, schedule: duration,
+    postgres: dataset.postgres, fixtureBytes: dataset.jsonBytes, storage: dataset.storage,
+    limits: { memoryMiB, cpu: cpuLimit }, schedule: duration,
     assertions: {}, events: [], phases: { startup: { startAt: Date.now() } } };
-  await docker('run', '--detach', '--name', name, '--network', 'host', '--memory', '512m',
-    '--memory-swap', '512m', '--cpus', '0.5', '--restart', 'no',
+  await docker('run', '--detach', '--name', name, '--network', 'host', '--memory', memoryFlag,
+    '--memory-swap', memoryFlag, '--cpus', String(cpuLimit), '--restart', 'no',
     '--workdir', '/app', '--mount', 'type=bind,source=' + application + ',target=/app,readonly',
     '--mount', 'type=bind,source=' + probe + ',target=/readiness-probe.mjs,readonly',
     '--env', 'TZ=Asia/Makassar', '--env', 'NODE_ENV=production', '--env', 'PORT=' + port,
