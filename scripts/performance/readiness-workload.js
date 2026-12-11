@@ -263,13 +263,22 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       FROM app_state WHERE id = 'main'
     `, [sku, retailStock.sku]);
     const { rows: invoices } = await pool.query(`
-      SELECT row->>'id' AS id, (row->>'paidAmount')::numeric AS paid
+      SELECT row->>'id' AS id, row->>'code' AS code, (row->>'paidAmount')::numeric AS paid
       FROM app_state, jsonb_array_elements(data->'orders') row
       WHERE id = 'main' AND row->>'id' = ANY($1::text[])
     `, [[...counts.created.keys()]]);
     report.assertions.orders = { created: counts.created.size, paid: counts.payments, reconciled: invoices.length === counts.created.size &&
       invoices.every(row => Number(row.paid) === (counts.created.get(row.id) ?? 0)) };
     if (options.coverage === 'extended') {
+      const { rows: receipts } = await pool.query(`
+        SELECT entry->>'orderId' AS id, count(*) AS entries, sum((entry->>'amount')::numeric) AS total
+        FROM app_state, jsonb_array_elements(data->'cashReceipts') entry
+        WHERE id = 'main' AND entry->>'orderId' = ANY($1::text[])
+        GROUP BY entry->>'orderId'
+      `, [[...counts.created.keys()]]);
+      report.assertions.cash = receipts.length === counts.payments &&
+        receipts.every(row => Number(row.entries) === 1 && Number(row.total) === counts.created.get(row.id));
+      report.assertions.invoiceUnique = new Set(invoices.map(row => row.code)).size === invoices.length;
       const { rows: [wallet] } = await pool.query(`
         SELECT COALESCE(sum((entry->>'amount')::integer), 0) AS deposit
         FROM app_state, jsonb_array_elements(data->'depositLedger') entry

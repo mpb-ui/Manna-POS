@@ -29,6 +29,18 @@ console.log('CAPACITY ' + JSON.stringify({
   gc: summary.gc, cpuUsageUsec: summary.cpuUsageUsec, cacheMixed: summary.cacheMixed,
   requestsPerSecond: summary.mixed.successfulRequestsPerSecond ?? summary.mixed.requestsPerSecond,
   database: usage,
-  lockWaitP50: Object.fromEntries(Object.entries(summary.writeTiming).map(([name, row]) => [name, row.lock_wait?.p50])),
+  writeP50: Object.fromEntries(Object.entries(summary.writeTiming).map(([name, row]) => [name,
+    Object.fromEntries(['lock_wait', 'locked_read', 'locked_work', 'hydrate', 'comparison', 'revision_write', 'commit']
+      .map(key => [key, row[key]?.p50 ?? null]))])),
+  readP50: Object.fromEntries(Object.entries(summary.timing).map(([name, row]) => [name,
+    Object.fromEntries(['db_read', 'hydrate', 'serialization'].map(key => [key, row[key]?.p50 ?? null]))])),
+  steadyHeapMiB: memory(summary.windows.mixedLate?.process.heapUsed.p50),
+  steadyExternalMiB: memory(summary.windows.mixedLate?.process.external.p50),
+  recoveryHeapMiB: memory(summary.windows.recovery?.process.heapUsed.p50),
+  peakExternalMiB: memory(summary.peak.external),
+  startupPeakMiB: memory(summary.windows.startup?.container.current.max),
+  setup: Object.fromEntries(report.events.filter(row => row.stage === 'setup').map(row => [row.name, { status: row.status, ms: row.elapsedMs, bytes: row.responseBytes }])),
   operations: Object.fromEntries(Object.entries(summary.mixed.operations).map(([name, row]) => [name, profile(row)]))
 }));
+
+if (process.argv.includes('--gate') && report.status !== 'Success') process.exitCode = 1;

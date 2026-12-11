@@ -287,7 +287,7 @@ async function assess(url, dataset) {
   }
   const a = report.assertions;
   const finished = report.summary.mixed.operations;
-  const regression = [a.permissionDenied, a.orders?.reconciled, a.stock?.manual, a.stock?.retail, a.deposit].some(v => v === false);
+  const regression = [a.permissionDenied, a.orders?.reconciled, a.stock?.manual, a.stock?.retail, a.deposit, a.cash, a.invoiceUnique].some(v => v === false);
   const failed = report.container.oomKilled || report.observations.heapFatal || report.container.restarts ||
     (!report.container.running && report.container.exitCode !== 0) || report.events.some(row => row.status !== 'ok') || regression;
   const required = ['cart', 'cart-edit', 'bootstrap', 'order-create', 'order-edit', 'payment', 'project-status', 'pic', 'stock', 'master-edit', 'post-commit-price'];
@@ -295,7 +295,7 @@ async function assess(url, dataset) {
   const complete = report.startup.ready && report.summary.verifiedLimit && !report.workloadError &&
     required.every(name => finished[name]?.succeeded > 0) && Object.keys(report.proof || {}).length === 3 &&
     a.permissionDenied && a.orders?.reconciled && a.stock?.manual && a.stock?.retail &&
-    (coverage !== 'extended' || a.deposit === true);
+    (coverage !== 'extended' || a.deposit === true && a.cash === true && a.invoiceUnique === true);
   report.status = failed ? 'Failed' : complete ? 'Success' : 'Incomplete';
   return report;
 }
