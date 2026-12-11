@@ -25,7 +25,7 @@ async function measure(report, name, work) {
 }
 
 const report = await withFixture({ ...options, jobs: options.jobs || '64' }, async (source, fixture) => {
-  const result = { counts: fixture.counts, storage: fixture.storage, postgres: fixture.postgres, phases: {},
+  const result = { counts: fixture.counts, storage: fixture.storage, compactFixtureBytes: fixture.jsonBytes, postgres: fixture.postgres, phases: {},
     limit: { memoryMiB: 512, cpu: 0.5 }, status: 'Incomplete' };
   const store = new Store(source);
   const workdir = await mkdtemp(join(tmpdir(), 'manna-recovery-'));
@@ -50,7 +50,7 @@ const report = await withFixture({ ...options, jobs: options.jobs || '64' }, asy
       assert.notEqual(target, source);
       result.restore = await measure(result, 'constrainedRestore', async () => {
         let exit = 0;
-        let output;
+        let output, reason;
         try {
           output = await docker('run', '--name', name, '--network', 'host', '--restart', 'no',
             '--memory', '512m', '--memory-swap', '512m', '--cpus', '0.5',
@@ -59,13 +59,17 @@ const report = await withFixture({ ...options, jobs: options.jobs || '64' }, asy
             '--env', 'MANNA_RESTORE_CONFIRM=EMPTY_DATABASE', '--env', 'MANNA_RESTORE_DATABASE_URL=' + target,
             '--env', 'MANNA_BACKUP_PASSPHRASE=' + passphrase, '--workdir', '/app', 'node:26.15.0-bookworm-slim',
             'node', 'scripts/restore-backup.js', '/recovery/archive.mannabackup');
-        } catch (error) { exit = error.code; }
+        } catch (error) {
+          exit = error.code;
+          reason = String(error.stderr || '').includes('Frasa sandi salah atau backup rusak')
+            ? 'archive-rejected' : 'process-failed';
+        }
         const state = JSON.parse((await docker('inspect', '--format', '{{json .State}}', name)).stdout);
         const config = JSON.parse((await docker('inspect', '--format', '{{json .HostConfig}}', name)).stdout);
         assert.equal(config.Memory, 512 * 1024 * 1024);
         assert.equal(config.MemorySwap, config.Memory);
         assert.equal(config.NanoCpus, 500_000_000);
-        return { exit, oom: state.OOMKilled, verifiedByCli: exit === 0 && JSON.parse(output.stdout).checksumVerified };
+        return { exit, oom: state.OOMKilled, verifiedByCli: exit === 0 && JSON.parse(output.stdout).checksumVerified, reason };
       });
       if (!result.restore.verifiedByCli) return { ...result, status: 'Failed' };
       const restored = new Store(target);

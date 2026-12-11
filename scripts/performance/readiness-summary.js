@@ -2,6 +2,13 @@ import { readFile } from 'node:fs/promises';
 
 const report = JSON.parse(await readFile(process.argv[2], 'utf8'));
 const { summary, startup, container } = report;
+if (!summary) {
+  console.log('CAPACITY ' + JSON.stringify({
+    status: report.status, sha: report.commit, limits: report.limits, expectedOrders: report.expectedOrders,
+    workloadStarted: report.workloadStarted, setupError: report.setupError
+  }));
+  process.exit(report.status === 'Success' ? 0 : 1);
+}
 const memory = bytes => Number.isFinite(bytes) ? Math.round(bytes / 1048576 * 100) / 100 : null;
 const database = report.observations.database?.filter(row => row.wal) || [];
 const wal = value => {

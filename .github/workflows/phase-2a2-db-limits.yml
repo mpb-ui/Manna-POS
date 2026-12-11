@@ -54,8 +54,17 @@ jobs:
           mkdir -p validation
           application="$PWD"
           if [ "${{ matrix.reference }}" = "true" ]; then application="$PWD/reference"; fi
-          node scripts/performance/benchmark-readiness.js --source "$application" --orders ${{ matrix.orders }} --jobs ${{ matrix.jobs || 64 }} --seconds ${{ matrix.seconds }} --coverage ${{ matrix.coverage }} --memory-mib ${{ matrix.memory }} --cpu ${{ matrix.cpu }} --startup-diagnostics ${{ matrix.trace || 'no' }} --output "validation/${{ matrix.label }}.json" > validation/benchmark.stdout.log
+          node scripts/performance/benchmark-readiness.js --source "$application" --orders ${{ matrix.orders }} --jobs ${{ matrix.jobs || 64 }} --seconds ${{ matrix.seconds }} --coverage ${{ matrix.coverage }} --memory-mib ${{ matrix.memory }} --cpu ${{ matrix.cpu }} --startup-diagnostics ${{ matrix.trace || 'no' }} --output "validation/${{ matrix.label }}.json" > validation/benchmark.stdout.log || status=$?
           node scripts/performance/readiness-summary.js "validation/${{ matrix.label }}.json"
+      - name: Record PostgreSQL cgroup limits and events
+        if: always()
+        env:
+          PERF_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          mkdir -p validation
+          docker exec "$PERF_POSTGRES_CONTAINER" cat /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory.peak /sys/fs/cgroup/cpu.max > validation/postgres-cgroup.txt
+          cat validation/postgres-cgroup.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

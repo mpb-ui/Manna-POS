@@ -1,4 +1,4 @@
-name: Phase 2A.2 isolated backup and restore
+name: Phase 2A.2 larger backup and restore limits
 on:
   push:
     branches: [perf/phase-2a2-bounded-write-memory]
@@ -9,11 +9,11 @@ jobs:
   restore:
     name: Restore / ${{ matrix.orders }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        orders: [1000, 10000]
+        orders: [20000, 50000]
     services:
       postgres:
         image: postgres:18

@@ -315,4 +315,12 @@ async function assess(url, dataset) {
 }
 
 databaseTarget();
-await saveReport('pos-readiness', options, await withFixture({ ...options, jobs: options.jobs || '64' }, assess));
+let report;
+try {
+  report = await withFixture({ ...options, jobs: options.jobs || '64' }, assess);
+} catch (error) {
+  report = { status: 'Incomplete', expectedOrders: options.orders, limits: { memoryMiB, cpu: cpuLimit },
+    workloadStarted: false, setupError: error.code || error.name };
+}
+await saveReport('pos-readiness', options, report);
+if (!report.summary) process.exitCode = 1;
