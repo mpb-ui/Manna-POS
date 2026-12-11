@@ -8,10 +8,14 @@ import { promisify } from 'node:util';
 import { BackupManager, encryptBackup, checksum } from '../../lib/backups.js';
 import { barcodeBackupState } from '../../lib/pos-barcode-store.js';
 import { Store } from '../../lib/store.js';
-import { args, saveReport, withDatabase, root } from './support.js';
+import { args, integer, saveReport, withDatabase, root } from './support.js';
 import { withFixture } from './fixture-database.js';
 
 const options = args();
+const memoryMiB = integer(options['memory-mib'], 512, 512, 2048);
+const cpu = Number(options.cpu ?? '0.5');
+assert.ok([0.5, 1, 2].includes(cpu), 'Use --cpu 0.5, 1 or 2.');
+const memory = memoryMiB + 'm';
 const run = promisify(execFile);
 const docker = (...argv) => run('docker', argv, { timeout: 240_000, maxBuffer: 2 * 1024 * 1024 });
 
@@ -26,7 +30,7 @@ async function measure(report, name, work) {
 
 const report = await withFixture({ ...options, jobs: options.jobs || '64' }, async (source, fixture) => {
   const result = { counts: fixture.counts, storage: fixture.storage, compactFixtureBytes: fixture.jsonBytes, postgres: fixture.postgres, phases: {},
-    limit: { memoryMiB: 512, cpu: 0.5 }, status: 'Incomplete' };
+    limit: { memoryMiB, cpu }, status: 'Incomplete' };
   const store = new Store(source);
   const workdir = await mkdtemp(join(tmpdir(), 'manna-recovery-'));
   const name = 'manna-recovery-' + randomBytes(8).toString('hex');
@@ -53,7 +57,7 @@ const report = await withFixture({ ...options, jobs: options.jobs || '64' }, asy
         let output, reason;
         try {
           output = await docker('run', '--name', name, '--network', 'host', '--restart', 'no',
-            '--memory', '512m', '--memory-swap', '512m', '--cpus', '0.5',
+            '--memory', memory, '--memory-swap', memory, '--cpus', String(cpu),
             '--mount', 'type=bind,source=' + root + ',target=/app,readonly',
             '--mount', 'type=bind,source=' + workdir + ',target=/recovery,readonly',
             '--env', 'MANNA_RESTORE_CONFIRM=EMPTY_DATABASE', '--env', 'MANNA_RESTORE_DATABASE_URL=' + target,
@@ -66,9 +70,9 @@ const report = await withFixture({ ...options, jobs: options.jobs || '64' }, asy
         }
         const state = JSON.parse((await docker('inspect', '--format', '{{json .State}}', name)).stdout);
         const config = JSON.parse((await docker('inspect', '--format', '{{json .HostConfig}}', name)).stdout);
-        assert.equal(config.Memory, 512 * 1024 * 1024);
+        assert.equal(config.Memory, memoryMiB * 1024 * 1024);
         assert.equal(config.MemorySwap, config.Memory);
-        assert.equal(config.NanoCpus, 500_000_000);
+        assert.equal(config.NanoCpus, cpu * 1_000_000_000);
         return { exit, oom: state.OOMKilled, verifiedByCli: exit === 0 && JSON.parse(output.stdout).checksumVerified, reason };
       });
       if (!result.restore.verifiedByCli) return { ...result, status: 'Failed' };

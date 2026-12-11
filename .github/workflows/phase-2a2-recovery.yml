@@ -1,4 +1,4 @@
-name: Phase 2A.2 larger backup and restore limits
+name: Phase 2A.2 20k restore sensitivity
 on:
   push:
     branches: [perf/phase-2a2-bounded-write-memory]
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        orders: [20000, 50000]
+        orders: [20000]
     services:
       postgres:
         image: postgres:18
@@ -40,13 +40,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p recovery-evidence
-          node scripts/performance/benchmark-recovery.js --orders ${{ matrix.orders }} --output recovery-evidence/recovery.json || status=$?
+          node scripts/performance/benchmark-recovery.js --orders ${{ matrix.orders }} --memory-mib 1024 --output recovery-evidence/recovery.json || status=$?
           [ ! -f recovery-evidence/recovery.json ] || cat recovery-evidence/recovery.json
           exit "${status:-0}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phase-2a2-restoration-${{ matrix.orders }}
+          name: phase-2a2-restoration-1g-${{ matrix.orders }}
           path: recovery-evidence/
           if-no-files-found: warn
           retention-days: 90
