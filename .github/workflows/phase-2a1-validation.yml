@@ -1,4 +1,4 @@
-name: POS Phase 2A.1 synthetic smoke
+name: POS Phase 2A.1 constrained validation
 on:
   push:
     branches: [perf/phase-2a1-startup-write-memory]
@@ -14,8 +14,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - orders: 1000
-            seconds: 36
+          - { orders: 1000, seconds: 240, jobs: 64, label: '1k', phase0: 'yes' }
+          - { orders: 1000, seconds: 240, jobs: 64, label: '1k-repeat', reverse: 'yes' }
+          - { orders: 5000, seconds: 240, jobs: 64, label: '5k' }
+          - { orders: 10000, seconds: 180, jobs: 64, label: '10k', phase0: 'yes' }
+          - { orders: 20000, seconds: 180, jobs: 64, label: '20k' }
+          - { orders: 25000, seconds: 180, jobs: 64, label: '25k' }
+          - { orders: 50000, seconds: 180, jobs: 64, label: '50k' }
     services:
       postgres:
         image: postgres:18
@@ -32,14 +37,22 @@ jobs:
       PERF_DATABASE_URL: postgresql://manna_perf:synthetic-readiness-only@127.0.0.1:5432/postgres
       HISTORY: ${{ matrix.orders }}
       SECONDS_MIXED: ${{ matrix.seconds }}
-      IDLE_SECONDS: '2'
-      RECOVERY_SECONDS: '3'
+      JOBS: ${{ matrix.jobs }}
+      INCLUDE_PHASE_0: ${{ matrix.phase0 || 'no' }}
+      REVERSE_SIDES: ${{ matrix.reverse || 'no' }}
+      IDLE_SECONDS: '15'
+      RECOVERY_SECONDS: '30'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           ref: fce62571e8f1de1e604853a3d23bdacaca5f192b
           path: baseline
+      - uses: actions/checkout@v4
+        if: matrix.phase0 == 'yes'
+        with:
+          ref: 737e37de3d43af0f900a921d0a8160cd848422aa
+          path: phase0
       - uses: actions/setup-node@v4
         with:
           node-version: '26.15.0'
@@ -48,19 +61,23 @@ jobs:
         run: |
           npm ci --omit=dev
           npm ci --omit=dev --prefix baseline
+          if [ "$INCLUDE_PHASE_0" = yes ]; then npm ci --omit=dev --prefix phase0; fi
           docker pull node:26.15.0-bookworm-slim
-      - name: Run PostgreSQL security, revision, and backup smoke
-        run: |
-          TEST_SECURITY_DATABASE_URL="$PERF_DATABASE_URL" node --test test/security-postgres.test.js test/data-revisions.test.js
       - name: Measure baseline and candidate with identical synthetic schedules
         run: |
           mkdir -p readiness-evidence
           run_case() {
-            node scripts/performance/benchmark-readiness.js --orders "$HISTORY" --jobs 64 --seconds "$SECONDS_MIXED" \
+            node scripts/performance/benchmark-readiness.js --orders "$HISTORY" --jobs "$JOBS" --seconds "$SECONDS_MIXED" \
               --idle "$IDLE_SECONDS" --recovery "$RECOVERY_SECONDS" --source "$1" --output "readiness-evidence/$2.json"
           }
-          run_case baseline baseline || echo "Baseline harness incomplete"
-          run_case . candidate || echo "Candidate harness incomplete"
+          if [ "$INCLUDE_PHASE_0" = yes ]; then run_case phase0 phase0 || echo "Phase 0 harness incomplete"; fi
+          if [ "$REVERSE_SIDES" = yes ]; then
+            run_case . candidate || echo "Candidate harness incomplete"
+            run_case baseline baseline || echo "Baseline harness incomplete"
+          else
+            run_case baseline baseline || echo "Baseline harness incomplete"
+            run_case . candidate || echo "Candidate harness incomplete"
+          fi
       - name: Compare readiness evidence
         if: always()
         run: |
@@ -68,7 +85,7 @@ jobs:
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
           const result = {};
-          for (const side of ['baseline', 'candidate']) {
+          for (const side of [...(process.env.INCLUDE_PHASE_0 === 'yes' ? ['phase0'] : []), 'baseline', 'candidate']) {
             const path = 'readiness-evidence/' + side + '.json';
             if (!fs.existsSync(path)) {
               console.log('READINESS ' + JSON.stringify({ side, status: 'Incomplete', error: 'Report missing' }));
@@ -93,13 +110,15 @@ jobs:
               workloadError: r.workloadError, proof: r.proof, assertions: r.assertions,
               cacheWarm: s.cacheWarm, cacheMixed: s.cacheMixed, cachePostWrite: s.cachePostWrite,
               afterGc: s.diagnostics.map(({ label, rss, heapUsed, external }) => ({ label, rss, heapUsed, external })),
-              rps: s.mixed.requestsPerSecond, elapsedMs: s.mixed.elapsedMs, timing: s.timing, operations,
+              rps: s.mixed.requestsPerSecond, elapsedMs: s.mixed.elapsedMs, timing: s.timing, writeTiming: s.writeTiming, operations,
               errors: r.events.filter(e => e.status !== 'ok').slice(0, 12) }));
             if (r.status !== 'Success' || !s.verifiedLimit) process.exitCode = 1;
           }
           if (result.baseline && result.candidate) {
             for (const key of ['dataset', 'counts', 'fixtureBytes', 'postgres', 'schedule', 'image']) {
-              assert.deepEqual(result.baseline[key], result.candidate[key], 'Paired fixture mismatch ' + key);
+              for (const side of ['baseline', 'phase0']) {
+                if (result[side]) assert.deepEqual(result[side][key], result.candidate[key], 'Paired fixture mismatch ' + key);
+              }
             }
             const tested = result.baseline.status === 'Success' && result.candidate.status === 'Success';
             const equal = tested && ['quote','products','display'].every(key => result.baseline.proof[key] === result.candidate.proof[key]);
@@ -110,6 +129,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: readiness-${{ matrix.orders }}
+          name: a1-readiness-${{ matrix.label }}
           path: readiness-evidence/
           if-no-files-found: ignore

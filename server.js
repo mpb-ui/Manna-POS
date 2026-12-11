@@ -1128,7 +1128,7 @@ app.patch("/api/orders/:id/deadline", async (req, res, next) => {
 
 app.patch("/api/orders/:id/design-pic", requirePermission("projects.assign"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateProjectPic(req.params.id, (state) => {
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);

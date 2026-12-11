@@ -150,6 +150,20 @@ function reportSummary(report) {
     const stages = ['db_read', 'auth_users', 'hydrate', 'stock', 'catalog_projection', 'serialization'];
     return [operation, Object.fromEntries(stages.map(stage => [stage, sampleStats(rows.map(row => row.spansMs?.[stage]))]))];
   }));
+  const writeRoutes = [
+    ['order-create', 'POST', '/api/orders'],
+    ['order-edit', 'PUT', '/api/orders/:id'],
+    ['payment', 'POST', '/api/orders/:id/payments'],
+    ['project-status', 'PATCH', '/api/orders/:id/items/:itemId/project-status'],
+    ['pic', 'PATCH', '/api/orders/:id/items/:itemId/design-pic'],
+    ['stock', 'PATCH', '/api/inventory/:sku'],
+    ['master-edit', 'PUT', '/api/products/:id']
+  ];
+  const writeTiming = Object.fromEntries(writeRoutes.map(([name, method, route]) => {
+    const rows = observations.profile.filter(row => row.method === method && row.route === route && inMixed(row) && row.status < 300);
+    const stages = ['db_acquire', 'db_mutation', 'locked_read', 'hydrate', 'comparison', 'mutation', 'revision_write', 'commit', 'postcommit'];
+    return [name, Object.fromEntries(stages.map(stage => [stage, sampleStats(rows.map(row => row.spansMs?.[stage]))]))];
+  }));
   const peak = (rows, property) => rows.length ? Math.max(...rows.map(row => row[property])) : null;
   return {
     verifiedLimit,
@@ -164,7 +178,7 @@ function reportSummary(report) {
     cachePostWrite: cache(windows['pre-write']?.last.process?.cache, windows['post-write']?.last.process?.cache),
     diagnostics: runtime.filter(row => row.label.includes('explicit-gc')),
     mixed: summarizeRequests(report.events, 'mixed', mixedElapsed),
-    timing
+    timing, writeTiming
   };
 }
 
