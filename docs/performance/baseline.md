@@ -176,41 +176,43 @@ Coverage Chromium sampai POS siap mencatat sekitar 106.414 / 989.341 unit UTF-16
 
 ### API lokal
 
-| Operasi | 1K p50 (ms) | 1K p95 (ms) | 10K p50 (ms) | 10K p95 (ms) | 1K body (KiB) | 10K body (KiB) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| bootstrap:pos | 93,5 | 131,1 | 927,5 | 1.072,0 | 408,5 | 408,5 |
-| bootstrap:order-history | 87,2 | 102,8 | — | — | 408,2 | — |
-| bootstrap:projects | 83,3 | 89,5 | 667,3 | 920,4 | 408,2 | 408,2 |
-| bootstrap:stock | 89,4 | 121,7 | 686,2 | 804,9 | 491,7 | 491,7 |
-| bootstrap:master | 124,5 | 162,7 | — | — | 885,3 | — |
-| bootstrap:reports | 86,7 | 96,5 | — | — | 408,2 | — |
-| bootstrap:employees | 83,1 | 90,5 | — | — | 408,2 | — |
-| refresh:catalog | 100,6 | 113,2 | 630,4 | 732,1 | 328,9 | 328,9 |
-| revisions:pos | 1,9 | 2,8 | — | — | 0,2 | — |
-| history:page | 117,9 | 150,6 | 1.224,2 | 1.435,7 | 15,5 | 15,5 |
-| history:date | 114,8 | 125,6 | — | — | 15,5 | — |
-| history:name | 115,3 | 136,4 | — | — | 14,4 | — |
-| history:invoice | 114,1 | 198,7 | — | — | 15,5 | — |
-| history:phone | 185,1 | 255,3 | — | — | 4,9 | — |
-| history:total | 110,7 | 127,7 | — | — | 0,2 | — |
-| history:status | 118,5 | 181,5 | — | — | 14,7 | — |
-| history:second-page | 121,4 | 205,5 | — | — | 14,3 | — |
-| history:detail | 67,2 | 88,1 | — | — | 2,6 | — |
-| stock:balances | 32,7 | 34,4 | — | — | 49,8 | — |
-| stock:movement | 153,9 | 220,7 | — | — | 0,5 | — |
-| barcode:lookup | 25,8 | 37,8 | — | — | 0,1 | — |
-| report:day | 90,6 | 124,6 | — | — | 88,6 | — |
-| report:week | 94,8 | 122,9 | — | — | 103,7 | — |
-| report:month | 96,3 | 111,3 | 917,1 | 1.448,2 | 103,8 | 271,8 |
-| report:year | 140,9 | 160,7 | — | — | 358,5 | — |
-| report:custom | 169,9 | 196,8 | — | — | 534,7 | — |
-| cart:quote:1 | 64,6 | 76,5 | 615,2 | 827,8 | 1,4 | 1,4 |
-| cart:quote:5 | 65,1 | 75,4 | — | — | 6,9 | — |
-| cart:quote:10 | 66,0 | 108,1 | — | — | 12,4 | — |
-| cart:quote:25 | 67,6 | 78,8 | 597,4 | 686,4 | 29,0 | 29,0 |
-| cart:quote:50 | 67,8 | 72,8 | — | — | 56,7 | — |
-| cart:quote:100 | 67,4 | 71,2 | 647,2 | 833,0 | 112,0 | 112,0 |
-| cart:review:catalog-only:25 | 83,5 | 91,9 | 632,7 | 780,4 | 27,9 | 27,9 |
+Perbandingan ini mengukur pertumbuhan histori pada Phase 0. Bukti 1K memuat 33 skenario API umum dan bukti 10K memuat 10 skenario mode `scale`. Sebanyak 23 skenario 1K di luar mode `scale` berstatus **Incomplete** pada 10K. Tanda — untuk jumlah atau error rate berarti pengamatan tidak tersedia. Empat skenario Scan Stok dicatat pada run terpisah di bawah.
+
+| Operasi | 1K status | 1K p50 / p95 (ms) | 1K sukses / gagal | 1K error rate | 1K body (KiB) | 10K status | 10K p50 / p95 (ms) | 10K sukses / gagal | 10K error rate | 10K body (KiB) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| bootstrap:pos | Success | 93,5 / 131,1 | 20 / 0 | 0,0% | 408,5 | Success | 927,5 / 1.072,0 | 20 / 0 | 0,0% | 408,5 |
+| bootstrap:order-history | Success | 87,2 / 102,8 | 20 / 0 | 0,0% | 408,2 | Incomplete | — | — | — | — |
+| bootstrap:projects | Success | 83,3 / 89,5 | 20 / 0 | 0,0% | 408,2 | Success | 667,3 / 920,4 | 20 / 0 | 0,0% | 408,2 |
+| bootstrap:stock | Success | 89,4 / 121,7 | 20 / 0 | 0,0% | 491,7 | Success | 686,2 / 804,9 | 20 / 0 | 0,0% | 491,7 |
+| bootstrap:master | Success | 124,5 / 162,7 | 20 / 0 | 0,0% | 885,3 | Incomplete | — | — | — | — |
+| bootstrap:reports | Success | 86,7 / 96,5 | 20 / 0 | 0,0% | 408,2 | Incomplete | — | — | — | — |
+| bootstrap:employees | Success | 83,1 / 90,5 | 20 / 0 | 0,0% | 408,2 | Incomplete | — | — | — | — |
+| refresh:catalog | Success | 100,6 / 113,2 | 20 / 0 | 0,0% | 328,9 | Success | 630,4 / 732,1 | 20 / 0 | 0,0% | 328,9 |
+| revisions:pos | Success | 1,9 / 2,8 | 20 / 0 | 0,0% | 0,2 | Incomplete | — | — | — | — |
+| history:page | Success | 117,9 / 150,6 | 20 / 0 | 0,0% | 15,5 | Success | 1.224,2 / 1.435,7 | 20 / 0 | 0,0% | 15,5 |
+| history:date | Success | 114,8 / 125,6 | 20 / 0 | 0,0% | 15,5 | Incomplete | — | — | — | — |
+| history:name | Success | 115,3 / 136,4 | 20 / 0 | 0,0% | 14,4 | Incomplete | — | — | — | — |
+| history:invoice | Success | 114,1 / 198,7 | 20 / 0 | 0,0% | 15,5 | Incomplete | — | — | — | — |
+| history:phone | Success | 185,1 / 255,3 | 20 / 0 | 0,0% | 4,9 | Incomplete | — | — | — | — |
+| history:total | Success | 110,7 / 127,7 | 20 / 0 | 0,0% | 0,2 | Incomplete | — | — | — | — |
+| history:status | Success | 118,5 / 181,5 | 20 / 0 | 0,0% | 14,7 | Incomplete | — | — | — | — |
+| history:second-page | Success | 121,4 / 205,5 | 20 / 0 | 0,0% | 14,3 | Incomplete | — | — | — | — |
+| history:detail | Success | 67,2 / 88,1 | 20 / 0 | 0,0% | 2,6 | Incomplete | — | — | — | — |
+| stock:balances | Success | 32,7 / 34,4 | 20 / 0 | 0,0% | 49,8 | Incomplete | — | — | — | — |
+| stock:movement | Success | 154,0 / 220,7 | 20 / 0 | 0,0% | 0,5 | Incomplete | — | — | — | — |
+| barcode:lookup | Success | 25,8 / 37,8 | 20 / 0 | 0,0% | 0,1 | Incomplete | — | — | — | — |
+| report:day | Success | 90,6 / 124,6 | 20 / 0 | 0,0% | 88,6 | Incomplete | — | — | — | — |
+| report:week | Success | 94,8 / 122,9 | 20 / 0 | 0,0% | 103,7 | Incomplete | — | — | — | — |
+| report:month | Success | 96,3 / 111,3 | 20 / 0 | 0,0% | 103,8 | Success | 917,1 / 1.448,2 | 20 / 0 | 0,0% | 271,8 |
+| report:year | Success | 140,9 / 160,7 | 20 / 0 | 0,0% | 358,5 | Incomplete | — | — | — | — |
+| report:custom | Success | 169,9 / 196,8 | 20 / 0 | 0,0% | 534,7 | Incomplete | — | — | — | — |
+| cart:quote:1 | Success | 64,6 / 76,5 | 20 / 0 | 0,0% | 1,4 | Success | 615,2 / 827,8 | 20 / 0 | 0,0% | 1,4 |
+| cart:quote:5 | Success | 65,1 / 75,4 | 20 / 0 | 0,0% | 6,9 | Incomplete | — | — | — | — |
+| cart:quote:10 | Success | 66,0 / 108,1 | 20 / 0 | 0,0% | 12,4 | Incomplete | — | — | — | — |
+| cart:quote:25 | Success | 67,6 / 78,8 | 20 / 0 | 0,0% | 29,0 | Success | 597,4 / 686,4 | 20 / 0 | 0,0% | 29,0 |
+| cart:quote:50 | Success | 67,8 / 72,8 | 20 / 0 | 0,0% | 56,7 | Incomplete | — | — | — | — |
+| cart:quote:100 | Success | 67,4 / 71,2 | 20 / 0 | 0,0% | 112,0 | Success | 647,2 / 833,0 | 20 / 0 | 0,0% | 112,0 |
+| cart:review:catalog-only:25 | Success | 83,5 / 91,9 | 20 / 0 | 0,0% | 27,9 | Success | 632,7 / 780,4 | 20 / 0 | 0,0% | 27,9 |
 
 | Bagian terukur p50 (ms) | Cart 1K | Cart 10K | Bootstrap POS 1K | Bootstrap POS 10K |
 | --- | ---: | ---: | ---: | ---: |
@@ -228,25 +230,28 @@ Dataset 1K berisi 1.025 order (25 job tambahan) dan 1.119 pembayaran. Dataset 10
 
 ### API Scan Stok
 
-| Operasi | 100 material p50 / p95 (ms) | 2.000 material p50 / p95 (ms) |
-| --- | ---: | ---: |
-| stock-scan:controls | 14,8 / 18,3 | 14,7 / 21,7 |
-| stock-scan:catalog | 34,5 / 40,4 | 71,7 / 97,7 |
-| stock-scan:lookup | 25,3 / 29,3 | 28,9 / 57,9 |
-| stock-scan:history | 14,2 / 15,8 | 15,3 / 55,2 |
+| Operasi | 100 material p50 / p95 (ms) | Sukses / gagal | Error rate | 2.000 material p50 / p95 (ms) | Sukses / gagal | Error rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| stock-scan:controls | 14,8 / 18,3 | 20 / 0 | 0,0% | 14,7 / 21,7 | 20 / 0 | 0,0% |
+| stock-scan:catalog | 34,5 / 40,4 | 20 / 0 | 0,0% | 71,7 / 97,7 | 20 / 0 | 0,0% |
+| stock-scan:lookup | 25,3 / 29,3 | 20 / 0 | 0,0% | 28,9 / 57,9 | 20 / 0 | 0,0% |
+| stock-scan:history | 14,2 / 15,8 | 20 / 0 | 0,0% | 15,3 / 55,2 | 20 / 0 | 0,0% |
 
-Lookup Scan Stok menggunakan kode material dari katalog sintetis. Kontrol, katalog, lookup dan histori menyelesaikan 20 sampel per operasi. Rute commit scanner tetap dicakup tes fungsional. Benchmark write campuran memakai mutasi Stok Masuk pada database uji.
+Kedua run Scan Stok memakai 1K histori. Lookup menggunakan kode material dari katalog sintetis. Rute commit scanner dicakup tes fungsional. Benchmark write campuran memakai mutasi Stok Masuk pada database uji.
 
 ### PostgreSQL lokal
 
-| Operasi | 1K p50 / p95 (ms) | 10K p50 / p95 (ms) | 1K logical hasil (KiB) | 10K logical hasil (KiB) |
-| --- | ---: | ---: | ---: | ---: |
-| full-state-query | 51,6 / 71,8 | 755,3 / 1.159,4 | 4.037,1 | 35.823,3 |
-| full-store-read | 61,7 / 80,6 | 688,7 / 904,2 | 4.037,1 | 35.823,3 |
-| orders-section | 105,1 / 127,1 | 1.311,2 / 1.991,6 | 3.042,4 | 29.988,8 |
-| catalog-sections | 77,4 / 126,2 | 750,7 / 841,3 | 385,7 | 386,1 |
-| inventory-sections | 18,1 / 22,4 | 216,2 / 309,4 | 84,1 | 84,1 |
-| single-order-projection | 6,9 / 14,7 | 121,1 / 162,7 | 2,6 | 2,7 |
+Skenario lock terkontrol dijalankan pada 1K. Run 10K hanya menyertakan enam skenario baca. Kolom sukses dan gagal di bagian ini menghitung eksekusi probe.
+
+| Operasi | 1K status | 1K p50 / p95 (ms) | 1K sukses / gagal | 1K error rate | 1K hasil logis (KiB) | 10K status | 10K p50 / p95 (ms) | 10K sukses / gagal | 10K error rate | 10K hasil logis (KiB) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| full-state-query | Success | 51,6 / 71,8 | 20 / 0 | 0,0% | 4.037,1 | Success | 755,3 / 1.159,4 | 20 / 0 | 0,0% | 35.823,3 |
+| full-store-read | Success | 61,7 / 80,6 | 20 / 0 | 0,0% | 4.037,1 | Success | 688,7 / 904,2 | 20 / 0 | 0,0% | 35.823,3 |
+| orders-section | Success | 105,1 / 127,1 | 20 / 0 | 0,0% | 3.042,4 | Success | 1.311,2 / 1.991,6 | 20 / 0 | 0,0% | 29.988,8 |
+| catalog-sections | Success | 77,4 / 126,2 | 20 / 0 | 0,0% | 385,7 | Success | 750,7 / 841,3 | 20 / 0 | 0,0% | 386,1 |
+| inventory-sections | Success | 18,1 / 22,4 | 20 / 0 | 0,0% | 84,1 | Success | 216,2 / 309,4 | 20 / 0 | 0,0% | 84,1 |
+| single-order-projection | Success | 6,9 / 14,7 | 20 / 0 | 0,0% | 2,6 | Success | 121,1 / 162,7 | 20 / 0 | 0,0% | 2,7 |
+| controlled-app-state-lock | Success | 40,9 / 48,2 | 20 / 0 | 0,0% | — | Incomplete | — | — | — | — |
 
 | Ukuran berbeda, dalam MiB | 1K | 10K |
 | --- | ---: | ---: |
@@ -261,29 +266,33 @@ Pada pengujian lock terkontrol, query waiter selesai pada p50 40,9 ms saat lock 
 
 Pada `EXPLAIN ANALYZE` sampel 10K, full row fetch tanpa serialisasi output memakai sekitar 0,03 ms di executor, sementara proyeksi katalog sekitar 683 ms, orders section sekitar 996 ms, dan proyeksi satu order sekitar 116 ms. Ini menjelaskan mengapa ukuran output kecil tidak membuktikan query murah. Periksa row locator dan bagian ekspansi JSONB secara terpisah. Proyeksi satu order sudah tersedia untuk detail produksi, sedangkan riwayat detail yang memerlukan cancellation view masih memakai state penuh.
 
-Percobaan end-to-end API 50.000 histori dihentikan runner dengan exit 137 sebelum laporan lengkap tersedia. Percobaan DB-only 50.000 juga berhenti dan koneksi PostgreSQL mengembalikan status recovery 57P03 saat cleanup. Dua percobaan itu tidak menghasilkan angka latency yang bisa dibandingkan. 100.000 histori tidak dijalankan setelah batas runner itu.
+| Run | Status | p50 / p95 (ms) | Sukses / gagal | Error rate | Bukti |
+| --- | --- | --- | --- | --- | --- |
+| API 50.000 histori | Incomplete | — | — | — | Runner berhenti dengan exit 137 sebelum laporan tersimpan. |
+| PostgreSQL 50.000 histori | Incomplete | — | — | — | Run berhenti. PostgreSQL mengembalikan 57P03 saat cleanup klaster uji. |
+| API dan PostgreSQL 100.000 histori | Incomplete | — | — | — | Pengukuran ditunda setelah runner mencapai batas pada 50.000 histori. |
 
 ## Mutasi bersamaan dan overhead
 
 Concurrent benchmark memakai 1.000 histori dan tambahan 100 job. Masing-masing worker menjalankan role asli dan putaran operasi yang sama dalam tahap tersebut. Login di luar time window. Workload memakai read API, simpan draft, ubah status/PIC, mutasi stok, dan edit master, dengan peran yang berbeda. Latency berikut mencampur operasi baca dan tulis.
 
-| Sesi worker | Request | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Error | Sesi lock maks | Draft / mutasi stok direkonsiliasi |
+| Sesi worker | Sukses / gagal | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Error rate | Sesi lock maks | Draft / mutasi stok direkonsiliasi |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 11 | 4,17 | 152,9 | — | — | 0,0% | 0 | 1 / 0 |
-| 3 | 30 | 5,91 | 161,9 | 1.970,1 | — | 0,0% | 2 | 1 / 3 |
-| 5 | 52 | 6,30 | 270,4 | 2.703,1 | — | 0,0% | 4 | 2 / 3 |
-| 10 | 103 | 7,71 | 607,1 | 3.727,2 | 5.447,6 | 0,0% | 4 | 3 / 6 |
-| 20 | 201 | 8,34 | 1.669,3 | 5.413,1 | 7.250,5 | 0,0% | 4 | 5 / 15 |
+| 1 | 11 / 0 | 4,17 | 152,9 | — | — | 0,0% | 0 | 1 / 0 |
+| 3 | 30 / 0 | 5,91 | 161,9 | 1.970,1 | — | 0,0% | 2 | 1 / 3 |
+| 5 | 52 / 0 | 6,30 | 270,4 | 2.703,1 | — | 0,0% | 4 | 2 / 3 |
+| 10 | 103 / 0 | 7,71 | 607,1 | 3.727,2 | 5.447,6 | 0,0% | 4 | 3 / 6 |
+| 20 | 201 / 0 | 8,34 | 1.669,3 | 5.413,1 | 7.250,5 | 0,0% | 4 | 5 / 15 |
 
 Tahap dengan ≥5 sesi mencakup satu edit Master Data oleh salah satu worker berperan Owner. Observer lock melakukan sampling sekitar 25 ms. Ini menunjukkan contention yang teramati, tanpa mengestimasi durasi tunggu setiap transaksi dari jumlah sampel. Byte respons, span acquire/locked-read/write/commit, dan runtime RSS/CPU/event-loop per tahap ada di bukti.
 
 Overhead memakai tiga putaran per kondisi, masing-masing 30 quote sepuluh item. Kandidat menghasilkan payload quote identik pada ketiga perlakuan. Server-Timing diatur off pada eksperimen ini agar volume log dapat dibandingkan secara terpisah.
 
-| Sampling | Median dari p50 per putaran (ms) | Rentang p95 (ms) | CPU median per 30 (ms) | Log per putaran (B) |
-| --- | ---: | ---: | ---: | ---: |
-| Disabled | 80,9 | 81,3–248,2 | 2.498,0 | 0 |
-| 5% | 83,0 | 124,4–341,0 | 2.619,1 | 247–731–732 |
-| 100% | 79,6 | 104,1–266,0 | 2.668,9 | 7318–7322–7331 |
+| Sampling | Median dari p50 per putaran (ms) | Rentang p95 (ms) | Sukses / gagal | Error rate | CPU median per 30 (ms) | Log per putaran (B) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Disabled | 80,9 | 81,3–248,2 | 90 / 0 | 0,0% | 2.498,0 | 0 |
+| 5% | 83,0 | 124,4–341,0 | 90 / 0 | 0,0% | 2.619,1 | 247–731–732 |
+| 100% | 79,6 | 104,1–266,0 | 90 / 0 | 0,0% | 2.668,9 | 7318–7322–7331 |
 
 RSS dan event-loop delay juga tercatat dalam data bukti. Variasi antar putaran besar dan p95 tumpang tindih. Eksperimen tidak mengisolasi satu estimasi overhead yang stabil. Tetap gunakan default off dan ulangi pengukuran 5% pada runner tenang sebelum meminta aktivasi production.
 
@@ -296,7 +305,7 @@ RSS dan event-loop delay juga tercatat dalam data bukti. Variasi antar putaran b
 | Dokumen | 16 | 26 | 26 |
 | Event listeners | 136 | 150 | 150 |
 
-17 siklus selama sekitar 2.8 menit antarsampel awal dan akhir dalam rerun terbatas dengan budget 3 menit. Skenario membuka/menutup konfigurator, berpindah POS/Project, dan memvalidasi scan sintetis lewat cart. Counter setelah GC tidak membuktikan absennya detached nodes atau leak yang berkembang lebih lambat. Run 30 menit tidak menghasilkan laporan pada runner. Data durasi pendek ini belum dapat digunakan untuk menyimpulkan stabilitas sesi 30–60 menit.
+Run 30 menit berstatus **Incomplete** karena runner tidak mengembalikan laporan. Rerun 3 menit mencatat 17 siklus selama sekitar 2,8 menit antarsampel awal dan akhir. Skenario membuka dan menutup konfigurator, berpindah POS/Project, dan memvalidasi scan sintetis lewat cart. Kesimpulan dari counter setelah GC terbatas pada durasi observasi ini.
 
 ## Tes, bukti, dan batas
 

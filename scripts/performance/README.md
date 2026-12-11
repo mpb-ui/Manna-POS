@@ -47,6 +47,18 @@ Gunakan nama file baru untuk `--output`. Alat mencatat metadata benchmark, terma
 - Histori berukuran sesuai `--orders`, dengan pekerjaan aktif tambahan lewat `--jobs`. Pengujian memakai snapshot kalkulasi, pembayaran lintas hari, PO, koreksi, DTF, finishing, stok, dan retur. Jumlah material diatur dengan `--materials`. Total inventory juga mencakup SKU barang dagangan.
 - Persentil nearest rank. P95 tersedia mulai 20 sampel sukses dan p99 mulai 100. Benchmark memakai warm-up terpisah dan error dicatat di luar distribusi sukses. Bandingkan kandidat dengan kondisi yang sama. Benchmark tidak menjadi gate latensi CI fungsional.
 
+## Membandingkan hasil
+
+`perf:report` memerlukan dua laporan JSON dengan dataset, jenis workload, dan environment yang cocok. Laporan menampilkan seluruh skenario yang tercatat pada salah satu sisi, termasuk operasi concurrency dan putaran overhead. Jalankan workload identik pada kedua commit untuk perbandingan sebelum dan sesudah. Baseline 1K dan 10K memakai ukuran dan cakupan skenario berbeda. Hasil pertumbuhan itu tercatat di [baseline](../../docs/performance/baseline.md#backend-dan-pertumbuhan-histori).
+
+| Status | Kondisi |
+| --- | --- |
+| Success | Semua sampel yang tercatat sukses, latency tersedia, dan jumlah percobaan sesuai rencana jika diketahui. |
+| Failed | Semua percobaan yang tercatat gagal dan jumlah percobaan sesuai rencana jika diketahui. |
+| Incomplete | Skenario tidak tercatat, tidak ada percobaan, hanya sebagian sukses, atau data pengukuran kurang. |
+
+Persentil memakai sampel sukses dan error rate memakai seluruh percobaan yang tercatat. Di API, satu sampel adalah satu request. Di browser, satu sampel adalah satu interaksi yang diverifikasi, termasuk penolakan yang sengaja diuji dan diberi label HTTP. Nilai — berarti data tidak tersedia dan angka 0 berarti jumlahnya terukur nol. Δ p50 hanya muncul ketika kedua sisi berstatus Success dan p50 baseline positif. Jika runner berhenti sebelum menulis file, catat run tersebut sebagai Incomplete bersama penyebabnya.
+
 ## Profiling opsional
 
 `PERFORMANCE_PROFILING=true` mengaktifkan profiling API. `PERFORMANCE_SAMPLE_RATE` default 0,05 dan menerima nilai 0 hingga 1. `PERFORMANCE_LOGS_PER_MINUTE` default 60 dan dibatasi maksimal 600 admisi per menit per proses. `PERFORMANCE_SERVER_TIMING=true` menambahkan timing pada respons JSON tersampel di non-production. Biarkan production pada default sampai Owner menyetujui sampling log. Browser harness mengaktifkan `__MANNA_PROFILE_UI__` sebelum modul dimuat. Data pengukuran browser tetap di perangkat uji.
