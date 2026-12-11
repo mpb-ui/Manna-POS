@@ -34,8 +34,9 @@ jobs:
           node-version: '26.15.0'
           cache: npm
       - run: npm ci --omit=dev
-      - name: Repeat the Phase 2A.1 warm workload on the final application code
+      - name: Repeat the Phase 2A.1 warm workload with identical signature rules
         run: |
+          cp scripts/performance/benchmark-pos.js baseline/scripts/performance/benchmark-pos.js
           ln -s ../node_modules baseline/node_modules
           root=$(pwd)
           for orders in 1000 10000; do
@@ -64,7 +65,7 @@ jobs:
                   rps: row.requestsPerSecond, dbP50: row.spans.db_read?.p50, bytes: row.measurements.responseBytes?.p50 };
               });
               console.log('GATE_WARM ' + JSON.stringify({ side: index ? 'candidate' : 'baseline', commit: r.commit, orders,
-                node: r.node, postgres: r.postgres, cpu: r.cpu, equal: true, rows }));
+                node: r.node, postgres: r.postgres, cpu: r.cpu, appVersion: r.appVersion, equal: true, rows }));
             }
           }
           NODE
