@@ -96,7 +96,8 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
     const picJobs = master.orders.flatMap(order => order.items
       .filter(item => item.status === 'DESAIN' && item.stockTiming !== 'SALE')
       .map(item => itemPath(order, item)));
-    const cycles = Math.ceil(options.mixedSeconds / 18);
+    const writeInterval = options.writeIntervalSeconds * 1000;
+    const cycles = Math.ceil(options.mixedSeconds / options.writeIntervalSeconds);
     assert.ok(readyJobs.length >= cycles && picJobs.length > cycles && retailStock, 'Fixture lacks eligible jobs or stock');
     const sku = physical.sku, stockPath = '/api/inventory/' + encodeURIComponent(sku);
     const mugItems = [{ productId: mug.id, quantity: 3 }];
@@ -180,7 +181,7 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       }
     };
     const writePlan = async (offset, name, work) => {
-      for (let index = 0, due = start + offset; due < mixedEnd; index++, due += 18000) {
+      for (let index = 0, due = start + offset; due < mixedEnd; index++, due += writeInterval) {
         await sleep(Math.max(0, due - Date.now()));
         if (Date.now() >= mixedEnd) { events.push({ stage, name, at: Date.now(), status: 'slot-not-started' }); continue; }
         await work(index, due);

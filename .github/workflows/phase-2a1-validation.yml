@@ -1,4 +1,4 @@
-name: Phase 2A.1 bounded startup validation
+name: Phase 2A.1 final constrained matrix and synthetic soak
 on:
   push:
     branches: [perf/phase-2a1-startup-write-memory]
@@ -14,10 +14,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { orders: 1000, seconds: 240, jobs: 64, label: '1k', phase0: 'yes' }
+          - { orders: 1000, seconds: 240, jobs: 64, label: '1k-repeat', reverse: 'yes' }
+          - { orders: 5000, seconds: 240, jobs: 64, label: '5k' }
           - { orders: 10000, seconds: 180, jobs: 64, label: '10k', phase0: 'yes' }
           - { orders: 20000, seconds: 180, jobs: 64, label: '20k' }
           - { orders: 25000, seconds: 180, jobs: 64, label: '25k' }
           - { orders: 50000, seconds: 180, jobs: 64, label: '50k' }
+          - { orders: 5000, seconds: 900, jobs: 208, label: 'soak-15min', candidateOnly: 'yes' }
     services:
       postgres:
         image: postgres:18
@@ -36,6 +40,7 @@ jobs:
       SECONDS_MIXED: ${{ matrix.seconds }}
       JOBS: ${{ matrix.jobs }}
       INCLUDE_PHASE_0: ${{ matrix.phase0 || 'no' }}
+      CANDIDATE_ONLY: ${{ matrix.candidateOnly || 'no' }}
       REVERSE_SIDES: ${{ matrix.reverse || 'no' }}
       IDLE_SECONDS: '15'
       RECOVERY_SECONDS: '30'
@@ -68,7 +73,9 @@ jobs:
               --idle "$IDLE_SECONDS" --recovery "$RECOVERY_SECONDS" --source "$1" --output "readiness-evidence/$2.json"
           }
           if [ "$INCLUDE_PHASE_0" = yes ]; then run_case phase0 phase0 || echo "Phase 0 harness incomplete"; fi
-          if [ "$REVERSE_SIDES" = yes ]; then
+          if [ "$CANDIDATE_ONLY" = yes ]; then
+            run_case . candidate || echo "Candidate harness incomplete"
+          elif [ "$REVERSE_SIDES" = yes ]; then
             run_case . candidate || echo "Candidate harness incomplete"
             run_case baseline baseline || echo "Baseline harness incomplete"
           else
@@ -82,7 +89,7 @@ jobs:
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
           const result = {};
-          for (const side of [...(process.env.INCLUDE_PHASE_0 === 'yes' ? ['phase0'] : []), 'baseline', 'candidate']) {
+          for (const side of [...(process.env.INCLUDE_PHASE_0 === 'yes' ? ['phase0'] : []), ...(process.env.CANDIDATE_ONLY === 'yes' ? [] : ['baseline']), 'candidate']) {
             const path = 'readiness-evidence/' + side + '.json';
             if (!fs.existsSync(path)) {
               console.log('READINESS ' + JSON.stringify({ side, status: 'Incomplete', error: 'Report missing' }));

@@ -14,7 +14,8 @@ import { runReadinessWorkload, summarizeRequests } from './readiness-workload.js
 
 const options = args();
 const duration = {
-  mixedSeconds: integer(options.seconds, 180, 18, 900),
+  mixedSeconds: integer(options.seconds, 180, 18, 43_200),
+  writeIntervalSeconds: integer(options['write-interval'], 18, 18, 600),
   idleSeconds: integer(options.idle, 15, 2, 120),
   recoverySeconds: integer(options.recovery, 30, 4, 120)
 };
@@ -78,7 +79,7 @@ async function observeContainer(name, callback) {
     await reading;
     reading = null;
   }
-  const timer = setInterval(() => void sample(), 200);
+  const timer = setInterval(() => void sample(), duration.mixedSeconds > 900 ? 1000 : 200);
   try {
     await sample();
     return await callback({ inspect, samples, sample });
@@ -161,7 +162,7 @@ function reportSummary(report) {
   ];
   const writeTiming = Object.fromEntries(writeRoutes.map(([name, method, route]) => {
     const rows = observations.profile.filter(row => row.method === method && row.route === route && inMixed(row) && row.status < 300);
-    const stages = ['db_acquire', 'db_mutation', 'locked_read', 'hydrate', 'comparison', 'mutation', 'revision_write', 'commit', 'postcommit'];
+    const stages = ['db_acquire', 'db_mutation', 'locked_read', 'locked_work', 'hydrate', 'comparison', 'mutation', 'revision_write', 'commit', 'postcommit'];
     return [name, Object.fromEntries(stages.map(stage => [stage, sampleStats(rows.map(row => row.spansMs?.[stage]))]))];
   }));
   const peak = (rows, property) => rows.length ? Math.max(...rows.map(row => row[property])) : null;
@@ -235,7 +236,7 @@ async function assess(url, dataset) {
       const finished = await inspect();
       report.container = { running: finished.State.Running, oomKilled: finished.State.OOMKilled,
         exitCode: finished.State.Running ? null : finished.State.ExitCode, restarts: finished.RestartCount };
-      const logs = await execute('docker', ['logs', '--timestamps', name], { maxBuffer: 8 * mib, timeout: 30_000 });
+      const logs = await execute('docker', ['logs', '--timestamps', name], { maxBuffer: 64 * mib, timeout: 90_000 });
       report.observations = { cgroup: samples, ...decodeLogs(logs.stdout + '\n' + logs.stderr) };
       report.summary = reportSummary(report);
     });
