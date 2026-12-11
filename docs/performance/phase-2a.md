@@ -1,5 +1,226 @@
 # Manna POS — Phase 2A
 
+## Production Readiness Gate — 11 Desember 2026
+
+**Rekomendasi: No-Go untuk deploy produksi.** Phase 2A memenuhi target warm pada kode kandidat terbaru. Workload campuran selesai pada 1.000 dan 5.000 histori sintetis dengan perbaikan p50 cart dan bootstrap. Ukuran state produksi belum terverifikasi. Pada 10.000 histori kandidat melampaui ambang peringatan memori saat peak dan melewatkan satu slot order, sementara baseline mengalami OOM. Pada 25.000 dan 50.000 histori, kedua versi mengalami OOM sebelum aplikasi siap.
+
+### Kompatibilitas Render dan skala produksi
+
+Layanan produksi di workspace `mpb` menjalankan Phase 0 `737e37de3d43af0f900a921d0a8160cd848422aa` dengan satu instance, 512 MiB, 0,5 vCPU, region Singapore, Node v26.15.0, dan Auto Deploy dari `main` per commit. Telemetri versi live yang tersedia untuk 10 Des 14.00 hingga 11 Des 14.00 WITA memiliki 98 sampel pada resolusi 15 menit. Sampel memori memiliki median 103,8 MiB, p95 129,4 MiB, dan maksimum 131,9 MiB. Agregat ini menggambarkan periode pemantauan versi yang berjalan. Resolusi sampel dan cakupan waktunya membatasi penilaian peak sesaat dan headroom kandidat.
+
+Pada **11 Des 2026, 14.28.09 WITA**, percobaan SQL agregat dalam transaksi read-only ditolak. ACL eksternal PostgreSQL produksi tidak mengizinkan koneksi konektor. Ringkasan backup aplikasi memerlukan sesi Owner. Hasilnya, total order, order aktif, produk, baris inventory, dan ukuran dokumen produksi berstatus **Unavailable**. Query hanya meminta hitungan, `pg_column_size(data)`, dan timestamp. Order aktif untuk sizing POS mengikuti inklusi bootstrap, yaitu order yang statusnya di luar `DIAMBIL`, `BATAL`, `CANCELLED`, dan `CANCELED`. Seluruh beban dan data pengujian berasal dari fixture sintetis.
+
+| Histori sintetis | Total order fixture | Order aktif | Produk | Baris inventory | JSON logis (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.000 | 1.064 | 64 | 280 | 178 | 3,7 |
+| 5.000 | 5.064 | 64 | 280 | 178 | 16,5 |
+| 10.000 | 10.064 | 64 | 280 | 178 | 32,4 |
+| 25.000 | 25.064 | 64 | 280 | 178 | 80,3 |
+| 50.000 | 50.064 | 64 | 280 | 178 | 160,1 |
+
+Penambahan histori merupakan proyeksi kapasitas pada komposisi fixture tetap, dengan variasi order, item, mutasi, dan pembayaran dari generator Phase 0. Angka JSON logis dihitung sebelum penyimpanan PostgreSQL. Ukuran itu memiliki basis pengukuran berbeda dari ukuran tersimpan `pg_column_size`. Jumlah order saja juga tidak cukup untuk menyetarakan ukuran state. Benchmark ini menetapkan rentang sintetis yang berhasil dan gagal. Pemetaan rentang itu ke skala produksi masih terbuka.
+
+### Metode benchmark campuran
+
+Kedua versi memakai fixture dan seed yang sama, satu proses Node v26.15.0 di container Docker, cgroup v2 512 MiB dengan swap nonaktif, kuota 0,5 vCPU, dan PostgreSQL sintetis 18.7 di luar cgroup aplikasi. Setiap pasangan diukur berurutan pada runner yang sama. Workload memakai tiga sesi kasir, Owner, operator cetak, dan gudang. Jadwal mencakup quote dan edit cart, bootstrap, simpan dan edit order terjaga, konfirmasi pembayaran, perubahan status Project Management, PIC, mutasi stok, dan edit harga Master Data. Skenario memakai warm-up, idle 15 detik, jadwal campuran 240 detik pada 1.000–5.000 atau 180 detik pada 10.000–50.000, satu perubahan PIC terisolasi, dan pemulihan alami 30 detik. GC eksplisit hanya dijalankan setelah jendela tersebut.
+
+Batas aplikasi dan versi Node cocok dengan layanan live. PostgreSQL sintetis berada di runner yang sama sehingga latensi jaringan, profil database, dan lalu lintas Render sesungguhnya dapat berbeda. Setiap skala memiliki satu pasangan dan durasi pendek. Profiling berlaku untuk kedua versi. Periksa distribusi sesuai skala, terutama ketika jumlah sampel kecil.
+
+[Lima hasil Docker, log JSON, dan artefak](https://github.com/mpb-ui/Manna-POS/actions/runs/48727127900) · [Cara menjalankan ulang](../../scripts/performance/README.md#uji-kapasitas-pos)
+
+### Hasil workload campuran
+
+Semua nilai berpasangan ditulis Phase 0 → kandidat. Latensi dalam milidetik dihitung dari request berhasil, dengan minimal 20 sampel untuk p95. Kolom RPS menghitung penyelesaian sukses per detik selama jendela campuran aktual, termasuk waktu menyelesaikan request yang masih berjalan. Persentase gagal mencakup slot terjadwal yang tidak mulai. Langkah lanjutan seperti edit dan bayar hanya terjadi jika create berhasil. Gate menilai satu skenario dari seluruh jadwal, ekspektasi harga, izin, dan kesetaraan hasil tersimpan.
+
+| Histori | Cart p50 / p95 | Bootstrap p50 / p95 | Sukses/gagal | Error | RPS sukses | Status |
+| ---: | --- | --- | --- | --- | --- | --- |
+| 1.000 | 215,4 → 54,5 / 316,6 → 192,6 | 235,6 → 86,4 / 340,8 → 687,5 | 235/0 → 235/0 | 0,00% → 0,00% | 0,978 → 0,979 | Success, kontrak setara |
+| 5.000 | 771,3 → 124,8 / 1.879,0 → 1.305,5 | 1.070,6 → 783,4 / 2.084,4 → 1.112,9 | 235/0 → 235/0 | 0,00% → 0,00% | 0,957 → 0,960 | Success, kontrak setara |
+| 10.000 | 1.970,3 → 392,5 / — → 1.945,9 | 1.781,0 → 526,7 / — → 2.001,0 | 6/127 → 169/1 | 95,49% → 0,59% | 0,033 → 0,911 | Failed pada kedua sisi |
+| 25.000 | — / — | — / — | 0/0 → 0/0 | — → — | — | Startup Failed, workload Incomplete |
+| 50.000 | — / — | — / — | 0/0 → 0/0 | — → — | — | Startup Failed, workload Incomplete |
+
+- **1.000 dan 5.000** menyelesaikan 235 operasi per sisi, termasuk 14 order dengan edit dan pembayaran. Perhitungan, saldo fisik, penolakan akses, dan sidik jari hasil cocok. Cart p50 membaik 75% dan 84%. Bootstrap p50 membaik 63% dan 27%. Throughput pada laju yang dijadwalkan setara.
+- **1.000 memiliki regresi p95 bootstrap** dari 340,8 ke 687,5 ms, disertai naiknya p95 span baca database dari 183,1 ke 383,8 ms. Semua 40 bootstrap kandidat mengisi snapshot versi baru dalam jadwal uji ini. Pada 5.000, p95 bootstrap kandidat membaik dari 2.084,4 ke 1.112,9 ms. Data mengaitkan p95 yang memburuk dengan pengisian yang lebih sering dan tail baca database pada pasangan 1.000. Satu pasangan per skala membatasi atribusi ke satu faktor.
+- **10.000** menandai kedua sisi Failed. Baseline mati karena OOM setelah siap, lalu request melalui koneksi yang putus gagal. Kandidat menuntaskan 169 operasi dan 9 siklus create/edit/pay tanpa OOM. Satu slot create belum sempat dimulai sebelum jendela berakhir. Rekonsiliasi sembilan transaksi yang selesai, saldo stok, izin, dan tiga quote setelah edit Master Data lulus. Kesetaraan workload penuh di skala ini belum tervalidasi.
+- **25.000 dan 50.000** dihentikan oleh cgroup saat startup, tanpa request workload yang dapat diukur. Kolom error dan latensi kosong karena workload Incomplete.
+
+| Histori | DB cart p50 / p95 | DB bootstrap p50 / p95 | Kandidat auth cart / bootstrap p50 |
+| ---: | --- | --- | --- |
+| 1.000 | 100,6 → 1,2 / 186,9 → 36,5 | 100,5 → 30,3 / 183,1 → 383,8 | 3,6 / 1,0 |
+| 5.000 | 484,8 → 80,6 / 1.696,7 → 138,3 | 516,1 → 92,2 / 1.786,9 → 104,9 | 0,5 / 17,9 |
+| 10.000 | 805,5 → 129,0 / — → 231,5 | 858,0 → 170,7 / — → 265,2 | 25,8 / 1,2 |
+
+Span `db_read` mengukur waktu dari aplikasi, termasuk antrean, transfer, dan decoding. Span cart meliputi quote dan kalkulasi ulang yang memakai handler sama. Kandidat mengukur span `auth_users` secara terpisah. Request yang gagal dan startup yang terhenti tidak menghasilkan angka latensi sukses untuk dibandingkan.
+
+### Cache dan invalidasi
+
+Probe membedakan hit, pengisian baru, dan permintaan yang menunggu pengisian snapshot bersama. Miss mencakup dua kategori terakhir. Hit rate memakai jumlah pengamatan per scope. Pengisian versi baru adalah proksi frekuensi invalidasi yang diamati, sehingga satu commit dapat terhitung pada beberapa scope. Skenario ini memakai endpoint katalog pada warm-up dan pemeriksaan PIC terisolasi. Katalog tidak dipolling selama fase campuran. Phase 0 belum memakai cache snapshot POS sehingga baseline untuk hit rate tidak berlaku.
+
+| Histori | Scope kandidat | Read | Hit | Miss | Fill / menunggu bersama | Fill setelah versi berubah |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1.000 | `session-users` | 151 | 81 (53,6%) | 70 | 69 / 1 | 69 (17,3/menit) |
+| 1.000 | `quote` | 97 | 54 (55,7%) | 43 | 41 / 2 | 41 (10,3/menit) |
+| 1.000 | `bootstrap` | 40 | 0 (0,0%) | 40 | 40 / 0 | 40 (10,0/menit) |
+| 5.000 | `session-users` | 151 | 72 (47,7%) | 79 | 73 / 6 | 73 (18,3/menit) |
+| 5.000 | `quote` | 97 | 31 (32,0%) | 66 | 64 / 2 | 64 (16,0/menit) |
+| 5.000 | `bootstrap` | 40 | 13 (32,5%) | 27 | 27 / 0 | 27 (6,8/menit) |
+| 10.000 | `session-users` | 111 | 54 (48,6%) | 57 | 51 / 6 | 51 (17,0/menit) |
+| 10.000 | `quote` | 72 | 18 (25,0%) | 54 | 51 / 3 | 51 (17,0/menit) |
+| 10.000 | `bootstrap` | 30 | 1 (3,3%) | 29 | 29 / 0 | 29 (9,7/menit) |
+
+Pada warm-up 5.000, quote dan bootstrap masing-masing 4 hit dari 5 read setelah satu fill. Saat mutasi berjalan, keduanya turun menjadi sekitar 32%. Perubahan PIC saja memicu satu fill untuk masing-masing scope `session-users`, `quote`, `bootstrap`, dan `catalog` pada 1.000, 5.000, dan 10.000. PIC memang relevan bagi tampilan yang menyertakannya. Fill sesi setelah perubahan PIC memperlihatkan biaya tambahan pada proyeksi yang profil dan izinnya tidak berubah. Token cache mencakup versi PostgreSQL dari seluruh row `app_state`, termasuk perubahan yang berada di luar counter domain publik. Mekanisme ini menjaga visibilitas harga, stok, dan perubahan izin lintas instance. Penyempitan token per domain memerlukan bukti seluruh dependensi dan uji overlap yang setara.
+
+### Memori, GC, dan penyebab batas kapasitas
+
+Angka memori dalam MiB. Startup melaporkan durasi observasi, median RSS proses, dan maksimum sampel cgroup di fase itu. Steady melaporkan median sepertiga akhir jendela campuran. Peak RSS berasal dari high-water mark proses Node. Peak container memakai `memory.peak` cgroup terakhir yang teramati. Itu merupakan batas bawah jika container gugur sebelum sampel berikutnya. Flag `OOMKilled` Docker dan exit 137 mengonfirmasi penghentian. Restart otomatis dimatikan agar penghentian proses terlihat langsung.
+
+| Histori | Versi | Startup s / RSS p50 / cgroup max | Peak RSS / cgroup | Steady RSS / cgroup p50 | Steady heap / external p50 | Proses / restart tak terduga |
+| ---: | --- | --- | --- | --- | --- | --- |
+| 1.000 | Phase 0 | 5,5 / 125,7 / 112,0 | 282,4 / 218,5 | 261,0 / 195,0 | 27,8 / 14,6 | Siap / 0 |
+| 1.000 | Kandidat | 3,8 / 116,6 / 116,5 | 291,9 / 227,6 | 266,6 / 201,3 | 39,5 / 12,8 | Siap / 0 |
+| 5.000 | Phase 0 | 12,8 / 243,0 / 294,9 | 546,8 / 483,1 | 430,7 / 356,3 | 96,7 / 43,0 | Siap / 0 |
+| 5.000 | Kandidat | 11,2 / 244,3 / 276,9 | 472,3 / 408,2 | 388,8 / 325,1 | 82,3 / 9,1 | Siap / 0 |
+| 10.000 | Phase 0 | 20,7 / 310,7 / 424,1 | 569,3 / 512,0 | — / — | — / — | OOM, exit 137 / 0 |
+| 10.000 | Kandidat | 16,8 / 309,5 / 397,5 | 522,0 / 457,8 | 444,3 / 366,5 | 180,1 / 36,2 | Siap / 0 |
+| 25.000 | Phase 0 | 11,2 / 494,7 / 460,3 | 524,0 / 464,9 | — / — | — / — | OOM, exit 137 / 0 |
+| 25.000 | Kandidat | 9,8 / 491,3 / 495,3 | 491,5 / 495,5 | — / — | — / — | OOM, exit 137 / 0 |
+| 50.000 | Phase 0 | 3,8 / 106,7 / 350,8 | 107,1 / 350,8 | — / — | — / — | OOM, exit 137 / 0 |
+| 50.000 | Kandidat | 4,0 / 106,8 / 416,9 | 403,0 / 416,9 | — / — | — / — | OOM, exit 137 / 0 |
+
+Ambang peringatan untuk penggunaan berkelanjutan adalah 80% atau 409,6 MiB. Peak tetap dinilai sendiri terhadap batas keras dan dampak workload. Kandidat pada 1.000 mencapai peak cgroup 227,6 MiB. Kandidat 5.000 mencapai peak 408,2 MiB, dengan steady 325,1 MiB dan selisih 103,8 MiB dari batas keras pada peak. Kandidat 10.000 memiliki steady 366,5 MiB, peak 457,8 MiB dan selisih 54,2 MiB dari batas keras pada peak. Kandidat 10.000 melampaui ambang peringatan saat peak dan workload belum selesai. RSS proses dan memori cgroup memakai perhitungan berbeda, termasuk penghitungan halaman bersama.
+
+| Histori | Versi | Cgroup p50 awal → akhir mixed | Cgroup p50 sebelum PIC → sesudah PIC/refill → recovery | Recovery p50 RSS / heap / external | Jumlah major GC selama mixed |
+| ---: | --- | --- | --- | --- | ---: |
+| 1.000 | Phase 0 | 193,8 → 195,0 | 200,4 → 201,1 → 167,9 | 235,2 / 18,2 / 4,8 | 269 |
+| 1.000 | Kandidat | 182,7 → 201,3 | 169,9 → 197,9 → 162,6 | 228,7 / 20,9 / 4,7 | 160 |
+| 5.000 | Phase 0 | 336,5 → 356,3 | 342,4 → 339,5 → 240,8 | 307,7 / 18,5 / 4,8 | 506 |
+| 5.000 | Kandidat | 313,5 → 325,1 | 273,6 → 360,5 → 223,8 | 289,7 / 21,0 / 4,7 | 307 |
+| 10.000 | Phase 0 | 349,7 → — | — → — → — | — / — / — | 22 |
+| 10.000 | Kandidat | 356,6 → 366,5 | 226,2 → 397,3 → 207,3 | 274,1 / 21,3 / 4,7 | 273 |
+
+Median cgroup naik antara sepertiga awal dan akhir pada kandidat, sementara median heap 1.000 bergerak 39,6 → 39,5 MiB dan 5.000 bergerak 85,4 → 82,3 MiB. Sesudah invalidasi PIC dan pengisian ulang, cgroup kandidat 5.000 turun dari median 360,5 ke 223,8 MiB dalam pemulihan alami. Median heap pemulihan kandidat berada sekitar 21 MiB dan external sekitar 4,7 MiB di semua ukuran yang mencapai fase tersebut. GC eksplisit setelah pemulihan mengurangi heap sekitar 0,1 MiB pada kandidat tanpa penurunan RSS yang berarti. Window tersebut menunjukkan beban temporer dan pemulihan pasca-GC. Durasi 3–4 menit dan komposisi fixture membatasi kesimpulan tentang retensi progresif selama operasional yang lebih panjang.
+
+Trace startup terpisah pada 25.000 histori menempatkan lonjakan pertama ketika `Store.init` membaca dan mendekode baris `app_state` penuh. Pada baseline, RSS berubah 106,3 → 500,4 MiB dan external 5,3 → 202,8 MiB. Kandidat bergerak sekitar 106,9 → 499,9 MiB dan external 5,3 → 202,8 MiB. Kedua proses selesai dari `Store.init`, lalu dihentikan selama mutasi startup dengan pembacaan state penuh berikutnya, sebelum request bisa masuk. Pada ukuran ini, cache snapshot POS dan clone request belum berperan. Pada ukuran yang berjalan, snapshot cache memiliki batas 2 MiB JSON per scope yang ditahan. Angka itu mengukur ukuran serial dan heap objek dapat berbeda. Profil ini tidak mengatribusikan sisa RSS ke snapshot atau clone tertentu. Perbedaan RSS benchmark awal saja belum membuktikan kebocoran memori. [Trace startup terisolasi](https://github.com/mpb-ui/Manna-POS/actions/runs/48727803345/job/149789511168)
+
+### Audit proyeksi dan regresi
+
+- Snapshot quote/bootstrap membawa produk, bahan, finishing, opsi katalog, stok, order yang menyumbang reservasi, dan marker migrasi yang diperlukan normalisasi `syncCatalog`. Snapshot katalog menghidrasi produk dan finishing untuk tampilan. Bootstrap lama dengan `pics` yang belum tersimpan atau versi invoice lama masih menggunakan pembacaan lengkap agar derivasi PIC dan alias invoice memakai konteks yang diperlukan. Edit historis memasukkan order yang diminta secara eksplisit.
+- Uji reproduksi menunjukkan marker `a3CategorySplitVersion` hilang dari proyeksi quote/bootstrap. Pada state yang sudah dimigrasi, `syncCatalog` menerapkan ulang split dan dapat memindahkan finishing yang sengaja dibatasi ke Print A3+ ke Sticker A3+. Perbaikan membawa marker ini di proyeksi SQL dan fallback memory. Uji baru membandingkan konfigurasi dengan marker dan state lama yang belum di-split serta menguji stock, visibilitas order aktif, konfigurasi tampilan, dan edit invoice lama di PostgreSQL.
+- Suite PostgreSQL membandingkan projected read dengan full read untuk quote, stok dan reservasi, pending order, serta edit historis. Uji pricing, varian, grosir, jenis finishing, kuantitas, dimensi, promosi pada batas WITA, serta keluaran katalog lulus. Uji revision/cache mencakup fill bersama, versi yang datang bersamaan dengan mutasi, perubahan harga lintas instance, penolakan keranjang dengan versi lama, dan pencabutan sesi. Promo dievaluasi pada waktu request walau revision belum berubah.
+- Pada pasangan campuran yang lengkap, proof tersimpan cocok untuk hasil harga, tampilan, pembayaran, stok manual dan stok retail. Tiga sesi kasir memverifikasi harga Owner setelah commit. Role operator cetak ditolak saat memanggil cart. Playwright Chromium dengan PostgreSQL membuktikan Owner dan Kasir dapat meninjau perubahan harga lewat Snackbar Refresh tanpa kehilangan keranjang maupun draft. Suite SSE PostgreSQL juga lulus untuk peristiwa commit, filter scope, dan stream yang izinnya dicabut.
+
+### Verifikasi kandidat dan CI
+
+Runtime workload terbatas diuji pada `9c6fae7fc8c0af02e09127d2708a4db6b36bdf3f`. Replay warm Phase 0, trace startup, dan tes browser khusus diuji pada `b5d566241b48c774fb23b780d9d8a1b13356dbef`. Selisih kedua commit hanya berada di alat dan petunjuk benchmark serta workflow sementara. Commit laporan menambah dokumentasi dan membuang workflow sementara. Pohon kode runtime, manifest, dan lockfile sama dengan yang diuji; log dan artefak eksperimen tetap dapat ditinjau melalui run yang tercantum. [Perbandingan commit pengujian](https://github.com/mpb-ui/Manna-POS/compare/9c6fae7fc8c0af02e09127d2708a4db6b36bdf3f...b5d566241b48c774fb23b780d9d8a1b13356dbef) · [Checks PR](https://github.com/mpb-ui/Manna-POS/pull/130/checks)
+
+Replay warm memakai protokol Phase 0, Node v22.23.5, dan paired runner yang sama untuk 1.000 dan 10.000 histori. Protokol ini menguji latensi warm dan kesetaraan kontrak. Pengukuran kompatibilitas resource memakai eksperimen Docker terpisah di atas. Semua skenario replay mencatat 193 request sukses per sisi, 0 gagal, dan sidik jari kontrak yang cocok.
+
+| Histori | Operasi warm | p50 ms | p95 ms | Sukses/gagal | RPS | Payload kedua versi (B) |
+| ---: | --- | --- | --- | --- | --- | ---: |
+| 1.000 | Cart | 55,1 → 6,1 | 59,1 → 6,9 | 20/0 → 20/0 | 17,8 → 158,4 | 1.481 |
+| 1.000 | Bootstrap | 74,1 → 18,8 | 86,6 → 28,3 | 20/0 → 20/0 | 13,3 → 48,0 | 419.378 |
+| 10.000 | Cart | 517,2 → 7,1 | 534,2 → 8,4 | 20/0 → 20/0 | 1,9 → 134,9 | 1.481 |
+| 10.000 | Bootstrap | 542,6 → 19,6 | 560,1 → 23,4 | 20/0 → 20/0 | 1,8 → 48,7 | 419.378 |
+
+Pada kandidat, pertumbuhan p50 warm 1.000–10.000 mencapai 1,15× untuk cart dan 1,04× untuk bootstrap. Angka tersebut dan p50 absolut 10.000 memenuhi target Phase 2A. [Replay warm](https://github.com/mpb-ui/Manna-POS/actions/runs/48727803345/job/149789511025)
+
+| Pemeriksaan | Lulus | Gagal | Skipped |
+| --- | ---: | ---: | ---: |
+| Node + PostgreSQL | 583 | 0 | 57 |
+| Browser standar Windows Chromium | 23 | 0 | 1 |
+| Browser standar macOS WebKit | 21 | 0 | 1 |
+| Chromium + PostgreSQL khusus Snackbar/review | 1 | 0 | 0 |
+
+Audit dependency production melaporkan 0 kerentanan moderate atau lebih tinggi. Dari 57 skip Node, 22 lulus di browser standar dan satu lulus di pemeriksaan Chromium khusus. Sebanyak 34 belum dijalankan di gate ini, meliputi browser khusus, tiga integrasi PostgreSQL pembatalan/push, dan satu perbandingan lintas checkout untuk payload finansial, CSV, dan cetak. Perbandingan lintas checkout itu merupakan satu skip yang juga tercatat pada masing-masing browser standar. Unit dan API terkait memiliki cakupan tersendiri. Staging Render dan soak satu shift berstatus Incomplete. [Regresi Node](https://github.com/mpb-ui/Manna-POS/actions/runs/48727808477) · [Browser standar](https://github.com/mpb-ui/Manna-POS/actions/runs/48727808585) · [Browser PostgreSQL khusus](https://github.com/mpb-ui/Manna-POS/actions/runs/48727803345/job/149789510745)
+
+<details>
+<summary>Daftar 57 skip Node dan cakupan di job lain</summary>
+
+| # | Nama tes | Cakupan di gate |
+| ---: | --- | --- |
+| 1 | Chromium POS rolls changed digits, retargets rapid cart changes and preserves checkout | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 2 | Chromium menguji pengajuan, badge, lock produksi, approval dan hasil di tiga sesi | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 3 | pengaturan menangani tiga kondisi izin dan tampilan counter 99+ di Chromium | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 4 | Approval identitas PostgreSQL menyimpan Rp100.000 sekali dan rollback pengaitan saat gagal | Belum dijalankan, memerlukan `TEST_CANCELLATION_IDENTITY_DATABASE_URL` |
+| 5 | approval PostgreSQL atomik dan indeks pulih setelah server baru | Belum dijalankan, memerlukan `TEST_CANCELLATION_DATABASE_URL` |
+| 6 | Review pembatalan responsif, mempertahankan pilihan, dan retry transaksi hanya mengkredit sekali | Lulus Chromium dan WebKit |
+| 7 | perangkat dan outbox PostgreSQL bertahan restart dengan retry terbatas, pencabutan dan deduplikasi | Belum dijalankan, memerlukan `TEST_CANCELLATION_PUSH_DATABASE_URL` |
+| 8 | Owner dan Kasir meninjau perubahan harga tanpa menghapus keranjang, mengulang polling, atau menimpa draft | Lulus Chromium + PostgreSQL khusus |
+| 9 | List dan Kanban menyinkronkan Antrian Design serta Layout tanpa reload | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 10 | Chromium mengelola bahan DTF di Master Data dan memisahkan dua produk di POS | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 11 | POS and server agree on package tiers, mixed XXL and separate products in desktop and mobile Chromium | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 12 | Harga grosir Finishing mengikuti tingkat tersimpan dan memakai tampilan harga Produk | Lulus Chromium dan WebKit |
+| 13 | Master Data mengurutkan tiga tipe, pratinjau langsung, dan katalog Kasir mengikuti refresh | Lulus Chromium dan WebKit |
+| 14 | katalog legacy menampilkan kedua record dan menyimpan kode dari versi saat form dibuka | Lulus Chromium dan WebKit |
+| 15 | klik ganda Status Order membuka Detail yang sama tanpa mengganti pilihan dan filter | Lulus Chromium dan WebKit |
+| 16 | Chromium menuntaskan Testing Mode, Stock Scan saldo aktual, dan Go-Live | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 17 | POS LF menampilkan roll, rotasi, area dan harga yang sama dengan kalkulasi server | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 18 | Lebar 80 px pada Sumber Bahan dan spinner native tetap mendukung bahan desimal | Lulus Chromium dan WebKit |
+| 19 | pickup from List, Kanban and Status Order uses one per-item flow on desktop and mobile | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 20 | Validasi pembayaran melalui form native di Chromium | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 21 | Chromium Barcode POS: registrasi saat OFF, HID global, repricing, dialog, dan cetak A4/A3+ | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 22 | Informasi Produk covers POS configurations, scrolling, cart and catalog refresh | Lulus Chromium dan WebKit |
+| 23 | Sidebar dan Searchbar sesuai Figma pada tujuh viewport dan mempertahankan navigasi, barcode, dan akses kategori | Lulus Chromium dan WebKit |
+| 24 | POS anchors the committed cart row and retains one successful scan highlight through rapid work and checkout | Lulus Chromium |
+| 25 | POS menyamakan Laminating HVS dan AP150 dari Master Data, serta menandai tarif grosir yang berlaku | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 26 | Outdoor dan Large Format menjaga pilihan kaidah khusus, jumlah manual, dan hasil ukuran | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 27 | Edit Pesanan memulihkan beberapa Laminating lama dan menjaga snapshot cetak hingga pengguna memilih pengganti | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 28 | Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 29 | dimensi, tipografi, dan interaksi seluruh kartu POS konsisten pada enam viewport | Lulus Chromium dan WebKit |
+| 30 | Informasi Produk dan POS mengikuti pilihan Design di desktop, mobile, dan sesi kasir lain | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 31 | Urutan Produk Terlaris tampil lintas sesi, pulih setelah promo WITA dan mempertahankan keranjang | Lulus Chromium dan WebKit |
+| 32 | Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa kehilangan Ringkasan Pesanan | Lulus Chromium dan WebKit |
+| 33 | urutan A3 mengatur dropdown dan Sering Dipilih dengan anggota dan varian yang sama | Lulus Chromium dan WebKit |
+| 34 | dua kartu dengan ID legacy yang sama tetap terlihat dan pengurutan ambigu ditolak | Lulus Chromium dan WebKit |
+| 35 | Chromium menyimpan perubahan nama Varian Bahan dan membacanya kembali di Edit Produk serta POS | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 36 | Chromium memisahkan katalog A3 dan menyediakan finishing Bontak berdasarkan kategori | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 37 | Chromium menampilkan harga setiap pilihan produk satu tingkat dan mempertahankan harga Produk Satuan | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 38 | Grosir jumlah tetap satu baris dan mempertahankan angka ribuan serta perhitungan POS | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 39 | Salin rentang grosir mempertahankan jumlah dan harga terpisah untuk varian dan kombinasi | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 40 | Grosir m² dan meter lari menjaga presisi desimal dan draft saat dasar berganti | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 41 | Project Management synchronizes three browser sessions with focused edits, recovery and per-item pickup | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 42 | Laporan memakai workspace responsif, label Pajak sebaris, dan header tetap sejajar saat scroll | Lulus Chromium dan WebKit |
+| 43 | pilihan, pembatalan, DP, PO, filter, pagination dan izin Laporan terjaga | Lulus Chromium dan WebKit |
+| 44 | baseline dan kandidat memiliki payload finansial, CSV, dan konten Print yang identik | Belum dijalankan, memerlukan browser dan `TEST_REPORTS_BASELINE` |
+| 45 | label eceran mendukung preset, ukuran desimal, validasi batch dan cetak skala fisik | Lulus Chromium dan WebKit |
+| 46 | POS roll prices, sticky footer, cart edit and draft review agree with the API on desktop and mobile | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 47 | POS Sticker A3+ memakai media tetap di desktop dan mobile serta memulihkan edit keranjang dan draft | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 48 | 247 SKU terurut, filter dan scroll bertahan saat saldo serta pengaturan stok disimpan | Lulus Chromium dan WebKit |
+| 49 | saldo awal mempertahankan pencarian, kategori, anchor terdekat, dan akses per akun | Lulus Chromium dan WebKit |
+| 50 | sinkronisasi dua tab mengabaikan respons lama dan menunda refresh selama form opname terbuka | Lulus Chromium dan WebKit |
+| 51 | refresh gagal setelah simpan dapat dimuat ulang tanpa mengirim ulang mutasi | Lulus Chromium dan WebKit |
+| 52 | header mengikuti scroll vertikal dan horizontal pada laptop serta mobile | Lulus Chromium dan WebKit |
+| 53 | Mutasi Stok memuat hasil dan mempertahankan ketiga filter tanpa menimpa Daftar Bahan | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 54 | Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, and print | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 55 | Stock Scan langsung aktif dan memindahkan daftar yang sama setelah enam SKU | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 56 | Stock Scan menyelesaikan antrean HID tanpa menggandakan pembacaan atau mengubah stok sebelum konfirmasi | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+| 57 | Chromium global toast, native dialog layering and transaction feedback | Belum dijalankan, memerlukan browser yang dikonfigurasi |
+
+</details>
+
+### Keputusan rilis dan rollback
+
+**No-Go** sampai fixture yang mewakili produksi dapat disusun dari metadata agregat dan menyelesaikan startup serta workload campuran yang lebih panjang di bawah batas yang sama. Uji ulang perlu mencatat margin peak, retensi memori antarsiklus, dan pengulangan p95 bootstrap. Bukti saat ini mencakup skala sintetis sampai 5.000 histori untuk workload lengkap. Pada batas 10.000–50.000, biaya hidrasi dan mutasi state penuh membatasi kapasitas. Pekerjaan lanjutan yang terpisah dapat memprofilkan dan membatasi alokasi di startup serta write, kemudian menilai invalidasi per domain dengan bukti konsistensi. Rekomendasi ini memakai plan 512 MiB yang berlaku.
+
+Setelah ada persetujuan deployment di kemudian hari, verifikasi deploy terakhir yang sehat dan artefaknya sebelum menyentuh `main`, karena merge memicu Auto Deploy. Pantau startup, health, OOM/restart, latensi, dan headroom selama operasi normal. Jika ada regresi, gunakan Rollback dari Render Dashboard ke deploy sehat yang telah diverifikasi, `737e37d` pada saat gate ini. Periksa status Auto Deploy sesudah rollback Dashboard. Selaraskan kembali `main` dengan revert perubahan aplikasi melalui PR dan ulangi smoke test untuk cart, harga, stok, dan sesi sebelum mengaktifkan Auto Deploy. Phase 2A hanya memerlukan rollback kode aplikasi. [Dokumentasi rollback Render](https://render.com/docs/rollbacks)
+
+| Tahap | Status |
+| --- | --- |
+| Implementasi | Siap review di PR #130, dengan perbaikan proyeksi A3 |
+| Automated Testing | CI lulus pada runtime yang diuji, dengan skip tercatat |
+| Performance Benchmark | Warm lulus. Mixed lulus 1.000 dan 5.000. Skala 10.000, 25.000, dan 50.000 Failed |
+| Skala produksi dan soak | Incomplete |
+| Staging Render | Incomplete |
+| Owner Review | Menunggu keputusan akhir |
+| Merge | Pending |
+| Production Deployment | No-Go |
+| Production Verification | Pending |
+
+## Laporan implementasi awal
+
+Bagian setelah ini merekam hasil implementasi dan benchmark awal. Keputusan rilis memakai Production Readiness Gate di atas.
+
 ## Executive Summary
 
 Phase 2A memperpendek jalur baca Cart / Order Check, review cart, refresh katalog, dan bootstrap POS. PostgreSQL mengirim proyeksi katalog, stok, dan order yang dibutuhkan. Request dengan versi snapshot yang sama memakai cache tervalidasi. Server tetap memeriksa izin, menghitung harga, dan memvalidasi stok. Penyimpanan draft dan pembayaran tetap memvalidasi transaksi di bawah row lock.
