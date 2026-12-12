@@ -588,6 +588,22 @@ test('PostgreSQL bounded writes preserve atomic checkout, cash replay, stock, ca
   }
   assert.deepEqual((await store.readRevisionSnapshot(['depositLedger'])).data.depositLedger, beforeFailure.data.depositLedger);
 
+  // An optional reference checkout rehearses an application-only rollback
+  // using the same isolated schema after the candidate has accepted writes.
+  const referenceSource = process.env.TEST_PHASE2A2_ROLLBACK_SOURCE;
+  if (referenceSource) {
+    const restored = await startStockTestServer(t, { cwd: referenceSource, databaseUrl: url });
+    const previous = await stockTestLogin(restored);
+    const historical = await previous.ok('/api/order-history/' + ackOrder.id);
+    assert.equal(historical.code, ackOrder.code);
+    assert.equal(historical.paidAmount, ackOrder.total);
+    assert.equal((await previous.ok('/api/orders/' + ackOrder.id + '/cash-receipts')).length, 1);
+    const balances = (await previous.ok('/api/stock-balances')).inventory;
+    assert.equal(balances.find(row => row.sku === material.sku).quantity, writes[0].stock.quantity);
+    const next = await previous.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-rollback-create' });
+    assert.ok(![firstOrder.code, other.code, ackOrder.code, cancelOrder.code].includes(next.code));
+  }
+
   const operator = await owner.ok('/api/users', 'POST', { name: 'QA Revoked', username: 'qa-revoked', pin: '5678', role: 'CASHIER' });
   const blocker = await store.pool.connect();
   try {
