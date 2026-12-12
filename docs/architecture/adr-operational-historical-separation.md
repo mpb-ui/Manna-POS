@@ -44,4 +44,4 @@ Prototipe menempatkan tujuh koleksi pada `perf_history.records` dan menyisakan s
 
 ## Keputusan
 
-Terapkan gate pada laporan studi. Pertahankan A sebagai control, B sebagai kandidat terukur dan C sebagai alternatif jika lock atau penulisan lintas domain yang tersisa tetap dominan. Persetujuan Owner diperlukan untuk menentukan pilihan schema permanen. [Bukti dan keputusan](../performance/phase-2a3.md)
+Usulkan B sebagai arah desain berikutnya. Layout ini menyelesaikan 437 slot penyimpanan sampai 100.000 histori sintetis dan memulihkan arsip sampai skala itu. A mencapai batas representasi JSONB pada bentuk fixture 100.000. Pada B, pertumbuhan p95 payment, quote dan board masih melampaui target 2×, dan satu slot terlewat pada 250.000. A tetap menjadi pembanding. Pertimbangkan C secara bertahap bila pemindahan order saja menyisakan bottleneck di ledger, saldo atau laporan. Routing lengkap, skala produksi, sizing PostgreSQL dan rollback yang kompatibel dengan storage split merupakan gate sebelum persetujuan schema permanen atau rilis. [Bukti dan keputusan](../performance/phase-2a3.md)
