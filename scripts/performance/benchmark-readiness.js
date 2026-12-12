@@ -9,15 +9,21 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { withRuntimeFixture } from './split-fixture.js';
 import { withFixture } from './fixture-database.js';
 import { args, databaseTarget, get, integer, saveReport, sampleStats, root } from './support.js';
 import { runReadinessWorkload, summarizeRequests } from './readiness-workload.js';
 
 const options = args();
 const coverage = options.coverage || 'phase-2a1';
+const runtimeSplitComparison = options['runtime-comparison'] === 'yes';
+const storage = options.storage || 'legacy';
+assert.ok(['legacy', 'split'].includes(storage) && (runtimeSplitComparison || storage === 'legacy'),
+  'Use --runtime-comparison yes to test split storage.');
+
 assert.ok(['phase-2a1', 'extended'].includes(coverage), 'Use --coverage phase-2a1 or extended.');
 const duration = {
-  coverage,
+  coverage, runtimeSplitComparison,
   masterSamples: integer(options['master-samples'], 0, 0, 100),
   mixedSeconds: integer(options.seconds, 180, 18, 43_200),
   writeIntervalSeconds: integer(options['write-interval'], 18, 18, 600),
@@ -246,7 +252,7 @@ async function assess(url, dataset) {
   assert.equal((await git('ls-files', '--others', '--exclude-standard', '--', ...files)).trim(), '');
   const name = 'manna-readiness-' + randomBytes(6).toString('hex');
   const port = await openPort(), origin = 'http://127.0.0.1:' + port;
-  const report = { appCommit: sha, image: appImage, dataset: dataset.config, counts: dataset.counts,
+  const report = { appCommit: sha, storageMode: storage, image: appImage, dataset: dataset.config, counts: dataset.counts,
     postgres: dataset.postgres, fixtureBytes: dataset.jsonBytes, storage: dataset.storage,
     limits: { memoryMiB, cpu: cpuLimit }, schedule: duration,
     assertions: {}, events: [], phases: { startup: { startAt: Date.now() } } };
@@ -254,7 +260,8 @@ async function assess(url, dataset) {
     '--memory-swap', memoryFlag, '--cpus', String(cpuLimit), '--restart', 'no',
     '--workdir', '/app', '--mount', 'type=bind,source=' + application + ',target=/app,readonly',
     '--mount', 'type=bind,source=' + probe + ',target=/readiness-probe.mjs,readonly',
-    '--env', 'TZ=Asia/Makassar', '--env', 'NODE_ENV=production', '--env', 'PORT=' + port,
+    '--env', 'TZ=Asia/Makassar', '--env', 'NODE_ENV=' + (runtimeSplitComparison ? 'test' : 'production'),
+    '--env', 'MANNA_STORAGE_MODE=' + storage, '--env', 'MANNA_PERF_ISOLATED=1', '--env', 'PORT=' + port,
     '--env', 'DATABASE_URL=' + url, '--env', 'APP_ORIGIN=' + origin,
     '--env', 'APP_PIN=4321', '--env', 'SESSION_SECRET=' + randomBytes(32).toString('hex'),
     '--env', 'READINESS_REPEAT_BACKUP=' + (coverage === 'extended' ? '1' : '0'),
@@ -303,10 +310,14 @@ async function assess(url, dataset) {
   const a = report.assertions;
   const finished = report.summary.mixed.operations;
   const regression = [a.permissionDenied, a.orders?.reconciled, a.stock?.manual, a.stock?.retail, a.deposit, a.cash, a.invoiceUnique].some(v => v === false);
-  const failed = report.container.oomKilled || report.observations.heapFatal || report.container.restarts ||
+  const missed = Object.fromEntries(Object.entries(report.scheduleRequired || {})
+    .map(([name, planned]) => [name, Math.max(0, planned - (finished[name]?.attempted ?? 0))]));
+  if (runtimeSplitComparison) report.missed = missed;
+  const failed = Object.values(missed).some(Boolean) || report.container.oomKilled || report.observations.heapFatal || report.container.restarts ||
     (!report.container.running && report.container.exitCode !== 0) || report.events.some(row => row.status !== 'ok') || regression;
   const required = ['cart', 'cart-edit', 'bootstrap', 'order-create', 'order-edit', 'payment', 'project-status', 'pic', 'stock', 'master-edit', 'post-commit-price'];
   if (coverage === 'extended') required.push('login', 'customer', 'report', 'deposit', 'backup');
+  if (runtimeSplitComparison) required.push('invoice-lookup', 'customer-suggestions');
   const complete = report.startup.ready && report.summary.verifiedLimit && !report.workloadError &&
     required.every(name => finished[name]?.succeeded > 0) && Object.keys(report.proof || {}).length === 3 &&
     a.permissionDenied && a.orders?.reconciled && a.stock?.manual && a.stock?.retail &&
@@ -318,9 +329,10 @@ async function assess(url, dataset) {
 databaseTarget();
 let report;
 try {
-  report = await withFixture({ ...options, jobs: options.jobs || '64' }, assess);
+  const fixture = runtimeSplitComparison ? withRuntimeFixture : withFixture;
+  report = await fixture({ ...options, storage, jobs: options.jobs || '64' }, assess);
 } catch (error) {
-  report = { status: 'Incomplete', expectedOrders: options.orders, limits: { memoryMiB, cpu: cpuLimit },
+  report = { status: 'Incomplete', storageMode: storage, expectedOrders: options.orders, limits: { memoryMiB, cpu: cpuLimit },
     workloadStarted: false, setupError: error.code || error.name };
 }
 await saveReport('pos-readiness', options, report);

@@ -1,3 +1,4 @@
+import { splitRealtime } from './lib/split-realtime.js';
 import { measurePerformance, performanceMiddleware } from './lib/performance-profile.js';
 import { registerDataSync, userRevision, serveApp, catalogRecordVersions } from './lib/data-sync-routes.js';
 import { cancellationView, createCancellationIndex, registerCancellationRoutes } from './lib/cancellation-requests.js';
@@ -48,7 +49,7 @@ import { registerAssistanceRoutes } from "./lib/assistance-routes.js";
 import { workflowSnapshot, checklistForOrder } from "./lib/order-assistance.js";
 import { FILE_READINESS, completeness, cancelled, paymentHistoryVisible, canCancelOrder, witaDay } from "./public/order-rules.js";
 import { assetReport } from "./lib/assets.js";
-import { aggregateReport } from "./lib/reports.js";
+import { aggregateReport, reportRange } from "./lib/reports.js";
 import { normalizeFinishingTiers, validateFinishingSource } from "./public/finishing-pricing.js";
 import { registerPayrollRoutes } from "./lib/payroll-routes.js";
 import crypto from "node:crypto";
@@ -258,7 +259,9 @@ app.get('/api/bootstrap', async (req, res, next) => {
   try {
     const view = ['pos', 'projects', 'stock', 'master', 'reports', 'order-history', 'employees'].includes(req.query.view) ? req.query.view : 'full';
     const snapshot = view === 'pos' ? await store.readPosSnapshot('bootstrap')
-      : view === 'master' ? await store.readMasterSnapshot() : await store.readRevisionSnapshot();
+      : view === 'master' ? await store.readMasterSnapshot()
+      : store.split && view !== 'full' ? await store.readSplitBootstrap({ stock: view === 'stock' })
+      : await store.readRevisionSnapshot();
     const { data: state, meta, stockMovementCount = state.stockMovements.length } = snapshot;
     measurePerformance('order_normalization', () => state.orders.forEach(normalizeOrder));
     const permissions = effectivePermissions(req.user);
@@ -307,7 +310,7 @@ registerAssistanceRoutes(app, store, { activity, audit, normalizeOrder, catalogD
 
 app.post("/api/catalog-options/:kind", requirePermission("master.products"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'catalog' }, (state) => {
       const kind = req.params.kind;
       const label = text(req.body.label);
       if (!label) throw new Error("Nama pilihan wajib diisi");
@@ -350,7 +353,7 @@ app.post("/api/catalog-options/:kind", requirePermission("master.products"), asy
 });
 
 app.put("/api/category-order", requireCatalogAdmin, async (req, res, next) => {
-  try { res.json(await store.mutate((state) => {
+  try { res.json(await store.mutateScoped({ kind: 'catalog' }, (state) => {
     reorderCategories(state, req.body.categories);
     audit(state, req.user, "CATEGORY_ORDER", "Mengatur urutan tab kategori POS");
     return state.catalogOptions;
@@ -358,7 +361,7 @@ app.put("/api/category-order", requireCatalogAdmin, async (req, res, next) => {
 });
 
 app.post("/api/categories/:kind", requireCatalogAdmin, async (req, res, next) => {
-  try { res.status(201).json(await store.mutate((state) => {
+  try { res.status(201).json(await store.mutateScoped({ kind: 'catalog' }, (state) => {
     const name = addCategory(state, req.params.kind, req.body.name);
     audit(state, req.user, "CATEGORY_CREATE", `Menambahkan kategori ${name}`, { kind: req.params.kind });
     return { name, options: state.catalogOptions };
@@ -366,7 +369,7 @@ app.post("/api/categories/:kind", requireCatalogAdmin, async (req, res, next) =>
 });
 
 app.put("/api/categories/:kind/:name", requireCatalogAdmin, async (req, res, next) => {
-  try { res.json(await store.mutate((state) => {
+  try { res.json(await store.mutateScoped({ kind: 'catalog' }, (state) => {
     const rename = () => renameCategory(state, req.params.kind, req.params.name, req.body.name);
     const name = req.params.kind === "products" ? retainProductDisplayOrder(state, rename) : rename();
     audit(state, req.user, "CATEGORY_UPDATE", `Mengubah kategori ${req.params.name} menjadi ${name}`, { kind: req.params.kind });
@@ -375,7 +378,7 @@ app.put("/api/categories/:kind/:name", requireCatalogAdmin, async (req, res, nex
 });
 
 app.delete("/api/categories/:kind/:name", requireCatalogAdmin, async (req, res, next) => {
-  try { res.json(await store.mutate((state) => {
+  try { res.json(await store.mutateScoped({ kind: 'catalog' }, (state) => {
     const remove = () => deleteCategory(state, req.params.kind, req.params.name, req.body?.replacement);
     if (req.params.kind === "products") retainProductDisplayOrder(state, remove);
     else remove();
@@ -385,7 +388,7 @@ app.delete("/api/categories/:kind/:name", requireCatalogAdmin, async (req, res, 
 });
 
 app.post("/api/pics", requireCatalogAdmin, async (req, res, next) => {
-  try { res.status(201).json(await store.mutate((state) => {
+  try { res.status(201).json(await store.mutateScoped({ kind: 'catalog' }, (state) => {
     const pic = savePic(state, req.body.name);
     audit(state, req.user, "PIC_CREATE", `Menambahkan PIC ${pic.name}`, { picId: pic.id });
     return pic;
@@ -393,7 +396,7 @@ app.post("/api/pics", requireCatalogAdmin, async (req, res, next) => {
 });
 
 app.put("/api/pics/:id", requireCatalogAdmin, async (req, res, next) => {
-  try { res.json(await store.mutate((state) => {
+  try { res.json(await store.mutateScoped({ kind: 'catalog' }, (state) => {
     const pic = savePic(state, req.body.name, req.params.id);
     audit(state, req.user, "PIC_UPDATE", `Memperbarui PIC ${pic.name}`, { picId: pic.id });
     return pic;
@@ -401,7 +404,7 @@ app.put("/api/pics/:id", requireCatalogAdmin, async (req, res, next) => {
 });
 
 app.delete("/api/pics/:id", requireCatalogAdmin, async (req, res, next) => {
-  try { res.json(await store.mutate((state) => {
+  try { res.json(await store.mutateScoped({ kind: 'catalog' }, (state) => {
     deletePic(state, req.params.id);
     audit(state, req.user, "PIC_DELETE", "Menghapus PIC dari pilihan penugasan baru", { picId: req.params.id });
     return { ok: true };
@@ -448,7 +451,7 @@ function recordMaterialCount(state, material, stock, setup, user, timestamp) {
 
 app.post("/api/materials", requirePermission("master.materials"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'catalog' }, (state) => {
       const name = text(req.body.name); const sku = text(req.body.sku).toUpperCase();
       if (!name || !sku || !text(req.body.unit)) throw new Error("Nama, SKU, dan satuan bahan wajib diisi");
       if (!state.catalogOptions.materialCategories.includes(text(req.body.category) || "Lainnya")) throw new Error("Pilih kategori bahan yang tersedia");
@@ -469,7 +472,7 @@ app.post("/api/materials", requirePermission("master.materials"), async (req, re
 
 app.put("/api/materials/:id", requirePermission("master.materials"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'catalog' }, (state) => {
       const material = state.materials.find((item) => item.id === req.params.id && !item.deletedAt);
       if (!material) throw new Error("Bahan tidak ditemukan");
       const stockMethod = req.body.stockMethod ?? material.stockMethod;
@@ -512,7 +515,7 @@ app.put("/api/materials/:id", requirePermission("master.materials"), async (req,
 
 app.post("/api/finishings", requirePermission("master.finishings"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'catalog' }, (state) => {
       const name = text(req.body.name); const code = text(req.body.code).toUpperCase();
       const categories = [...new Set(req.body.categories || [])].map(text).filter(Boolean);
       if (!name || !code || !categories.length) throw new Error("Nama, kode, dan minimal satu kategori finishing wajib diisi");
@@ -535,7 +538,7 @@ app.put("/api/finishings/display-order", requirePermission("master.finishings"),
       return res.status(428).json({ error: 'Muat ulang Master Data sebelum menyimpan urutan finishing.' });
     }
     const record = { collection: 'finishings', id: 'display-order' };
-    const result = await store.mutate(state => {
+    const result = await store.mutateScoped({ kind: 'catalog' }, state => {
       assertEditableVersion(state, { ...record, expected });
       const previous = finishingDisplayOrder(state.finishings, state.finishingDisplayOrder);
       const requested = req.body?.groups;
@@ -567,7 +570,7 @@ app.put("/api/finishings/:id", requirePermission("master.finishings"), async (re
     if (originalCode !== undefined && typeof originalCode !== 'string') return res.status(400).json({ error: 'Kode awal finishing tidak valid.' });
     if (originalCode !== undefined && !expected) return res.status(428).json({ error: 'Buka kembali Edit Finishing untuk memuat versi record.' });
     const selector = { collection: 'finishings', id: req.params.id, code: originalCode };
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'catalog' }, (state) => {
       const matches = finishingRecords(state.finishings, selector);
       if (matches.length > 1) throw Object.assign(new Error('ID finishing dipakai lebih dari satu record. Pilih record berdasarkan kode dari Master Data.'), { status: 409, code: 'AMBIGUOUS_FINISHING_ID' });
       const [finishing] = matches;
@@ -601,7 +604,7 @@ app.put("/api/finishings/:id", requirePermission("master.finishings"), async (re
 
 app.post("/api/machines", requirePermission("master.machines"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'catalog' }, (state) => {
       const name = text(req.body.name); const code = text(req.body.code).toUpperCase();
       if (!name || !code) throw new Error("Nama dan kode mesin wajib diisi");
       unique(state, "machines", "name", name);
@@ -614,7 +617,7 @@ app.post("/api/machines", requirePermission("master.machines"), async (req, res,
 
 app.put("/api/machines/:id", requirePermission("master.machines"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'catalog' }, (state) => {
       const machine = state.machines.find((item) => item.id === req.params.id && !item.deletedAt);
       if (!machine) throw new Error("Mesin tidak ditemukan");
       const name = text(req.body.name); const code = text(req.body.code).toUpperCase();
@@ -835,7 +838,7 @@ function productForWrite(state, id, label = "Produk") {
 }
 
 app.post("/api/products", requirePermission("master.products"), async (req, res, next) => {
-  try { const result = await store.mutate((state) => { const product = saveProduct(state, req.body); syncRetailProductStock(state, product); audit(state, req.user, "PRODUCT_CREATE", `Menambahkan produk ${product.name}`, { productId: product.id, price: product.price }); return product; }); res.status(201).json(result); } catch (error) { next(error); }
+  try { const result = await store.mutateScoped({ kind: 'catalog' }, (state) => { const product = saveProduct(state, req.body); syncRetailProductStock(state, product); audit(state, req.user, "PRODUCT_CREATE", `Menambahkan produk ${product.name}`, { productId: product.id, price: product.price }); return product; }); res.status(201).json(result); } catch (error) { next(error); }
 });
 app.put("/api/products/:id", requirePermission("master.products"), async (req, res, next) => {
   try { const result = await store.mutateOperational({ kind: 'catalog' }, (state) => { const product = productForWrite(state, req.params.id); const beforePrice = product.price; const previousSku = product.sku; const saved = saveProduct(state, req.body, product); syncRetailProductStock(state, saved, previousSku); audit(state, req.user, "PRODUCT_UPDATE", `Memperbarui produk ${saved.name}`, { productId: saved.id, beforePrice, price: saved.price }); return saved; }); res.json(result); } catch (error) { next(error); }
@@ -843,7 +846,7 @@ app.put("/api/products/:id", requirePermission("master.products"), async (req, r
 
 app.put("/api/products/:id/dtf-packages", requirePermission("master.products"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'catalog' }, (state) => {
       const product = productForWrite(state, req.params.id, "Produk sablon");
       if (!product.dtfShirt) throw new Error("Produk sablon tidak ditemukan");
       const active = req.body.active === undefined ? product.active !== false : req.body.active === true;
@@ -936,7 +939,10 @@ app.post("/api/orders", requirePermission("pos.create"), async (req, res, next) 
       return order;
     };
     const { customerId, requestId, cartGuard } = req.body;
-    const result = typeof customerId === 'string' && customerId && (!requestId || typeof requestId === 'string')
+    const result = store.split
+      ? await store.mutateScoped({ kind: 'create', creatorId: req.user.id, requestId,
+        reservations: cartGuard === true, customerQuery: customerId ? null : req.body }, update)
+      : typeof customerId === 'string' && customerId && (!requestId || typeof requestId === 'string')
       ? await store.mutateOperational({ kind: 'create', creatorId: req.user.id, requestId: requestId || null, trackedQuote: cartGuard === true }, update)
       : await store.mutate(update);
     res.status(201).json(sanitizeOrder(result, req.user));
@@ -983,7 +989,10 @@ app.put("/api/orders/:id", requirePermission("pos.edit"), async (req, res, next)
       audit(state, req.user, "ORDER_UPDATE", `Memperbarui draft ${order.code}`, { orderId: order.id });
       return order;
     };
-    const result = typeof req.body.customerId === 'string' && req.body.customerId
+    const result = store.split
+      ? await store.mutateScoped({ kind: 'edit', orderId: req.params.id,
+        reservations: req.body.cartGuard === true, customerQuery: req.body.customerId ? null : req.body }, update)
+      : typeof req.body.customerId === 'string' && req.body.customerId
       ? await store.mutateOperational({ kind: 'edit', orderId: req.params.id, trackedQuote: req.body.cartGuard === true }, update)
       : await store.mutate(update);
     res.json(sanitizeOrder(result, req.user));
@@ -1073,7 +1082,10 @@ app.post("/api/orders/:id/payments", requirePermission("pos.payment"), async (re
     const bounded = type !== 'PO' && String(method || '').trim().toUpperCase() === 'TUNAI' &&
       (!customerId || typeof customerId === 'string') && !Number(depositAmount) && !reference && excessAction !== 'DEPOSIT' &&
       (!requestId || typeof requestId === 'string');
-    const result = bounded
+    const result = store.split
+      ? await store.mutateScoped({ kind: 'payment', orderId: req.params.id, requestId, customerId,
+        reference: String(reference || '').trim(), method: String(method || '').trim().toUpperCase(), reservations: true }, update)
+      : bounded
       ? await store.mutateOperational({ kind: 'cash-payment', orderId: req.params.id, requestId: requestId || null, customerId }, update)
       : await store.mutate(update);
     res.json(sanitizeOrder(result, req.user));
@@ -1085,7 +1097,7 @@ app.post(['/api/orders/:id/cancel','/api/reports/orders/:id/cancel'], async (req
   const correction = req.path.startsWith('/api/reports/');
   if(correction && (req.user.role!=='OWNER' || !hasPermission(req.user,'reports.view') || !hasPermission(req.user,'reports.money') || !hasPermission(req.user,'orders.view') || !hasPermission(req.user,'deposit.manage')))return res.status(403).json({error:'Hanya Owner yang dapat membatalkan transaksi untuk koreksi administratif dari Laporan'});
   try {
-    const result = await store.mutate(state => {
+    const result = await store.mutateScoped({ kind: 'cancel', orderId: req.params.id, requestId: req.body.requestId, customerId: req.body.customerId }, state => {
       const order = state.orders.find(order => order.id === req.params.id);
       if (!order || !orderVisibleToUser(order, req.user)) throw Object.assign(new Error("Pesanan tidak ditemukan"), { status: 404 });
       normalizeOrder(order);
@@ -1113,7 +1125,7 @@ app.post(['/api/orders/:id/cancel','/api/reports/orders/:id/cancel'], async (req
 });
 app.get('/api/orders/:id/cash-receipts',requirePermission('pos.payment'),async(req,res,next)=>{
   if(!paymentHistoryVisible(req.user.role))return res.status(403).json({error:'Riwayat pembayaran hanya tersedia untuk Owner, Manager, dan Kasir'});
-  try{const state=await store.read();if(!state.orders.some(o=>o.id===req.params.id))throw new Error('Pesanan tidak ditemukan');res.json((state.cashReceipts || []).filter(r=>r.orderId===req.params.id));}catch(error){next(error);}
+  try{const state=await store.readOrderState(req.params.id, ['cashReceipts']);if(!state.orders.some(o=>o.id===req.params.id))throw new Error('Pesanan tidak ditemukan');res.json((state.cashReceipts || []).filter(r=>r.orderId===req.params.id));}catch(error){next(error);}
 });
 
 app.patch("/api/orders/:id/deadline", async (req, res, next) => {
@@ -1122,7 +1134,7 @@ app.patch("/api/orders/:id/deadline", async (req, res, next) => {
     const value = req.body.deadline;
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) || !Number.isFinite(Date.parse(value))) throw new Error("Tanggal dan jam deadline tidak valid");
     const deadline = new Date(value).toISOString();
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'order', orderId: req.params.id }, (state) => {
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order || !orderVisibleToUser(order, req.user)) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
@@ -1178,7 +1190,7 @@ app.patch("/api/orders/:id/status", async (req, res, next) => {
   }
   if (!canRequestStatus(req.user, req.body.status)) return res.status(403).json({ error: "Anda tidak memiliki akses mengubah status ini" });
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'order', orderId: req.params.id }, (state) => {
       const order = state.orders.find((item) => item.id === req.params.id);
       if (!order) throw new Error("Pesanan tidak ditemukan");
       normalizeOrder(order);
@@ -1222,9 +1234,7 @@ app.get("/api/stock-movements", requirePermission("stock.view"), async (req, res
       return res.status(400).json({ error: "Pilih satu kategori dan masukkan satu pencarian" });
     }
     const canViewOrders = hasPermission(req.user, "orders.view");
-    const keys = ["materials", "inventory", "stockMovements", "catalogOptions"];
-    if (canViewOrders) keys.push("orders");
-    const { data } = await store.readRevisionSnapshot(keys);
+    const data = await store.readStockMovementState({ start: date === undefined ? undefined : start, canViewOrders });
     const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 15));
     const stockMovements = filterStockMovements(data, { start: date === undefined ? undefined : start, category, search });
@@ -1240,7 +1250,7 @@ app.get("/api/stock-movements", requirePermission("stock.view"), async (req, res
 
 app.post("/api/inventory/:sku/count", requirePermission("stock.view"), requirePermission("stock.adjust"), async (req, res, next) => {
   try {
-    const result = await store.mutate(state => {
+    const result = await store.mutateScoped({ kind: 'stock', requestId: req.body.requestId, reservations: true }, state => {
       assertStockWritable(state);
       const stock = state.inventory.find(item => item.sku === req.params.sku);
       const material = state.materials.find(item => item.id === stock?.materialId && !item.deletedAt);
@@ -1293,7 +1303,9 @@ app.patch("/api/inventory/:sku", requirePermission("stock.adjust"), async (req, 
       return result;
     };
     const { requestId, reversalOf } = req.body;
-    const result = !reversalOf && (!requestId || typeof requestId === 'string')
+    const result = store.split
+      ? await store.mutateScoped({ kind: 'stock', requestId, reversalOf, reservations: true }, update)
+      : !reversalOf && (!requestId || typeof requestId === 'string')
       ? await store.mutateOperational({ kind: 'stock', requestId: requestId || null }, update)
       : await store.mutate(update);
     res.json(result);
@@ -1307,7 +1319,7 @@ function normalizePermissions(values) {
 
 app.post("/api/users", requirePermission("users.manage"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'users' }, (state) => {
       const name = text(req.body.name); const username = text(req.body.username).toLowerCase(); const pin = String(req.body.pin || "");
       const role = ROLE_PRESETS[req.body.role] ? req.body.role : "CASHIER";
       if(req.user.role!=='OWNER')throw Object.assign(new Error("Hanya Owner dapat menambahkan user dan menetapkan PIN"),{status:403});
@@ -1324,7 +1336,7 @@ app.post("/api/users", requirePermission("users.manage"), async (req, res, next)
 
 app.put("/api/users/:id", requirePermission("users.manage"), async (req, res, next) => {
   try {
-    const result = await store.mutate((state) => {
+    const result = await store.mutateScoped({ kind: 'users' }, (state) => {
       const user = state.users.find((item) => item.id === req.params.id && !item.deletedAt); if (!user) throw new Error("User tidak ditemukan");
       const name = text(req.body.name); const username = text(req.body.username).toLowerCase();
       const role = ROLE_PRESETS[req.body.role] ? req.body.role : user.role;
@@ -1367,7 +1379,7 @@ function archiveRecord(state, collection, id, user, action, label) {
 }
 
 app.delete("/api/products/:id", requirePermission("master.products"), async (req, res, next) => {
-  try { res.json(await store.mutate(state => {
+  try { res.json(await store.mutateScoped({ kind: 'catalog' }, state => {
     productForWrite(state, req.params.id);
     return retainProductDisplayOrder(state, () => archiveRecord(state, "products", req.params.id, req.user, "PRODUCT_DELETE", "Produk"));
   })); }
@@ -1376,7 +1388,7 @@ app.delete("/api/products/:id", requirePermission("master.products"), async (req
 
 app.delete("/api/materials/:id", requirePermission("master.materials"), async (req, res, next) => {
   try {
-    res.json(await store.mutate((state) => {
+    res.json(await store.mutateScoped({ kind: 'material-delete' }, (state) => {
       const material = state.materials.find((item) => item.id === req.params.id && !item.deletedAt);
       if (!material) throw new Error("Bahan tidak ditemukan");
       const product = state.products.find((item) => item.active !== false && !item.deletedAt && materialUsedByProduct(item, material.id));
@@ -1396,7 +1408,7 @@ app.delete("/api/materials/:id", requirePermission("master.materials"), async (r
 
 app.delete("/api/finishings/:id", requirePermission("master.finishings"), async (req, res, next) => {
   try {
-    res.json(await store.mutate(state => {
+    res.json(await store.mutateScoped({ kind: 'catalog' }, state => {
       if (finishingRecords(state.finishings, { id: req.params.id }).length > 1) {
         throw Object.assign(new Error('Selesaikan pemetaan ID finishing sebelum mengarsipkan record ini.'), { status: 409, code: 'AMBIGUOUS_FINISHING_ID' });
       }
@@ -1408,7 +1420,7 @@ app.delete("/api/finishings/:id", requirePermission("master.finishings"), async 
 
 app.delete("/api/machines/:id", requirePermission("master.machines"), async (req, res, next) => {
   try {
-    res.json(await store.mutate((state) => {
+    res.json(await store.mutateScoped({ kind: 'catalog' }, (state) => {
       const product = state.products.find((item) => item.active !== false && !item.deletedAt && (item.machineIds || []).includes(req.params.id));
       if (product) throw new Error(`Mesin masih digunakan produk aktif ${product.name}. Ganti mesin produk terlebih dahulu.`);
       return archiveRecord(state, "machines", req.params.id, req.user, "MACHINE_DELETE", "Mesin");
@@ -1418,7 +1430,7 @@ app.delete("/api/machines/:id", requirePermission("master.machines"), async (req
 
 app.delete("/api/users/:id", requirePermission("users.manage"), async (req, res, next) => {
   try {
-    res.json(await store.mutate((state) => {
+    res.json(await store.mutateScoped({ kind: 'users' }, (state) => {
       const user = state.users.find((item) => item.id === req.params.id && !item.deletedAt);
       if (!user) throw new Error("User tidak ditemukan");
       if(req.user.role!=='OWNER'&&user.role==='OWNER')throw Object.assign(new Error('Hanya Owner dapat menghapus akun Owner'),{status:403});
@@ -1434,7 +1446,11 @@ app.delete("/api/users/:id", requirePermission("users.manage"), async (req, res,
 
 
 app.get("/api/reports", requirePermission("reports.view"), async (req, res, next) => {
-  try { const state = await store.read(); res.json(measurePerformance('report', () => aggregateReport(state, req.user, req.query))); } catch (error) { next(error); }
+  try {
+    const range = reportRange(req.query, req.user);
+    const state = await store.readReportState(range);
+    res.json(measurePerformance('report', () => aggregateReport(state, req.user, req.query, range)));
+  } catch (error) { next(error); }
 });
 
 app.get("/vendor/pdf-lib.min.js", (_req, res) => res.sendFile(new URL("./node_modules/pdf-lib/dist/pdf-lib.min.js", import.meta.url).pathname));
@@ -1465,12 +1481,19 @@ await store.initializeStartupOwner(() => {
 await security.init();
 await backups.init();
 await initializeOwnerPinPolicy(store,security.database);
-const [projectState, securityState] = await Promise.all([store.readProjectState(), security.database.read()]);
-projectEvents.commit(projectState);
-projectEvents.sessionsCommitted(securityState.sessions);
-store.onProjectCommit = projectEvents.commit;
-security.database.onSessionsCommitted = projectEvents.sessionsCommitted;
+const realtime = store.split ? splitRealtime(store, projectEvents) : null;
+if (realtime) {
+  await realtime.start();
+  store.onSplitCommit = realtime.committed;
+  security.database.onSplitCommit = realtime.committed;
+} else {
+  const [projectState, securityState] = await Promise.all([store.readProjectState(), security.database.read()]);
+  projectEvents.commit(projectState);
+  projectEvents.sessionsCommitted(securityState.sessions);
+  store.onProjectCommit = projectEvents.commit;
+  security.database.onSessionsCommitted = projectEvents.sessionsCommitted;
+}
 backups.start();
 notificationPush.start();
 const httpServer=app.listen(port, "0.0.0.0", () => console.log(`Manna POS berjalan di port ${port}`));
-for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{backups.stop();projectEvents.close();httpServer.close(async()=>{await notificationPush.stop();if(store.pool)await store.pool.end();process.exit(0);});setTimeout(()=>process.exit(1),25000).unref();});
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{backups.stop();projectEvents.close();httpServer.close(async()=>{await notificationPush.stop();await realtime?.stop();if(store.pool)await store.pool.end();process.exit(0);});setTimeout(()=>process.exit(1),25000).unref();});

@@ -1,0 +1,136 @@
+name: Phase 2A.4 isolated runtime validation
+
+on:
+  push:
+    branches: ['perf/phase-2a4-split-storage-integration']
+    paths:
+      - 'server.js'
+      - 'lib/**'
+      - 'scripts/performance/**'
+      - 'test/**'
+      - '.github/workflows/phase-2a4-runtime.yml'
+      - '.github/workflows/run-split-runtime.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-runtime-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55434:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-runtime-only@127.0.0.1:55434/manna_perf_admin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - run: node --test test/split-runtime-postgres.test.js
+
+  constrained:
+    name: HTTP ${{ matrix.orders }} / PG ${{ matrix.db }}
+    needs: parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - { orders: 1000, db: mid, seconds: 120 }
+          - { orders: 5000, db: mid, seconds: 120 }
+          - { orders: 10000, db: small, seconds: 380 }
+          - { orders: 10000, db: mid, seconds: 380 }
+          - { orders: 10000, db: wide, seconds: 380 }
+          - { orders: 20000, db: mid, seconds: 120 }
+          - { orders: 25000, db: mid, seconds: 380 }
+          - { orders: 25000, db: wide, seconds: 380 }
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-runtime-only@127.0.0.1:55434/manna_perf_admin
+      RUNTIME_ORDERS: ${{ matrix.orders }}
+      RUNTIME_PG_PROFILE: ${{ matrix.db }}
+      RUNTIME_SECONDS: ${{ matrix.seconds }}
+      RUNTIME_ACTIVE: '96'
+      RUNTIME_INTERVAL: '18'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Prepare the exact Phase 2A.2 checkout
+        run: |
+          reference=11ef96f16bd012f5eae8e42ff8e99f19e2e3bdcd
+          git fetch --depth 1 origin "$reference"
+          git worktree add --detach "$RUNNER_TEMP/phase-2a2" "$reference"
+          npm ci --prefix "$RUNNER_TEMP/phase-2a2"
+      - name: Measure both application heads with separate constrained databases
+        run: bash .github/workflows/run-split-runtime.sh pair
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-http-${{ matrix.orders }}-${{ matrix.db }}
+          path: ${{ runner.temp }}/split-runtime
+          retention-days: 90
+
+  more-history:
+    name: HTTP ${{ matrix.orders }} / PG wide
+    needs: constrained
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        orders: [50000, 100000]
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-runtime-only@127.0.0.1:55434/manna_perf_admin
+      RUNTIME_ORDERS: ${{ matrix.orders }}
+      RUNTIME_PG_PROFILE: wide
+      RUNTIME_SECONDS: '120'
+      RUNTIME_ACTIVE: '96'
+      RUNTIME_INTERVAL: '18'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Prepare the exact Phase 2A.2 checkout
+        run: |
+          reference=11ef96f16bd012f5eae8e42ff8e99f19e2e3bdcd
+          git fetch --depth 1 origin "$reference"
+          git worktree add --detach "$RUNNER_TEMP/phase-2a2" "$reference"
+          npm ci --prefix "$RUNNER_TEMP/phase-2a2"
+      - run: bash .github/workflows/run-split-runtime.sh pair
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-http-${{ matrix.orders }}-wide
+          path: ${{ runner.temp }}/split-runtime
+          retention-days: 90
+

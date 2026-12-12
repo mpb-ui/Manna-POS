@@ -28,6 +28,9 @@ async function databaseFixture({legacyLf=false,legacyCustomer=false,legacyInvoic
   if(sql==='BEGIN'){working=structuredClone(state);savedBackups=new Map(backups);}
   else if(sql==='COMMIT'){state=working;working=null;}
   else if(sql==='ROLLBACK'){working=null;backups=savedBackups;}
+  else if (sql.startsWith('SELECT to_regclass')) return { rows: [{ layout: null }] };
+  else if (sql.startsWith('SELECT tag FROM app_state_backups')) return { rows: params[0]
+   .filter(tag => backups.has(tag)).map(tag => ({ tag })) };
   else if(sql.startsWith('SELECT generation FROM app_data_revisions'))return{rows:revisionsInitialized?[{generation:'fixture-generation'}]:[]};
   else if(sql.startsWith('INSERT INTO app_data_revisions'))revisionsInitialized=true;
   else if (sql.includes('AS "revisionsReady"')) {
