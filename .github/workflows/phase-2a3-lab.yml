@@ -1,0 +1,94 @@
+name: Phase 2A.3 isolated PostgreSQL study
+
+on:
+  push:
+    branches: ['perf/phase-2a3-database-architecture-feasibility']
+    paths:
+      - 'scripts/performance/history/**'
+      - '.github/workflows/phase-2a3-lab.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-history-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55434:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-history-only@127.0.0.1:55434/manna_perf_admin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/performance/history/rehearse.js
+
+  pair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - orders: 1000
+            jobs: 64
+            profile: A
+          - orders: 10000
+            jobs: 64
+            profile: A
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-history-only@127.0.0.1:55434/manna_perf_admin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Start isolated PostgreSQL 18
+        run: |
+          docker run -d --name history-postgres --cpus 1 --memory 2g --memory-swap 2g \
+          -e POSTGRES_USER=manna_perf -e POSTGRES_PASSWORD=synthetic-history-only \
+          -e POSTGRES_DB=manna_perf_admin -p 127.0.0.1:55434:5432 postgres:18
+          for attempt in $(seq 1 40); do
+            if docker exec history-postgres pg_isready -U manna_perf -d manna_perf_admin -h 127.0.0.1; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Measure both layouts
+        run: |
+          docker pull node:26.15.0-bookworm-slim
+          node scripts/performance/history/run.js --orders ${{ matrix.orders }} --jobs ${{ matrix.jobs }} \
+            --profile ${{ matrix.profile }} --output "$RUNNER_TEMP/history-pair"
+      - name: Record PostgreSQL resource state
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/history-pair"
+          docker inspect --format 'postgres oom={{.State.OOMKilled}} restart={{.RestartCount}} memory={{.HostConfig.Memory}} cpu={{.HostConfig.NanoCpus}}' history-postgres | tee "$RUNNER_TEMP/history-pair/db-container.txt"
+          docker exec history-postgres sh -c 'cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events /sys/fs/cgroup/cpu.stat' | tee -a "$RUNNER_TEMP/history-pair/db-container.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: history-${{ matrix.orders }}-${{ matrix.jobs }}-${{ matrix.profile }}
+          path: ${{ runner.temp }}/history-pair
+          retention-days: 90
