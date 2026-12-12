@@ -114,3 +114,16 @@ node scripts/performance/benchmark-recovery.js --orders 10000 --jobs 64 \
 ```
 
 Recovery uses a synthetic source and a separate empty database. The restore CLI runs in a 512 MiB and 0.5 vCPU container. Export and verification stages run in the driver process and report its memory as diagnostics. Archive and passphrase are generated locally for the run. Only aggregate results belong in evidence. Preserve the raw JSON in GitHub Actions and record the app SHA from `appCommit` for capacity or `commit` for the recovery harness.
+
+### Additional Phase 2A.2 scenarios
+
+Run Master Data bootstrap with `--master-samples 20` to record an isolated distribution before the workload. To reproduce the separate PostgreSQL `EXPLAIN` scenario, use the dedicated synthetic PostgreSQL service above.
+
+```sh
+node scripts/performance/benchmark-jsonb-profile.js --orders 20000 --jobs 64 \
+  --output evidence/jsonb-20k.json
+```
+
+The one-hour soak uses `--orders 5000 --jobs 208 --seconds 3600 --write-interval 75 --coverage extended`. For three hours use `--orders 5000 --jobs 600 --seconds 10800 --write-interval 75 --coverage extended`. The larger active fixture provides enough eligible Project Management items for the same write interval. Keep the run continuous on one isolated runner.
+
+The recovery harness accepts `--memory-mib 1024 --cpu 0.5` for a separate resource comparison. Set `PERF_POSTGRES_CONTAINER` to the ID of the isolated PostgreSQL container to include its cgroup in the readiness report. The app and database limits are independent.

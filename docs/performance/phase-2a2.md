@@ -4,7 +4,7 @@ PR [#132](https://github.com/mpb-ui/Manna-POS/pull/132) bertumpuk pada `perf/pha
 
 ## 1. Executive Summary
 
-**NO-GO untuk deployment produksi.** Pada 10.000 order historis sintetis, workload inti selesai dengan 174 operasi dan peak cgroup 232,5 MiB, dibanding 512,0 MiB pada pengulangan Phase 2A.1. Pada workload diperluas, peak 441,4 MiB dan latensi tulis masih di luar target. Ulangan inti 20.000 setelah proyeksi board selesai dengan 174 operasi, peak 408,6 MiB dan latensi beberapa detik pada sejumlah mutasi. Hasil lintas ulangan, skala produksi dan soak satu shift belum mendukung deployment.
+**NO-GO untuk deployment produksi.** Pada 10.000 order historis sintetis, workload inti menyelesaikan 174 operasi dengan peak cgroup aplikasi 243,4 MiB, dibanding 512,0 MiB pada pengulangan Phase 2A.1. Workload diperluas menyelesaikan 435 operasi, tetapi peak 448,6 MiB dan sejumlah p95 tulis melewati target. Pada 20.000, workload inti selesai satu kali setelah proyeksi board. Workload diperluas mengalami OOM pada 512 MiB dan melewatkan slot transaksi pada 1 GiB. Soak kontinu satu jam pada 5.000 selesai dengan 2.248 operasi tanpa error, dengan p95 beberapa mutasi masih di atas target.
 
 ## 2. Baseline Findings
 
@@ -118,10 +118,13 @@ Suite PostgreSQL menguji dua instance dengan create/retry, invoice berbeda, pemb
 | 5064 / inti · 3a5432f | 383,5 | 128,5 | 248,1 | 447,3 | — / — | 0 / 0 |
 | 5064 / inti · 9042094 | 189,7 | 322,4 | 169,5 | 253,3 | 27,7 / 5,3 | 0 / 0 |
 | 10064 / inti · 3a5432f | 512,0 | 0,0 | 312,2 | 576,0 | — / — | 0 / 0 |
-| 10064 / inti · 4be20b7 | 232,5 | 279,5 | 168,8 | 290,8 | 30,0 / 5,3 | 0 / 0 |
+| 10064 / inti · b67b989 | 243,4 | 268,6 | 166,4 | 301,0 | 30,1 / 5,2 | 0 / 0 |
 | 10104 / diperluas · 3a5432f | 501,9 | 10,1 | — | 564,8 | — / — | 1 / 0 |
-| 10104 / diperluas · 4be20b7 | 441,4 | 70,6 | 268,5 | 504,6 | 30,7 / 5,4 | 0 / 0 |
+| 10104 / diperluas · b67b989 | 448,6 | 63,4 | 265,6 | 512,3 | 30,3 / 5,4 | 0 / 0 |
 | 20064 / inti · 4be20b7 | 408,6 | 103,4 | 187,0 | 469,2 | 30,4 / 5,8 | 0 / 0 |
+| 20104 / diperluas 512 MiB · 3cdd1c2 | 482,5 | 29,5 | — | 510,4 | — / — | 1 / 0 |
+| 20104 / diperluas 1 GiB · 3cdd1c2 | 830,1 | 193,9 | 334,8 | 888,0 | 32,8 / 6,3 | 0 / 0 |
+| 25064 / inti · 3cdd1c2 | 500,8 | 11,2 | 174,8 | 560,4 | 31,0 / 7,2 | 0 / 0 |
 
 Seluruh angka memori tabel memakai MiB. Target 512 MiB memakai steady ≤358,4 MiB, peak ≤409,6 MiB dan headroom ≥102,4 MiB.
 
@@ -135,8 +138,8 @@ Peak RSS, heap, external, ArrayBuffer dan cgroup ada pada raw report. Cgroup men
 
 | Skenario | Workload | Lock tunggu p50 ms | Kerja terkunci p50 ms | Tulis/revisi bayar p50 ms | Temp GiB | WAL GiB | Waiters / koneksi teramati |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 512 MiB inti 10.000 | Success | 1874,9 | 2603,5 | 1960,9 | 12,4 | 0,69 | 2 / 5 |
-| 512 MiB diperluas 10.000 | Success | 1862,6 | 2553,1 | 1931,5 | 29,8 | 1,74 | 2 / 6 |
+| 512 MiB inti 10.000 | Success | 1.898,6 | 2.009,0 | 1.525,0 | 11,75 | 0,70 | 2 / 5 |
+| 512 MiB diperluas 10.000 | Success | 1.931,6 | 2.117,4 | 1.581,9 | 28,45 | 1,74 | 2 / 5 |
 | 512 MiB inti 20.000 | Success | 1292,3 | 3276,7 | 2690,0 | 26,5 | 1,73 | 2 / 5 |
 | 1 GiB inti 20.000, sebelum board | Success | 1971,4 | 3295,6 | 2697,8 | 30,1 | 1,79 | 3 / 6 |
 | 2 GiB inti 20.000, sebelum board | Failed | 5985,9 | 4052,6 | 3298,7 | 25,1 | 1,44 | 3 / 6 |
@@ -144,6 +147,8 @@ Peak RSS, heap, external, ArrayBuffer dan cgroup ada pada raw report. Cgroup men
 Sampel database interval 5 detik mencakup startup, mixed dan recovery. Temp bytes kumulatif menghitung semua write sementara dan berbeda dari ruang puncak di disk. Di `EXPLAIN (ANALYZE, BUFFERS, WAL)` sintetis 20.000, board lama menulis 8.357 blok sementara (sekitar 65,3 MiB) per query dengan 178,5–220,4 ms. Prototipe JSONPath memberi board setara, 118,8–154,6 ms, dan nol blok sementara. Ini mendasari proyeksi board yang diimplementasikan. Lookup satu order lama 153,2–194,1 ms versus 104,7–139,8 ms pada prototipe JSONPath, dengan output fixture sama. Lookup titik belum diganti karena format ID legacy memerlukan parity terpisah. Mengubah satu timestamp JSONB memerlukan sekitar 17,1 MiB WAL dan 1,26–1,69 detik pada pekerjaan terisolasi. Query write profil digulung balik pada database sintetis. [EXPLAIN, lock dan WAL](https://github.com/mpb-ui/Manna-POS/actions/runs/48815366916)
 
 Backpressure aplikasi dievaluasi sebagai cara menahan alokasi. Serialisasi PostgreSQL sudah mengoordinasikan semua instance. Proyeksi menurunkan tekanan Node tanpa menahan request ringan di antrean aplikasi baru. Tambahan antrean akan memindahkan waktu tunggu dan belum menyelesaikan rewrite, spill atau urutan transaksi lintas instance.
+
+Pada sensitivitas database, PostgreSQL 18 standar pada 256 MiB dan 0,1 vCPU menghasilkan satu `oom_kill` di cgroup dan backend dihentikan dengan sinyal 9. Pengulangan berakhir `ECONNREFUSED` saat setup. Workload aplikasi berstatus Incomplete. Kontrol PostgreSQL tanpa kuota runner menyelesaikan 235 operasi pada aplikasi 512 MiB, dengan peak cgroup PostgreSQL 455,4 MiB dan sekitar 26,1 detik CPU kumulatif. Cgroup database juga mencakup cache file. Distribusi default PostgreSQL runner berbeda dari layanan terkelola Render, sehingga hasil ini membatasi representativitas benchmark dan tidak mengukur kapasitas produksi. [Cgroup PostgreSQL dan OOM setup](https://github.com/mpb-ui/Manna-POS/actions/runs/48819729051) · [Pengulangan kuota database](https://github.com/mpb-ui/Manna-POS/actions/runs/48821089531)
 
 ## 13. Resource Configuration Comparison
 
@@ -165,8 +170,9 @@ Setiap konfigurasi merupakan batas aplikasi eksperimental. B membandingkan tamba
 | --- | --- | --- | --- | --- |
 | 1.000 inti | 2,7 s Phase 2A.1 historis | 4,0 s | 75,2 | 146,0 / 1013010 |
 | 5.000 inti | 8,6 s | 8,6 s | 147,2 | 249,1 / 1013057 |
-| 10.000 inti | 13,2 s | 14,7 s | 225,3 | 511,3 / 1013078 |
+| 10.000 inti | 13,2 s | 12,3 s | 217,1 | 438,0 / 1013078 |
 | 20.000 inti | 25,7 s Phase 2A.1 historis | 18,5 s | 351,3 | 388,5 / 1013118 |
+| 25.000 inti | 25,2 s Phase 2A.1 historis | 33,2 s | 419,6 | 1.313,1 / 1013126 |
 
 Isolasi Master Data pada 10.000 dengan 20 permintaan per versi memberi p50 1217,3 → 382,8 ms dan p95 1290,4 → 438,1 ms. Payload keduanya 1.013.078 byte. Pengukuran isolated memenuhi target bootstrap Master Data ≤1.000 ms. p95 Master Data di bawah workload campuran masih Not Measured. [Master Data terisolasi](https://github.com/mpb-ui/Manna-POS/actions/runs/48817667235)
 
@@ -183,12 +189,15 @@ Startup masih memakai jalur normalisasi lengkap saat marker belum valid atau men
 | 5.000 baseline inti | Success | 131,8 / 1157,8 | 260,2 / 784,6 | 235 / 0 | 0,00% | 0,966 | 383,5 |
 | 5.000 kandidat inti | Success | 13,4 / 194,6 | 91,2 / 124,2 | 235 / 0 | 0,00% | 0,977 | 189,7 |
 | 10.000 baseline inti ulangan | Success | 163,5 / 1378,6 | 212,2 / 1118,3 | 174 / 0 | 0,00% | 0,967 | 512,0 |
-| 10.000 kandidat inti | Success | 242,5 / 299,5 | 230,8 / 296,0 | 174 / 0 | 0,00% | 0,967 | 232,5 |
+| 10.000 kandidat inti final runtime | Success | 174,5 / 216,9 | 168,2 / 221,4 | 174 / 0 | 0,00% | 0,967 | 243,4 |
 | 10.000 baseline diperluas | Failed, OOM | 691,8 / — | 473,6 / — | 44 / 301 | 87,25% | 0,105 | 501,9 |
-| 10.000 kandidat diperluas | Success | 252,6 / 423,7 | 277,6 / 658,0 | 435 / 0 | 0,00% | 1,020 | 441,4 |
+| 10.000 kandidat diperluas final runtime | Success | 191,9 / 302,3 | 194,6 / 310,7 | 435 / 0 | 0,00% | 1,025 | 448,6 |
 | 10.000 kandidat diperluas E | Success | 242,2 / 274,9 | 232,2 / 281,7 | 435 / 0 | 0,00% | 1,021 | 449,7 |
 | 20.000 kandidat inti awal | Failed | 361,4 / 469,6 | 393,5 / 578,3 | 154 / 4 | 2,53% | 0,833 | 405,4 |
 | 20.000 kandidat inti pascaproyeksi | Success | 304,7 / 389,6 | 329,4 / 388,7 | 174 / 0 | 0,00% | 0,947 | 408,6 |
+| 20.000 kandidat diperluas 512 MiB | Failed, OOM | 317,9 / — | 382,5 / — | 25 / 316 | 92,67% | 0,060 | 482,5 |
+| 20.000 kandidat diperluas 1 GiB | Failed | 1.685,0 / 7.317,5 | 2.282,6 / 8.999,4 | 349 / 22 | 5,93% | 0,802 | 830,1 |
+| 25.000 kandidat inti | Failed | 526,5 / 2.919,9 | 585,7 / 6.606,7 | 141 / 9 | 6,00% | 0,679 | 500,8 |
 
 | Operasi | 10.000 inti baseline → kandidat p50 ms | Workload diperluas p50 / p95 ms | Target p95 ms |
 | --- | --- | --- | --- |
@@ -211,6 +220,8 @@ Replay cold/warm juga mencatat respons invalid dan konkurensi selama perubahan h
 
 Pada pasangan inti 10.000, hit quote baseline dan kandidat proyeksi board masing-masing 30/73 dengan 41 fill invalidasi. Pada kedua run, POS bootstrap mencatat 1/30 hit dan 29 fill invalidasi. Sesi kandidat membaca 113 snapshot user, memperoleh 54 hit dan melakukan 57 fill invalidasi. Setiap percobaan mengamati versi baris. Frekuensi fill tergantung kapan mutasi beradu dengan pembacaan, termasuk mutasi yang tidak mengubah harga. Cache correctness didahulukan dan aturan invalidasi incumbent tidak dipersempit. Angka p50 DB/hydrate dan ukuran response tiap operasi disimpan pada laporan mentah.
 
+Pada 20.000 dengan 512 MiB, profil diperluas mendapat OOM setelah 25 operasi sukses. Probe izin yang gagal setelah proses berhenti tidak dapat memberi hasil validasi permission. Pada 1 GiB, 349 operasi sukses, 22 gagal atau melewatkan slot, dan 16 dari 24 create tidak mulai. Pada 25.000 inti, 141 sukses dan 9 gagal termasuk enam slot create. Peak 500,8 MiB memberi headroom 11,2 MiB. Tahap 50.000 dan 100.000 workload operasional berstatus Incomplete setelah batas 25.000 gagal. Uji 50.000 yang terpisah hanya mengukur backup dan restore. [Batas pertumbuhan](https://github.com/mpb-ui/Manna-POS/actions/runs/48818053197) · [Uji runtime final 10.000](https://github.com/mpb-ui/Manna-POS/actions/runs/48818443896)
+
 Ukuran produk, inventory, histori, jadwal dan seed disamakan untuk pasangan yang dibandingkan. p95 memerlukan 20 sampel sukses dan p99 100. Persentil berasal dari operasi sukses. Baris Failed mempertahankan slot yang terlewat dalam denominator dan tidak mengklaim kapasitas. Error yang diharapkan, termasuk permission denial terverifikasi, tidak masuk kegagalan workload utama. Hasil warm/isolated dipisahkan dari mixed. [Artefak workload dan konfigurasi](https://github.com/mpb-ui/Manna-POS/actions/runs/48813770144)
 
 ## 16. Soak Test Results
@@ -219,16 +230,20 @@ Ukuran produk, inventory, histori, jadwal dan seed disamakan untuk pasangan yang
 | --- | --- | --- | --- | --- | --- |
 | 15 mnt · 5.000 Phase 2A.1 historis | Success | 854 / 0 | 407,5 MiB | 52,7 / 23,0 MiB | Workload inti |
 | 15 mnt · 5.000 Phase 2A.1 diperluas | Success | 919 / 0 | 417,5 MiB | 52,7 / 23,3 MiB | Pasangan 208 order aktif |
-| 15 mnt · 5.000 Phase 2A.2 diperluas | Success | 919 / 0 | 393,3 MiB | 30,0 / 23,7 MiB | Login, laporan, customer, Deposit dan backup |
-| 1 jam · 5.000 Phase 2A.2 | In progress | — | — | — | Interval tulis 75 detik, 208 order aktif |
-| 3 jam | Incomplete | — | — | — | Menunggu hasil bertahap dan tindak lanjut pada gate skala yang lebih tinggi |
+| 15 mnt · 5.000 Phase 2A.2 diperluas | Success | 919 / 0 | 400,1 MiB | 30,0 / 23,7 MiB | Login, laporan, customer, Deposit dan backup |
+| 1 jam · 5.000 Phase 2A.2 | Success | 2.248 / 0 | 353,6 MiB | 30,4 / 30,4 MiB | 48 create dan payment terekonsiliasi, 208 order aktif, nol OOM dan restart |
+| 3 jam · 5.000 Phase 2A.2 | In progress | — | — | — | Fixture 600 order aktif, interval tulis 75 detik. [Run kontinu](https://github.com/mpb-ui/Manna-POS/actions/runs/48913022634) |
 | 10 jam, satu shift | Incomplete | — | — | — | Runner GitHub-hosted maksimal enam jam per job, belum ada runner yang sesuai |
+
+Soak satu jam menyelesaikan seluruh slot pada 0,5 vCPU dan 512 MiB. Median cgroup pada awal dan akhir mixed adalah 222,3 dan 228,5 MiB. Margin peak 158,4 MiB. p95 payment 3.106,4 ms, PIC 2.742,3 ms, dan status item 2.958,2 ms masih melewati target. Urutan akhir cek izin, invoice, cash receipt, Deposit dan stok terverifikasi. Soak tiga jam mempertahankan jumlah klien dan interval tulis 75 detik, dengan 600 order aktif untuk menyediakan cukup job bagi semua transisi. Perbedaan jumlah order aktif membatasi perbandingan langsung dengan satu jam.
 
 Uji berdurasi panjang berlangsung dalam satu proses per skenario. Interval 75 detik pada soak 1 jam menjaga cakupan status yang dapat diselesaikan fixture 208 aktif tanpa mengganti cara transaksi dihitung. Cadence itu berbeda dari soak 15 menit interval 18 detik, sehingga persentil keduanya bukan pasangan langsung. [Soak 15 menit](https://github.com/mpb-ui/Manna-POS/actions/runs/48813770144) · [Soak 1 jam](https://github.com/mpb-ui/Manna-POS/actions/runs/48817255463) · [Batas GitHub Actions](https://docs.github.com/en/actions/reference/limits)
 
 ## 17. Regression Test Results
 
 Node/PostgreSQL pada runtime dengan penanganan putus koneksi lulus 590, gagal 0 dan skip 57. Injeksi koneksi awal mengungkap event error pg yang bisa menghentikan worker. Listener pada koneksi terpakai, penghentian reuse, dan rollback yang aman menutup regresi tersebut. Permintaan setelah kasus fault masih dapat membaca database. [Uji perbaikan PostgreSQL](https://github.com/mpb-ui/Manna-POS/actions/runs/48818456702)
+
+Windows Chromium lulus 23, gagal 0, skip 1. macOS WebKit lulus 21, gagal 0, skip 1. Pada run sebelumnya di sekitar 00.00 WITA, briefing harian menutupi navigasi laporan sesudah fixture menandai briefing hari sebelumnya. Fixture laporan sekarang memakai profil tanpa briefing otomatis. Assertion navigasi, pajak dan isi laporan tetap dijalankan. Skip browser pada kedua platform adalah perbandingan lintas checkout yang dijalankan tersendiri. [Log rollover WITA](https://github.com/mpb-ui/Manna-POS/actions/runs/48819378935/job/150103743261) · [CI browser setelah perbaikan](https://github.com/mpb-ui/Manna-POS/actions/runs/48820844001)
 
 Suite PostgreSQL terarah 22 lulus dan parity payload keuangan, CSV, serta cetak 1 lulus. Tiga skip integrasi pembatalan, identitas, dan outbox di suite Node ditutup oleh kasus PostgreSQL terarah dengan skema terisolasi. Perbandingan baseline/kandidat lintas checkout diaktifkan pada job financial-parity. Browser khusus lainnya memakai flag per suite. Checks browser standar mencakup produk, POS, stok, laporan, pembatalan, barcode, informasi produk dan test fokus. Posisi tes tambahan yang tidak dipanggil tetap terbuka pada lampiran. Proyek memakai npm ci, test dan audit dependency tanpa script build, lint atau typecheck terpisah. Startup Node memverifikasi entry point produksi pada fixture sintetis. [Paritas dan PostgreSQL terarah](https://github.com/mpb-ui/Manna-POS/actions/runs/48815610869)
 
@@ -297,14 +312,17 @@ Suite PostgreSQL terarah 22 lulus dan parity payload keuangan, CSV, serta cetak 
 
 ## 18. Backup and Restore Verification
 
-| Histori | Capture + verifikasi/snapshot | Export terenkripsi | Restore CLI 512 MiB | Verifikasi dan startup ulang | Kesimpulan |
+| Histori | Capture + verifikasi/snapshot | Export terenkripsi | Restore CLI pada batas yang tercantum | Verifikasi dan startup ulang | Kesimpulan |
 | --- | --- | --- | --- | --- | --- |
 | 1.000 | 0,45 s | 0,27 s | 2,58 s | 1,04 s | Success, nol OOM |
-| 10.000 | 3,45 s | 2,01 s | 10,41 s | 9,73 s | Success, nol OOM |
+| 10.000 · 512 MiB | 3,45 s | 2,01 s | 10,41 s | 9,73 s | Success, nol OOM |
+| 20.000 · 512 MiB | 5,58 s | 2,85 s | 7,19 s | — | Failed, OOM pada restore |
+| 20.000 · 1 GiB | 5,47 s | 2,77 s | 15,70 s | 16,54 s | Success, nol OOM |
+| 50.000 · 512 MiB | 13,24 s | 6,95 s | 1,80 s | — | Failed, archive ditolak sebelum pemulihan |
 
-Checksum dokumen di database kosong identik sebelum inisialisasi. Setelah startup verifikasi berlaku untuk invoice unik, tautan customer, total dan pembayaran setiap nota, saldo Deposit dan stok, registry barcode, audit, users, serta metadata revisi valid. Melebihi 10.000 untuk restore format saat ini berstatus Incomplete.
+Checksum dokumen di database kosong identik sebelum inisialisasi. Setelah startup verifikasi berlaku untuk invoice unik, tautan customer, total dan pembayaran setiap nota, saldo Deposit dan stok, registry barcode, audit, users, serta metadata revisi valid. Restore 20.000 berhasil di CLI pada 1 GiB dan 0,5 vCPU. Hasil tersebut memberi opsi pemulihan terisolasi untuk ukuran yang diuji.
 
-Archive versi 1 masih memakai AES-GCM, scrypt, checksum canonical JSON dan batas dekompresi 100 MiB. Fixture 50.000 di Phase 2A.1 melampaui batas dengan sekitar 160,1 MiB JSON logis aplikasi. Restore skala itu belum diuji di sini. Pengujian 10.000 membuktikan jalur yang dijalankan pada 512 MiB, dengan fase export dan verification di driver serta CLI restore dibatasi di kontainer. Proposal untuk archive yang lebih besar perlu autentikasi isi dan verifikasi checksum sebelum promosi data, pembacaan/dekompresi bertahap dengan batas total dan ukuran record, ruang staging terisolasi, dan kompatibilitas pembaca versi 1. Uji penolakan data rusak dan verifikasi restore existing tetap dijalankan. [Restore sintetis](https://github.com/mpb-ui/Manna-POS/actions/runs/48814653966)
+Archive versi 1 masih memakai AES-GCM, scrypt, checksum canonical JSON dan batas dekompresi 100 MiB. Pada fixture 50.000, payload JSON kompak sekitar 160,1 MiB melewati batas. Archive valid berukuran sekitar 11,5 MiB ditolak oleh CLI tanpa OOM dan sebelum pemulihan. Ukuran archive terkompresi tidak menentukan ukuran data hasil dekompresi. Export dan verification diukur di driver, sedangkan CLI restore dibatasi di kontainer. Proposal untuk archive yang lebih besar perlu autentikasi isi dan verifikasi checksum sebelum promosi data, pembacaan/dekompresi bertahap dengan batas total dan ukuran record, ruang staging terisolasi, dan kompatibilitas pembaca versi 1. Uji penolakan data rusak dan verifikasi restore existing tetap dijalankan. [Restore 1.000/10.000](https://github.com/mpb-ui/Manna-POS/actions/runs/48814653966) · [Batas restore 20.000/50.000](https://github.com/mpb-ui/Manna-POS/actions/runs/48819729338) · [Restore 20.000 pada 1 GiB](https://github.com/mpb-ui/Manna-POS/actions/runs/48820182577)
 
 ## 19. Remaining Bottlenecks
 
@@ -333,13 +351,13 @@ Keputusan arsitektur yang diusulkan tersedia dalam [ADR kapasitas JSONB](./adr-p
 
 ## 22. Production Readiness Decision
 
-**NO-GO.** Kandidat mengurangi memori aplikasi pada workload inti. Slot 20.000 terlewat dan target latensi transaksi, kapasitas production-equivalent, serta soak satu shift belum terbukti. Perubahan finansial dan inventory berisiko tinggi tetap di jalur atomik existing bila dependensi proyeksi belum cukup.
+**NO-GO.** Kandidat mengurangi peak memori dan tail latency pada workload inti. Workload diperluas 10.000 masih melewati target peak dan p95 transaksi. Pada 20.000, konfigurasi 512 MiB OOM dan 1 GiB tidak menyelesaikan seluruh slot. Kuota PostgreSQL sintetis memblokir reproduksi sumber daya penuh. Skala produksi dan soak satu shift berstatus Incomplete. Jalur keuangan yang berdependensi luas tetap melalui transaksi penuh.
 
 | Gate | Status |
 | --- | --- |
 | Implementasi | Candidate tersedia untuk review |
-| Automated Testing | Node/PostgreSQL 590 lulus pada runtime candidate. Verifikasi browser dan CI HEAD laporan berlanjut. |
-| Performance Benchmark | Workload inti 1.000–10.000, skenario 20.000 dan resource A–E diuji. Detail keberhasilan dan kegagalan di tabel |
+| Automated Testing | Node/PostgreSQL 590 lulus, Windows Chromium 23 lulus, macOS WebKit 21 lulus pada kandidat yang diverifikasi. CI akhir dicatat saat penutupan PR review |
+| Performance Benchmark | Inti hingga 25.000; workload diperluas hingga 20.000; resource A–E dan batas restore 50.000 diuji. Soak tiga jam berjalan |
 | Production-equivalent / staging | Incomplete, agregat produksi tidak tersedia |
 | Pull Request | Stacked #132 ke branch PR #131 |
 | Owner Review | Pending |
@@ -351,5 +369,7 @@ Keputusan arsitektur yang diusulkan tersedia dalam [ADR kapasitas JSONB](./adr-p
 Manna POS lebih cepat saat menghitung cart dan membuka POS pada uji 10.000. RAM aplikasi turun tajam. Dengan 512 MiB, skenario inti 10.000 berjalan. Pada 20.000, hasil berbeda antarulangan dan latensi tulis masih melampaui target. Kecepatan bayar, stok dan status masih dipengaruhi antrean PostgreSQL. Upgrade RAM/CPU hanya layak dipertimbangkan untuk konfigurasi yang mengulang workload dengan hasil bagus. AMD/Intel runner dan database Render berbeda, jadi hasil eksperimen tidak menjadi klaim kapasitas produksi. Histori transaksi masih membebani penulisan dan beberapa pembacaan. Pemisahan operasional dan histori layak dikaji. R2 baru relevan jika ukuran media Base64 aktual cukup besar. Langkah berikutnya adalah memperoleh agregat yang sah, memvalidasi query yang mengurangi rewrite/lock, lalu mengulang gate pada fixture dan runner yang mendukung satu shift.
 
 ### Bukti dan reproduksi
+
+Runtime yang dipakai untuk konfirmasi 10.000 adalah `b67b9893d5411ff3603486ff640c2b18798a60b3`. Proyeksi board, batas 20.000/25.000, dan soak pendek direkam pada SHA masing-masing di hasil mentah. File yang berubah setelah runtime tersebut berada pada pemeriksaan sintetis dan dokumentasi, termasuk profil test briefing. Soak satu jam memakai runtime sebelum perbaikan penanganan putus koneksi; raw report mencatat nol kegagalan koneksi pada skenario itu. Perbaikan diuji dengan injeksi putus koneksi dan workload inti/diperluas terpisah.
 
 [Langkah reproduksi](../../scripts/performance/README.md) · [Matriks kapasitas](https://github.com/mpb-ui/Manna-POS/actions/runs/48813770144)
