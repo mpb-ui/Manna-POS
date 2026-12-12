@@ -39,6 +39,18 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Verify changed JavaScript and whitespace
+        shell: bash
+        run: |
+          base=3a5432f8e89abc3f5f576a16adbf955491a87b81
+          git fetch --no-tags --depth=1 origin "$base"
+          git diff --check "$base" HEAD
+          git diff --name-only --diff-filter=AM -z "$base" HEAD |
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                *.js|*.mjs) node --check "$path" ;;
+              esac
+            done
       - run: npm ci
       - run: npm ci --prefix reference
       - name: Read and commit using the previous runtime after candidate writes
