@@ -1,4 +1,4 @@
-name: Phase 2A.3 isolated PostgreSQL write profiling
+name: Phase 2A.3 PostgreSQL profiling and failure injection
 on:
   push:
     branches: ['perf/phase-2a3-database-architecture-feasibility']
@@ -43,3 +43,8 @@ jobs:
           name: history-write-plans
           path: ${{ runner.temp }}/history-write-plans
           retention-days: 90
+      - name: Rehearse commit uncertainties and restart the synthetic service
+        if: ${{ !cancelled() }}
+        env:
+          MANNA_HISTORY_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        run: node scripts/performance/verify-history-failures.js --restart on
