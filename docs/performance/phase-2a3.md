@@ -1,6 +1,6 @@
 # Manna POS — Phase 2A.3
 
-**Arah desain B. Produksi NO-GO.** Pemisahan order dan histori mengurangi biaya rewrite dan lock PostgreSQL. Prototipe menyelesaikan workload repository sampai 100.000 histori sintetis dan berhasil memulihkan arsip pada skala yang sama. Routing aplikasi, validasi skala live dan rollback dengan binary yang membaca split storage masih menjadi gate sebelum pengajuan perubahan produksi.
+**Arah desain B. Produksi NO-GO.** Pemisahan order dan histori mengurangi biaya rewrite dan lock PostgreSQL. Prototipe menyelesaikan workload repository sampai 100.000 histori sintetis dan berhasil memulihkan arsip pada skala yang sama. Routing aplikasi, validasi skala live dan rollback dengan binary yang membaca split storage masih menjadi gate sebelum pengajuan perubahan produksi. [Ringkasan untuk Owner](./phase-2a3-owner.md)
 
 ## Baseline dan batas studi
 
@@ -51,6 +51,8 @@ Entry point membatasi koneksi ke PostgreSQL loopback dengan role benchmark dan d
 Seed `90127`, PostgreSQL 18.7 dan Node.js 26.15.0. Kedua layout menerima urutan, input, seed, batas empat koneksi dan window yang sama. Jadwal 70 detik membuka 437 slot dengan interval 160 ms dan plafon sekitar 6,26 operasi/detik. PostgreSQL memakai cluster baru per layout. Profil utama memakai worker 512 MiB/0,5 vCPU tanpa swap serta PostgreSQL 4 GiB/1 vCPU dengan `work_mem=4MB` dan `shared_buffers=128MB`. Pemfilteran dan pembuatan payload mengukur jalur repository. Nilainya berstatus **Not Comparable** terhadap latency HTTP end-to-end Phase 0 sampai 2A.2. B memuat fixture langsung dalam batch. Rehearsal memakai konversi JSONB nyata. [Matrix `dca1efc`](https://github.com/mpb-ui/Manna-POS/actions/runs/48954124093) · [Pengulangan dengan recovery driver `22c7fae`](https://github.com/mpb-ui/Manna-POS/actions/runs/48954611238)
 
 Ambang p95 adalah 20 sampel berhasil dan p99 100 sampel berhasil per operasi. Angka keberhasilan keseluruhan menghitung slot terlewat. Peak dan late median di bawah adalah cgroup worker setelah seed dan migrasi berada di luar window. Peak PostgreSQL mencakup seed, workload dan pengumpulan profil. Kegagalan bootstrap atau fixture dapat menghentikan pengukuran sebelum statistik per operasi tersedia.
+
+Checkout model menghitung basket dan menyimpan snapshot. Edit record mengubah catatan, sementara pengukuran item mengubah deadline tanpa transisi stok. Payment dan pemakaian atau refund Deposit memakai helper bisnis dengan nominal Rp1 pada satu pelanggan uji agar outstanding masih tersedia sepanjang window. Stok bertambah satu unit per slot mutasi. Fixture historis memuat nominal, item dan metode pembayaran yang bervariasi. Coverage operasi repository ini membantu mengisolasi biaya storage. Pengukuran transaksi utuh memerlukan HTTP, sesi, aturan status, pembatalan, retur, stok produksi dan laporan lengkap dalam workload yang sama.
 
 | Histori awal | A sukses / gagal / terlewat dan hasil | B sukses / gagal / terlewat dan hasil | B peak / late worker MiB | B peak PostgreSQL MiB |
 | ---: | --- | --- | ---: | ---: |
@@ -157,22 +159,6 @@ Progressive soak menanam 10.000 histori, menjalankan satu slot per detik pada pr
 Kegagalan print muncul setelah permintaan SPK saat fallback browser. Modal Print Helper menghalangi klik order yang dibatalkan pada subtest berikutnya. Reproduksi pada commit Phase 2A.2 memastikan masalah ada di baseline. Jalur perangkat Windows dan driver native memerlukan pengujian terpisah.
 
 Lihat [daftar 57 skip dan indeks artefak](./evidence/phase-2a3/README.md) untuk membedakan tes yang memerlukan browser dan PostgreSQL opt-in.
-
-## Keputusan dan ringkasan untuk Owner
-
-| Pertanyaan Owner | Jawaban |
-| --- | --- |
-| Apakah aplikasi dapat mengikuti pertumbuhan? | Jalur baca Phase 2A.2 tetap bernilai. Dokumen tunggal menunjukkan lock, OOM PostgreSQL dan batas ukuran array pada fixture besar. Pemisahan mempercepat penyimpanan order dan pencarian invoice secara signifikan. |
-| Apakah 25.000, 50.000 dan 100.000 cukup? | Ketiganya lulus 437 operasi repository dan backup/restore pada fixture sintetis. Kapasitas harian aplikasi penuh masih perlu dibuktikan. |
-| Berapa RAM dan CPU yang dibutuhkan? | Worker 512 MiB/0,5 CPU cukup untuk jalur eksperimen sampai 100.000 pada PostgreSQL 4 GiB/1 CPU. PostgreSQL 256 MiB di 10.000 menyisakan margin sekitar 17 MiB pada percobaan awal dan melewatkan dua slot pada pengulangan. Pilihan paket produksi belum ditetapkan. |
-| Apakah upgrade Render masih rasional? | Bisa memberi ruang sementara untuk versi lama, terutama PostgreSQL. Upgrade aplikasi saja tidak menyelesaikan lock dan batas ukuran JSONB. |
-| Apakah schema harus berubah? | Arah desain B memerlukan tabel dan routing data. B menahan payload order existing. C menambah kompleksitas dan dapat diuji per domain bila lock saldo atau laporan tetap dominan. |
-| Apakah histori, nota, Deposit, retur dan laporan tetap identik? | Seluruh histori fixture 1.000 dapat dikembalikan dengan hash kanonik identik, termasuk invoice, Deposit, referensi retur dan laporan. Pay, refund, stock dan transaksi setelah cutover lulus rekonsiliasi model. Parity lengkap runtime split masih gate. |
-| Apakah backup dan rollback sudah terbukti? | Backup/restore split sampai 100.000 lulus. Rollback ke bentuk lama sesudah write baru terbukti di 1.000. Bentuk lama memiliki batas yang menghambat rollback untuk 100.000 pada fixture ini. |
-| Berapa downtime dan biaya? | Downtime produksi belum dapat diestimasi secara andal. Rancang persiapan dan backfill di luar downtime dan cutover sesudah jam operasional. Harga compute dan disk ada di tabel biaya. Harga pada skala target perlu kapasitas produksi yang tervalidasi. |
-| Apa manfaat R2? | R2 dapat mengurangi volume media bila PO dan thumbnail dominan. Kontribusi media produksi belum tersedia. Pemisahan storage transaksi tetap menjadi pekerjaan tersendiri. |
-
-Tindak lanjut yang diusulkan adalah rehearsal routing split pada staging terisolasi, pengukuran resource PostgreSQL dengan shape produksi yang diizinkan, serta rollback menggunakan binary yang tetap dapat membaca split storage. [PR stack Phase 2A.3](https://github.com/mpb-ui/Manna-POS/pull/133)
 
 ## Biaya dan kapasitas Render
 
