@@ -1,0 +1,131 @@
+{
+  "run": 48954611238,
+  "commit": "22c7fae2a8937b79ec4c529a144de44a36fef65b",
+  "cases": [
+    {
+      "job": 150569545317,
+      "case": "pair 10k pg small",
+      "values": [
+        {
+          "layout": "A",
+          "orders": 10000,
+          "status": "Incomplete",
+          "peakMiB": null
+        },
+        {
+          "layout": "B",
+          "orders": 10000,
+          "status": "Failed",
+          "success": 435,
+          "failed": 0,
+          "missed": 2,
+          "peakMiB": 68.8,
+          "quote": 246.756,
+          "bootstrap": 471.115
+        }
+      ]
+    },
+    {
+      "job": 150569545338,
+      "case": "pair 250k exploratory",
+      "values": [
+        {
+          "layout": "A",
+          "orders": 250000,
+          "status": "Incomplete",
+          "peakMiB": null
+        },
+        {
+          "layout": "B",
+          "orders": 250000,
+          "status": "Passed",
+          "success": 437,
+          "failed": 0,
+          "missed": 0,
+          "peakMiB": 189.7,
+          "quote": 209.132,
+          "bootstrap": 256.697
+        }
+      ]
+    },
+    {
+      "job": 150569545402,
+      "case": "pair 50k",
+      "values": [
+        {
+          "layout": "A",
+          "orders": 50000,
+          "status": "Failed",
+          "success": 42,
+          "failed": 44,
+          "missed": 351,
+          "peakMiB": 65.5,
+          "quote": null,
+          "bootstrap": null
+        },
+        {
+          "layout": "B",
+          "orders": 50000,
+          "status": "Passed",
+          "success": 437,
+          "failed": 0,
+          "missed": 0,
+          "peakMiB": 82.6,
+          "quote": 60.185,
+          "bootstrap": 39.99
+        }
+      ]
+    },
+    {
+      "job": 150569545463,
+      "case": "pair 10k",
+      "values": [
+        {
+          "layout": "A",
+          "orders": 10000,
+          "status": "Failed",
+          "success": 105,
+          "failed": 0,
+          "missed": 332,
+          "peakMiB": 60.4,
+          "quote": null,
+          "bootstrap": null
+        },
+        {
+          "layout": "B",
+          "orders": 10000,
+          "status": "Passed",
+          "success": 437,
+          "failed": 0,
+          "missed": 0,
+          "peakMiB": 64,
+          "quote": 22.276,
+          "bootstrap": 26.973
+        }
+      ]
+    },
+    {
+      "job": 150569545531,
+      "case": "pair 100k",
+      "values": [
+        {
+          "layout": "A",
+          "orders": 100000,
+          "status": "Incomplete",
+          "peakMiB": null
+        },
+        {
+          "layout": "B",
+          "orders": 100000,
+          "status": "Passed",
+          "success": 437,
+          "failed": 0,
+          "missed": 0,
+          "peakMiB": 110.3,
+          "quote": 36.372,
+          "bootstrap": 34.33
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # Manna POS — Phase 2A.3
 
+**Arah desain B. Produksi NO-GO.** Pemisahan order dan histori mengurangi biaya rewrite dan lock PostgreSQL. Prototipe menyelesaikan workload repository sampai 100.000 histori sintetis dan berhasil memulihkan arsip pada skala yang sama. Routing aplikasi, validasi skala live dan rollback dengan binary yang membaca split storage masih menjadi gate sebelum pengajuan perubahan produksi.
+
 ## Baseline dan batas studi
 
 Phase 2A.3 mengevaluasi bagaimana histori memengaruhi biaya transaksi PostgreSQL. Studi ini menggunakan database sintetis dan entry point eksperimen yang terpisah dari aplikasi. [PR #132](https://github.com/mpb-ui/Manna-POS/pull/132) terbuka pada `11ef96f16bd012f5eae8e42ff8e99f19e2e3bdcd`, sama dengan commit acuan. Rantai induknya adalah [PR #131](https://github.com/mpb-ui/Manna-POS/pull/131) (`3a5432f8e89abc3f5f576a16adbf955491a87b81`), [PR #130](https://github.com/mpb-ui/Manna-POS/pull/130) (`fce62571e8f1de1e604853a3d23bdacaca5f192b`), dan `main` (`737e37de3d43af0f900a921d0a8160cd848422aa`, squash merge Phase 0). Ketiga PR induk masih terbuka saat baseline diverifikasi.
@@ -8,7 +10,7 @@ Phase 0 menemukan degradasi cart dan bootstrap saat histori meluas dari 1.000 ke
 
 ## Audit komposisi produksi
 
-Pada 12 Desember 2026 pukul 16.19 WITA, metadata Render menunjukkan satu instance Node di Singapore pada `0.5c-512mb`, Auto Deploy dari `main`, serta PostgreSQL 18 `0.1c-256mb` di Singapore dengan disk 1 GB. External ACL memiliki nol entri. Probe read-only yang hanya meminta timestamp dan versi server ditolak. Seluruh count, ukuran logis, ukuran tersimpan, kontribusi media, dan kesetaraan fixture dengan skala produksi berstatus **Unverified**. Perkiraan 20.000 transaksi usaha dalam 2,5 tahun digunakan sebagai konteks kapasitas.
+Pada 12 Desember 2026 pukul 16.19 WITA, metadata Render menunjukkan satu instance Node di Singapore pada `0.5c-512mb`, Auto Deploy dari `main`, serta PostgreSQL 18 `0.1c-256mb` di Singapore dengan disk 1 GB. Deployment live yang dikonfirmasi adalah `737e37de3d43af0f900a921d0a8160cd848422aa`. External ACL memiliki nol entri. Probe read-only yang hanya meminta timestamp dan versi server ditolak. Seluruh count, ukuran logis, ukuran tersimpan, kontribusi media, dan kesetaraan fixture dengan skala produksi berstatus **Unverified**. Perkiraan 20.000 transaksi usaha dalam 2,5 tahun digunakan sebagai konteks kapasitas.
 
 ## Peta penyimpanan dan dependensi
 
@@ -64,6 +66,8 @@ Ambang p95 adalah 20 sampel berhasil dan p99 100 sampel berhasil per operasi. An
 
 Pada 100.000, PostgreSQL melaporkan bahwa total ukuran elemen array `orders` melewati 268.435.455 byte pada percobaan memuat dokumen. Ini merupakan batas representasi untuk bentuk data yang diuji. Tambahan RAM aplikasi tidak membuat dokumen itu dapat dimuat. Pada 250.000, B melewatkan satu bootstrap ketika empat slot masih in-flight. p95 board sekitar 1.000 ms, peak PostgreSQL 2.776 MiB, temp writes sekitar 1,72 GiB, dan error rate termasuk missed 0,23%. Ukuran database sintetis B setelah workload sekitar 884 MiB. [Rincian 100.000](https://github.com/mpb-ui/Manna-POS/actions/runs/48954124093/job/150567987492) · [Rincian 250.000](https://github.com/mpb-ui/Manna-POS/actions/runs/48954124093/job/150567987406)
 
+Pengulangan pada `22c7fae` menghasilkan 437/437 pada B untuk 10.000, 50.000 dan 100.000. Pada 250.000, satu pengulangan lulus 437/437 sesudah percobaan awal 436/437. Status kapasitas 250.000 tetap eksploratif. PostgreSQL 256 MiB/0,1 CPU pada 10.000 memberi 435/437 di pengulangan, dengan p95 bootstrap 471,1 ms. Hasil ini menunjukkan risiko margin database walaupun percobaan pertama selesai. [Pengulangan 250.000](https://github.com/mpb-ui/Manna-POS/actions/runs/48954611238/job/150569545338) · [Pengulangan PostgreSQL 256 MiB](https://github.com/mpb-ui/Manna-POS/actions/runs/48954611238/job/150569545317)
+
 | Operasi p95 repository, ms | 1.000 A | 1.000 B | 10.000 B | 100.000 B |
 | --- | ---: | ---: | ---: | ---: |
 | Quote saat mixed | 53,1 | 34,5 | 26,7 | 88,2 |
@@ -103,7 +107,7 @@ Pada 10.000, seluruh profil aplikasi menyelesaikan 437 operasi pada B dengan Pos
 | --- | --- | --- | ---: | ---: |
 | 4 GiB / 1 CPU | Failed 72/437 | Passed 437/437 | 257 | 26,7 / 33,1 |
 | 1 GiB / 0,5 CPU | Failed, OOM | Passed 437/437 | 263 | 34,6 / 42,1 |
-| 256 MiB / 0,1 CPU | Incomplete, OOM saat fixture | Passed 437/437 | 239 | 237,4 / 294,9 |
+| 256 MiB / 0,1 CPU | Incomplete, OOM saat fixture | 437/437 awal, 435/437 pengulangan | 239 pada percobaan awal | 237,4 / 294,9 awal, 246,8 / 471,1 pengulangan |
 
 Profil PostgreSQL 256 MiB meninggalkan sekitar 17 MiB margin, dengan tail latency lebih tinggi. Setting server, I/O, cache, jaringan, backup aktif, dan skala live masih belum terverifikasi. Mengganti paket aplikasi saja mungkin memberi headroom bagi runtime lama, sedangkan limit JSONB, lock dan ditumpuknya biaya di PostgreSQL tetap memerlukan desain penyimpanan. Paket PG yang tepat memerlukan pengujian end-to-end dengan profil target. [PostgreSQL 1 GiB](https://github.com/mpb-ui/Manna-POS/actions/runs/48954124093/job/150567987361) · [PostgreSQL 256 MiB](https://github.com/mpb-ui/Manna-POS/actions/runs/48954124093/job/150567987478)
 
@@ -142,23 +146,25 @@ Progressive soak menanam 10.000 histori, menjalankan satu slot per detik pada pr
 
 | Pemeriksaan | Status dan bukti |
 | --- | --- |
-| Node/PostgreSQL dan dependency audit | 590 lulus, 0 gagal, 57 skip pada job default. Audit dependency 0 vulnerability. [Actions](https://github.com/mpb-ui/Manna-POS/actions/runs/48954128381) |
-| Windows Chromium dan macOS WebKit | Kedua job lulus pada commit matrix. [Actions](https://github.com/mpb-ui/Manna-POS/actions/runs/48954124182) |
+| Node/PostgreSQL dan dependency audit | 590 lulus, 0 gagal, 57 skip pada job default. Audit dependency 0 vulnerability. Pada `db8c996`, satu percobaan membatalkan tes `product-pricing-api` dengan promise pending saat event loop habis. Pengulangan head yang sama lulus. [Matrix CI](https://github.com/mpb-ui/Manna-POS/actions/runs/48954128381) · [Pengulangan CI](https://github.com/mpb-ui/Manna-POS/actions/runs/48956433130) |
+| Windows Chromium dan macOS WebKit | Kedua job lulus pada commit matrix dan commit pengujian `db8c996`. [Browser pada `db8c996`](https://github.com/mpb-ui/Manna-POS/actions/runs/48956430254) |
+| PostgreSQL opt-in | 10 lulus, 0 gagal, 0 skip, termasuk skenario approval/cancellation identity dan push-outbox yang dilewati job default. [Actions](https://github.com/mpb-ui/Manna-POS/actions/runs/48956430249/job/150575406701) |
+| Linux Chromium opt-in | 35 lulus, 3 gagal berdasarkan TAP, 0 skip. Dua subtest print gagal dan induknya gagal. Kegagalan yang sama muncul pada checkout Phase 2A.2 persis. Uji parity laporan keuangan, CSV dan isi print lulus. [Kandidat dan reproduksi baseline](https://github.com/mpb-ui/Manna-POS/actions/runs/48956430249/job/150575406391) |
 | Rehearsal migrasi/parity/recovery | 3 lulus, 0 gagal, 0 skip pada commit matrix dan recovery. [Actions](https://github.com/mpb-ui/Manna-POS/actions/runs/48954124093/job/150567987012) |
+| Injeksi kegagalan dan replay write | 2 lulus, 0 gagal, 0 skip. Uji lock timeout dan write ke order independen, duplicate record, transisi historis gagal, proses dihentikan sebelum/sesudah commit, restart PostgreSQL dan reconciliation tiga pembayaran. Acknowledgment yang hilang disimulasikan di batas client sesudah commit. Replay A/B membandingkan nominal, relasi, saldo, invoice, stok dan revision delta. [Actions](https://github.com/mpb-ui/Manna-POS/actions/runs/48956430242/job/150575406648) |
 | Runtime split end-to-end | Incomplete. Prototype repository belum menjadi routing aplikasi. Coverage termasuk rekonsiliasi data, model transaksi dan perbandingan runtime lama setelah restore. |
-| Injeksi kegagalan tambahan | Commit acknowledgment putus di wire, restart PostgreSQL dan terminasi proses pada batas commit belum diuji oleh prototipe. Retry setelah commit, rollback, koneksi putus, backfill terputus dan recovery sudah diuji. |
+
+Kegagalan print muncul setelah permintaan SPK saat fallback browser. Modal Print Helper menghalangi klik order yang dibatalkan pada subtest berikutnya. Reproduksi pada commit Phase 2A.2 memastikan masalah ada di baseline. Jalur perangkat Windows dan driver native memerlukan pengujian terpisah.
 
 Lihat [daftar 57 skip dan indeks artefak](./evidence/phase-2a3/README.md) untuk membedakan tes yang memerlukan browser dan PostgreSQL opt-in.
 
 ## Keputusan dan ringkasan untuk Owner
 
-**Arah desain B — lanjutkan evaluasi implementasi pemisahan operasional dan histori dengan persetujuan Owner. Deployment produksi NO-GO.** Hasil memberi dasar memilih payload per order dan indeks sebagai arah jangka panjang. B menyelesaikan workload repository sampai 100.000 histori pada runner terisolasi dan arsipnya berhasil dipulihkan. 250.000 masih eksplorasi gagal. Pemetaan semua writer, parity dari POS sampai laporan/print, ukuran produksi, PostgreSQL headroom dan rollback pada kondisi setelah cutover adalah gate sebelum rilis.
-
 | Pertanyaan Owner | Jawaban |
 | --- | --- |
 | Apakah aplikasi dapat mengikuti pertumbuhan? | Jalur baca Phase 2A.2 tetap bernilai. Dokumen tunggal menunjukkan lock, OOM PostgreSQL dan batas ukuran array pada fixture besar. Pemisahan mempercepat penyimpanan order dan pencarian invoice secara signifikan. |
 | Apakah 25.000, 50.000 dan 100.000 cukup? | Ketiganya lulus 437 operasi repository dan backup/restore pada fixture sintetis. Kapasitas harian aplikasi penuh masih perlu dibuktikan. |
-| Berapa RAM dan CPU yang dibutuhkan? | Worker 512 MiB/0,5 CPU cukup untuk jalur eksperimen sampai 100.000 pada PostgreSQL 4 GiB/1 CPU. PostgreSQL 256 MiB di 10.000 menyisakan margin sekitar 17 MiB. Pilihan paket produksi belum ditetapkan. |
+| Berapa RAM dan CPU yang dibutuhkan? | Worker 512 MiB/0,5 CPU cukup untuk jalur eksperimen sampai 100.000 pada PostgreSQL 4 GiB/1 CPU. PostgreSQL 256 MiB di 10.000 menyisakan margin sekitar 17 MiB pada percobaan awal dan melewatkan dua slot pada pengulangan. Pilihan paket produksi belum ditetapkan. |
 | Apakah upgrade Render masih rasional? | Bisa memberi ruang sementara untuk versi lama, terutama PostgreSQL. Upgrade aplikasi saja tidak menyelesaikan lock dan batas ukuran JSONB. |
 | Apakah schema harus berubah? | Arah desain B memerlukan tabel dan routing data. B menahan payload order existing. C menambah kompleksitas dan dapat diuji per domain bila lock saldo atau laporan tetap dominan. |
 | Apakah histori, nota, Deposit, retur dan laporan tetap identik? | Seluruh histori fixture 1.000 dapat dikembalikan dengan hash kanonik identik, termasuk invoice, Deposit, referensi retur dan laporan. Pay, refund, stock dan transaksi setelah cutover lulus rekonsiliasi model. Parity lengkap runtime split masih gate. |
@@ -170,7 +176,7 @@ Tindak lanjut yang diusulkan adalah rehearsal routing split pada staging terisol
 
 ## Biaya dan kapasitas Render
 
-Harga daftar dalam USD per bulan pada 12 Desember 2026. Workspace, bandwidth, pajak, backup tambahan dan volume disk adalah komponen terpisah. Kolom biaya berikut menggunakan satu aplikasi, satu database dan 1 GB disk. Angka bukan tagihan aktual. [Harga Render](https://render.com/pricing) · [Profil sumber daya Render](https://render.com/docs/compute-plans)
+Harga daftar dalam USD per bulan pada 12 Desember 2026. Tagihan aktual juga bergantung pada workspace, bandwidth, pajak, backup tambahan dan volume disk. Kolom biaya berikut menggunakan satu aplikasi, satu database dan 1 GB disk. [Harga Render](https://render.com/pricing) · [Profil sumber daya Render](https://render.com/docs/compute-plans)
 
 | Konfigurasi publik | Aplikasi | PostgreSQL | Disk PostgreSQL | Subtotal |
 | --- | ---: | ---: | ---: | ---: |

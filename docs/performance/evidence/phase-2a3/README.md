@@ -2,8 +2,17 @@
 
 - `aggregate.json` memuat hasil mentah per case dari log Actions, termasuk statistik PostgreSQL, keterbatasan fixture, latency per operasi dan hasil recovery.
 - `raw-10000-a.json`, `raw-10000-b.json`, `raw-100000-b.json`, dan `raw-250000-b.json` memuat slot individual, trace cgroup/RSS/heap, ringkasan dan execution plan dari artefak.
+- `repeat-summary.json` memuat pengulangan penting, termasuk PostgreSQL 256 MiB dan eksplorasi 250.000. `write-profile-20000.json` memuat execution plan, WAL, temp blocks dan durasi synthetic shadow/cutover.
 - Seed historis `90127`, database dan data sintetis. Seluruh ukuran pada JSON menggunakan byte.
 - Lihat sumber kode benchmark dan perintah di [README](../../../../scripts/performance/history/README.md).
+
+Reproduksi pengukuran tambahan pada cluster sintetis yang disiapkan seperti di README.
+
+```sh
+node scripts/performance/history/run.js --layout B --orders 10000 --jobs 64 --profile A --seconds 900 --interval 1000 --backup on --output /tmp/manna-history-soak
+node scripts/performance/benchmark-history-write.js --orders 20000 --output /tmp/manna-history-write.json
+node scripts/performance/verify-history-failures.js
+```
 
 ## Tes opt-in yang dilewati oleh job default
 
