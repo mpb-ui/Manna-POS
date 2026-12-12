@@ -25,7 +25,7 @@ Pada 12 Desember 2026 pukul 16.19 WITA, metadata Render menunjukkan satu instanc
 | `products`, `finishings`, `materials`, `machines`, `catalogOptions`, `productDisplayOrder`, `finishingDisplayOrder`, `homeCampaign`, `posBarcodeEnabled`, `pics` | Sangat sering / berkala / katalog aktif | IDs katalog/varian/finishing dan promosi. POS, master, stock, penjadwalan promo, assignment. Historis memakai snapshot invoice. `syncCatalog` membaca marker dan bisa membutuhkan data luas pada state legacy. |
 | `orders[].timeline`, `activities`, `auditLogs` | Sering / sering / log | Timestamp WITA di tampilan, actor, order/item dan metadata. Proyek, audit, sinkronisasi, investigasi perubahan. Pertahankan identitas dan urutan; kebijakan retensi yang berlaku perlu dipetakan per writer. |
 | `users`, `employees`, `payrolls`, `ownerPinPolicyVersion`, `ownerPinRecovery`, versi akses | Sangat sering untuk auth / berkala / terbatas | `userId`, session version, peran, PIC, hak akses dan data sensitif akun. Pemeriksaan actor sesudah lock, revocation, pembatasan laporan dan tanggung jawab karyawan. |
-| `assets`, media di `products`/`homeCampaign`, `orders[].poAttachment` | Sesuai akses / jarang / berpotensi besar | Aset kampanye, PO, export, print dan restore. Ukur byte per jalur termasuk Base64 sebelum mengusulkan object storage. |
+| `assets` dan file yang tertanam | Sesuai akses / jarang / berpotensi besar | `assets` berisi aset bisnis dan penyusutan. Data URL PO ada pada `orders[].payments[].poAttachment` dan thumbnail Home pada `homeCampaign.items[]`. Audit tiap jenis media per byte sebelum mengusulkan object storage. |
 | Marker migrasi | Saat startup dan fallback / rilis / kecil | `startupNormalizationVersion`, `stockSchemaVersion`, `printStockVersion`, `lfRollWidthVersion`, `invoiceNumberVersion`/`invoiceNumberMigration`, `customerSchemaVersion`, `customerDirectoryVersion`/`customerDirectoryMigration`, `customerAccessVersion`, `orderHistoryAccessVersion`, `cancellationAccessVersion`, `cancellationAccessRepairVersion`, `goodsReturnAccessVersion`, `saleUnitPricingVersion`/`saleUnitPricingMigration`, `dtfMerchandiseVersion`, `dtfLongSleeveVersion`, `a3CategorySplitVersion`, `a3QuickPicksVersion`, `paperDisplayOrderVersion` dan `catalogVersion`. Nilai atau bentuk legacy dapat memicu pemindaian lengkap dan backup before-image. |
 
 | Tabel lain | Konsumen dan batas transaksi |
@@ -37,3 +37,23 @@ Pada 12 Desember 2026 pukul 16.19 WITA, metadata Render menunjukkan satu instanc
 | `app_state_backups`, `pos_daily_backups` | Before-image migrasi dan snapshot harian dengan checksum. Restore menggunakan state dan barcode yang konsisten. [Backups](../../lib/backups.js) |
 
 Pemisahan harus memenuhi lookup, koreksi, laporan, pembayaran dan pengembalian untuk order lama. Status `DIAMBIL` masih dapat memiliki PO, saldo tagihan, atau kewajiban terkait stok. Kriteria operasional perlu dipetakan terpisah dari aturan tampilan Project Management, POS dan permission. [Order History](../../lib/order-history-routes.js) · [Pembayaran dan Deposit](../../lib/customer-deposits.js) · [Pembatalan](../../lib/cancellation-requests.js) · [Retur](../../lib/goods-returns.js)
+
+## Prototipe
+
+Layout A memakai proyeksi POS, pencarian JSONB, pemilihan state di bawah lock, dan `writeOperationalChanges` dari Phase 2A.2. Layout B menyimpan `orders`, `cashReceipts`, `depositLedger`, `customerOperations`, `stockMovements`, `activities`, dan `auditLogs` secara terpisah pada row `perf_history.records`. Payload kanonik, identity asli, relasi, dan urutan tetap dapat direkonstruksi. Indeks mencakup nomor invoice, ID, interval waktu, customer dan predicate operasional. Revisi tetap atomik dengan perubahan. Jurnal keuangan dan saldo masih menggunakan batas lock bisnis yang dibutuhkan, sedangkan perubahan order nonstok bisa mengunci order terkait.
+
+Entry point membatasi koneksi ke PostgreSQL loopback dengan role benchmark dan database yang dinamai oleh harness. Perintah berjalan pada database fana terpisah. API produksi dan startup tetap memakai `Store` dari #132. [Cara reproduksi](../../scripts/performance/history/README.md) · [ADR](../architecture/adr-operational-historical-separation.md) · [Proposal migrasi](../architecture/database-migration-proposal.md) · [Proposal backup](../architecture/backup-restore-scalability.md)
+
+## Biaya dan kapasitas Render
+
+Harga daftar dalam USD per bulan pada 12 Desember 2026. Workspace, bandwidth, pajak, backup tambahan dan volume disk adalah komponen terpisah. Kolom biaya berikut menggunakan satu aplikasi, satu database dan 1 GB disk. Angka bukan tagihan aktual. [Harga Render](https://render.com/pricing) · [Profil sumber daya Render](https://render.com/docs/compute-plans)
+
+| Konfigurasi publik | Aplikasi | PostgreSQL | Disk PostgreSQL | Subtotal |
+| --- | ---: | ---: | ---: | ---: |
+| Profil saat ini, aplikasi 0,5 CPU/512 MB dan PG 0,1 CPU/256 MB | 7 | 6 | 0,30 | 13,30 |
+| Aplikasi 1 CPU/2 GB, PG saat ini | 25 | 6 | 0,30 | 31,30 |
+| Aplikasi saat ini, PG 0,5 CPU/1 GB | 7 | 19 | 0,30 | 26,30 |
+| Aplikasi 1 CPU/2 GB, PG 0,5 CPU/1 GB | 25 | 19 | 0,30 | 44,30 |
+| Aplikasi saat ini, PG 1 CPU/4 GB | 7 | 55 | 0,30 | 62,30 |
+
+Model TCO A memiliki biaya perubahan kode dan downtime awal terendah, dengan paparan kenaikan resource dan batas backup saat histori bertambah. B membutuhkan kapasitas disk sementara untuk shadow, pengembangan routing dan rekonsiliasi, serta drill cutover. C menambah pemodelan skema, constraint, maintenance per domain, serta biaya pengujian dan migrasi. Biaya backup eksternal dan R2 opsional bergantung pada ukuran, frekuensi snapshot, retensi dan operasi baca/tulis. Proyeksi harga yang layak untuk 25.000, 50.000 dan 100.000 histori memerlukan bukti kapasitas pada workload aplikasi utuh dan komposisi yang representatif. [Harga Cloudflare R2](https://developers.cloudflare.com/r2/pricing/)

@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -13,6 +15,7 @@ import { generateFixtures } from '../generate-fixtures.js';
 import { copyBatch, createStorage, cutover, experimentPool, insertRows, rowFor, sections, startShadow, transaction } from './database.js';
 import { operations, schedule } from './workload.js';
 import { Repository } from './repository.js';
+import { captureArchive, restoreArchive, verifyReferences } from './archive.js';
 
 const exec = promisify(execFile);
 const mib = 1024 ** 2;
@@ -40,6 +43,28 @@ async function cgroup(key) {
 }
 
 function numeric(value) { return /^\d+$/.test(value ?? '') ? Number(value) : null; }
+
+async function reconcile(pool, samples) {
+  const { rows: [stored] } = await pool.query(`SELECT
+    count(*) FILTER (WHERE section='orders' AND identity LIKE 'history-lab:order:%')::int AS created,
+    count(*) FILTER (WHERE section='customerOperations' AND identity LIKE 'history-lab:payment:%')::int AS payments,
+    count(*) FILTER (WHERE section='customerOperations' AND identity LIKE 'history-lab:deposit:%')::int AS deposits,
+    count(*) FILTER (WHERE section='customerOperations' AND identity LIKE 'history-lab:refund:%')::int AS refunds,
+    count(*) FILTER (WHERE section='stockMovements' AND payload->>'requestId' LIKE 'history-lab:stock:%')::int AS stock,
+    count(*) FILTER (WHERE section='cashReceipts' AND payload->>'actorId'='perf-user-00')::int AS receipts,
+    COALESCE(sum((payload->>'amount')::int) FILTER (WHERE section='depositLedger'),0)::int AS ledger_balance,
+    COALESCE(sum((payload->>'amount')::int) FILTER (WHERE section='cashReceipts' AND payload->>'actorId'='perf-user-00'),0)::int AS receipt_amount
+    FROM perf_history.records`);
+  const succeeded = kind => samples.filter(row => row.kind === kind && row.status === 'success').length;
+  const expected = { created: succeeded('create'), payments: succeeded('payment'), deposits: succeeded('deposit'),
+    refunds: succeeded('refund'), stock: succeeded('stock') };
+  expected.receipts = expected.payments + expected.refunds;
+  expected.ledger_balance = 100000 - expected.deposits - expected.refunds;
+  expected.receipt_amount = expected.payments - expected.refunds;
+  const references = await verifyReferences(pool);
+  const matches = Object.entries(expected).every(([key, value]) => stored[key] === value);
+  return { status: matches ? 'Passed' : 'Failed', expected, stored, references };
+}
 
 function topUp(customerId) {
   return { id: 'a3-test-topup', customerId, kind: 'TOPUP', amount: 100000,
@@ -138,7 +163,7 @@ async function worker() {
   const op = operations(repo, plan.fixture);
   const trace = [];
   const samples = [];
-  let poll;
+  let poll, archiveRoot, backupWork;
   async function measure() {
     const { rss, heapUsed, external, arrayBuffers } = process.memoryUsage();
     trace.push({ ms: Math.round(performance.now() - atStart), memory: numeric(await cgroup('memory.current')),
@@ -178,6 +203,15 @@ async function worker() {
     for (let slot = 0; slot < plan.slots; slot++) {
       const due = start + slot * plan.interval;
       if (due > performance.now()) await wait(due - performance.now());
+      if (plan.archive && slot === Math.floor(plan.slots / 2)) {
+        archiveRoot = await mkdtemp(join(tmpdir(), 'manna-backup-benchmark-'));
+        const directory = join(archiveRoot, 'archive');
+        const key = randomBytes(32);
+        const started = performance.now();
+        backupWork = captureArchive(pool, directory, key).then(result => ({
+          directory, key, summary: { ...result, ms: performance.now() - started, status: 'Passed' }
+        }), error => ({ summary: { status: 'Failed', code: error.code ?? error.name, ms: performance.now() - started } }));
+      }
       const kind = schedule[slot % schedule.length];
       const requestStart = performance.now();
       const dispatchMs = requestStart - due;
@@ -193,6 +227,10 @@ async function worker() {
       inFlight.add(work);
     }
     await Promise.all(inFlight);
+    if (plan.archive && performance.now() < start + plan.seconds * 1000) {
+      await wait(start + plan.seconds * 1000 - performance.now());
+    }
+    const backup = await backupWork;
     const elapsedMs = performance.now() - start;
     clearInterval(poll);
     await measure();
@@ -215,19 +253,41 @@ async function worker() {
     const oomKills = cgroupEvents(eventAfter, 'oom_kill') - cgroupEvents(beforeEvents, 'oom_kill');
     const observed = trace.slice(Math.floor(trace.length / 2));
     const report = {
-      source: baselineSha, configuration, status: failed || missed || oomKills ? 'Failed' : 'Passed',
+      source: baselineSha, configuration, status: failed || missed || oomKills || backup?.summary.status === 'Failed' ? 'Failed' : 'Passed',
       planned: plan.slots, success, failed, missed, elapsedMs, throughput: success / (elapsedMs / 1000),
       errorRate: (failed + missed) / plan.slots, oomKills, warmQuote: sampleStats(warm), firstBootstrapMs, coldMs,
       memory: { boot, peak, late: sampleStats(observed.map(s => s.memory ?? NaN)),
         peakRss: Math.max(...trace.map(s => s.rss)), peakHeap: Math.max(...trace.map(s => s.heapUsed)),
         peakExternal: Math.max(...trace.map(s => s.external)), peakArrayBuffers: Math.max(...trace.map(s => s.arrayBuffers)) },
       cache: { reads: repo.cacheReads - beforeRead, fills: repo.cacheFills - beforeFill },
-      cpuMicroseconds: cgroupEvents(cpuAfter, 'usage_usec') - cgroupEvents(beforeCpu, 'usage_usec'), database, breakDown
+      cpuMicroseconds: cgroupEvents(cpuAfter, 'usage_usec') - cgroupEvents(beforeCpu, 'usage_usec'), database, breakDown,
+      backup: backup?.summary
     };
     const invoicePlan = await repo.invoice(plan.fixture.oldInvoice, true);
+    if (plan.archive) {
+      report.reconciliation = await reconcile(pool, samples);
+      if (report.reconciliation.status !== 'Passed') report.status = 'Failed';
+    }
+    if (backup?.directory) {
+      const startRestore = performance.now();
+      try {
+        const result = await withDatabase(async databaseUrl => {
+          const restorePool = experimentPool(databaseUrl, 1);
+          try { return await restoreArchive(restorePool, backup.directory, backup.key); }
+          finally { await restorePool.end(); }
+        });
+        report.restore = { ...result, status: 'Passed', ms: performance.now() - startRestore };
+      } catch (error) {
+        report.restore = { status: 'Failed', code: error.code ?? error.name, ms: performance.now() - startRestore };
+        report.status = 'Failed';
+      }
+      report.restore.peakCgroupIncludingWorkload = numeric(await cgroup('memory.peak'));
+    }
     await writeFile(join(out, 'measurements.json'), JSON.stringify({ report, trace, samples, invoicePlan }, null, 2) + '\n');
   } finally {
     clearInterval(poll);
+    await backupWork;
+    if (archiveRoot) await rm(archiveRoot, { recursive: true, force: true });
     await pool.end();
   }
 }
@@ -241,6 +301,7 @@ async function control(options) {
   const resource = options.profile ?? 'host';
   const selected = options.layout ?? 'both';
   const source = options.source ?? 'direct';
+  if (options.backup && (options.backup !== 'on' || selected !== 'B')) throw new Error('Archive exercise requires --layout B --backup on');
   if (!['A', 'B', 'both'].includes(selected) || resource !== 'host' && !Object.hasOwn(profiles, resource)) throw new Error('Invalid run profile');
   if (!['direct', 'shadow'].includes(source)) throw new Error('Invalid split fixture source');
   if (!options.output?.startsWith('/')) throw new Error('Use an absolute path for --output');
@@ -270,7 +331,8 @@ async function control(options) {
           const setupMs = performance.now() - fixtureStart;
           await pool.end();
           phase = 'workload';
-          const plan = { layout, resource, slots, interval, concurrency, fixture: { ...scope, config: fixture.config } };
+          const plan = { layout, resource, slots, interval, seconds, concurrency, archive: options.backup === 'on',
+            fixture: { ...scope, config: fixture.config } };
           await writeFile(join(directory, 'plan.json'), JSON.stringify(plan));
           const db = new URL(databaseUrl).pathname.slice(1);
           const command = ['scripts/performance/history/run.js', '--mode', 'worker'];
