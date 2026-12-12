@@ -438,11 +438,26 @@ test('PostgreSQL Master bootstrap keeps role scope, latest movement invoice link
   assert.deepEqual(await cashier.ok('/api/bootstrap?view=master'), restricted);
 });
 
-test('PostgreSQL bounded writes preserve atomic checkout, cash replay, stock, edit races and history across instances', {
+test('PostgreSQL bounded writes preserve atomic checkout, cash replay, stock, cancellation races and history across instances', {
   skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 70_000
 }, async t => {
   const url = await scopedDatabase(t);
-  const first = await startStockTestServer(t, { databaseUrl: url });
+  const lostAck = 'data:text/javascript,' + encodeURIComponent(`
+    import pg from ${JSON.stringify(import.meta.resolve('pg'))};
+    const query = pg.Client.prototype.query;
+    const pending = new WeakSet();
+    pg.Client.prototype.query = function (sql, values, ...rest) {
+      const result = query.call(this, sql, values, ...rest);
+      if (typeof sql === 'string' && sql.includes('UPDATE app_state') &&
+          typeof values?.[1] === 'string' && values[1].includes('"requestId":"bounded-lost-ack"')) {
+        return result.then(value => { pending.add(this); return value; });
+      }
+      if (sql === 'ROLLBACK') pending.delete(this);
+      if (sql !== 'COMMIT' || !pending.delete(this)) return result;
+      return result.then(() => { throw Object.assign(new Error('Simulated lost commit acknowledgement'), { code: 'ECONNRESET' }); });
+    };
+  `);
+  const first = await startStockTestServer(t, { databaseUrl: url, modules: [lostAck] });
   const second = await startStockTestServer(t, { databaseUrl: url });
   const store = new Store(url);
   t.after(() => store.pool.end());
@@ -539,6 +554,39 @@ test('PostgreSQL bounded writes preserve atomic checkout, cash replay, stock, ed
   assert.equal(remaining.paidAmount, other.total);
   assert.equal(remaining.total, edited.status === 200 ? larger.subtotal : other.total);
   assert.equal(remaining.payments.length, 1);
+
+  const ackOrder = await a.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-ack-order' });
+  const ackUrl = '/api/orders/' + ackOrder.id + '/payments';
+  const ackPayment = { method: 'TUNAI', amount: ackOrder.total, customerId: customer.id, requestId: 'bounded-lost-ack' };
+  assert.equal((await a.request(ackUrl, 'POST', ackPayment)).status, 503);
+  const recovered = await store.readProjectOrder(ackOrder.id);
+  assert.equal(recovered.paidAmount, ackOrder.total);
+  assert.equal(recovered.payments.length, 1);
+  const ackReplay = await b.ok(ackUrl, 'POST', ackPayment);
+  assert.deepEqual(ackReplay.payments, recovered.payments);
+  assert.equal((await b.ok('/api/orders/' + ackOrder.id + '/cash-receipts')).length, 1);
+
+  const cancelOrder = await a.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-cancel-order' });
+  const cancelUrl = '/api/orders/' + cancelOrder.id;
+  const [racingPayment, cancellation] = await Promise.all([
+    a.request(cancelUrl + '/payments', 'POST', { method: 'TUNAI', amount: cancelOrder.total, requestId: 'bounded-cancel-race-payment' }),
+    b.request(cancelUrl + '/cancel', 'POST', { reason: 'Fixture pembatalan serentak', disposition: 'DEPOSIT', requestId: 'bounded-cancel-race' })
+  ]);
+  const raced = await store.readProjectOrder(cancelOrder.id);
+  const receipts = await b.ok(cancelUrl + '/cash-receipts');
+  if (cancellation.status === 200) {
+    assert.equal(racingPayment.status, 400);
+    assert.equal(raced.status, 'BATAL');
+    assert.equal(raced.paidAmount, 0);
+    assert.equal(receipts.length, 0);
+  } else {
+    assert.equal(racingPayment.status, 200);
+    assert.equal(cancellation.status, 403);
+    assert.equal(cancellation.body.code, 'CANCELLATION_REQUEST_REQUIRED');
+    assert.equal(raced.paidAmount, cancelOrder.total);
+    assert.equal(receipts.length, 1);
+  }
+  assert.deepEqual((await store.readRevisionSnapshot(['depositLedger'])).data.depositLedger, beforeFailure.data.depositLedger);
 
   const operator = await owner.ok('/api/users', 'POST', { name: 'QA Revoked', username: 'qa-revoked', pin: '5678', role: 'CASHIER' });
   const blocker = await store.pool.connect();
