@@ -17,6 +17,8 @@
 
 ## RAM, CPU dan biaya
 
+**Apakah penggunaan RAM berkurang?** Pada 1.000 histori, kedua layout menyelesaikan 437 operasi. Peak PostgreSQL turun dari sekitar 729 ke 147 MiB, sementara peak worker berubah dari 63 ke 62 MiB. Pengurangan terbesar terlihat pada database. RAM aplikasi lengkap masih memerlukan uji end-to-end. [Pasangan 1.000 histori](https://github.com/mpb-ui/Manna-POS/actions/runs/48954124093/job/150567987301)
+
 **Apakah 512 MiB masih cukup?** Worker prototipe dengan 512 MiB dan 0,5 vCPU memakai peak sekitar 119 MiB pada 100.000 histori dengan PostgreSQL 4 GiB dan 1 vCPU. Ini membuktikan kapasitas jalur penyimpanan pada profil itu. Kebutuhan seluruh aplikasi kasir dan database live masih perlu diukur.
 
 **Perlukah upgrade Render atau PostgreSQL?** PostgreSQL 256 MiB mencapai 239 MiB pada percobaan 10.000 dan menyisakan sekitar 17 MiB. Pengulangan pada batas yang sama melewatkan dua operasi. PostgreSQL 1 GiB dan 0,5 CPU menyelesaikan profil 10.000 pada percobaan yang diukur. Upgrade dapat memberi ruang sementara, terutama untuk database. Batas representasi JSONB dan lock bersama tetap memerlukan perubahan desain penyimpanan. [Uji PostgreSQL 256 MiB](https://github.com/mpb-ui/Manna-POS/actions/runs/48954611238/job/150569545317) · [Uji 1 GiB](https://github.com/mpb-ui/Manna-POS/actions/runs/48954124093/job/150567987361)
@@ -30,6 +32,8 @@
 **Apakah backup dapat dipulihkan dan rollback sudah dicoba?** Arsip B untuk 100.000 histori dipulihkan dalam 23,7 detik pada worker sintetis. Rollback setelah write baru lulus pada 1.000. Di atas batas dokumen JSONB lama, rollback perlu binary cadangan yang membaca format terpisah agar order baru tetap dapat digunakan. [Pemulihan](https://github.com/mpb-ui/Manna-POS/actions/runs/48954611335) · [Proposal pemulihan](../architecture/backup-restore-scalability.md)
 
 **Apakah R2 membantu?** Penyimpanan objek bisa membantu bila lampiran PO dan gambar kampanye memakan porsi besar. Kontribusi media produksi belum terukur. Pemindahan media dan pemisahan order menyelesaikan biaya yang berbeda. [Audit media](../architecture/backup-restore-scalability.md#media-dan-object-storage)
+
+**Seberapa tahan prosesnya?** Uji 15 menit, satu jam dan tiga jam lulus dengan backup dan restore di tiap window. Uji tiga jam menyelesaikan 10.800 operasi dan peak worker 116,8 MiB tanpa OOM atau restart. Soak satu shift penuh 10 jam berstatus Incomplete. Pengujian ini memakai PostgreSQL 4 GiB/1 CPU dan fixture sintetis 10.000 histori. [Uji ketahanan](https://github.com/mpb-ui/Manna-POS/actions/runs/48954611335/job/150569545469)
 
 ## Perubahan dan persetujuan yang diperlukan
 

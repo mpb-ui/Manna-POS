@@ -14,6 +14,8 @@ node scripts/performance/benchmark-history-write.js --orders 20000 --output /tmp
 node scripts/performance/verify-history-failures.js
 ```
 
+`soak-summary.json` menyimpan status dan metrik ketiga window kontinu, rekonsiliasi, statistik backup/restore, serta median dan peak sampel per menit. Sampel tiap operasi dan trace lengkap tersedia dalam artefak `history-progressive-soak` selama masa retensi Actions. [Artefak dan log](https://github.com/mpb-ui/Manna-POS/actions/runs/48954611335)
+
 ## Tes opt-in yang dilewati oleh job default
 
 Run Node/PostgreSQL default memakai Node 22 dan cluster PostgreSQL sintetis. Tes browser opt-in memerlukan browser/flag khusus. Tes PostgreSQL approval dan Web Push membutuhkan URL database sintetis tambahan. Suite terpilih dijalankan terpisah dan hasilnya dicatat pada laporan. [Log default](https://github.com/mpb-ui/Manna-POS/actions/runs/48954128381/job/150568001609)

@@ -92,6 +92,19 @@ Pada fixture 100.000, ukuran JSON ringkas sekitar 319,8 MiB. Bagian `orders` sek
 
 Pada 100.000, peak worker 119 MiB menyisakan sekitar 393 MiB dari limit 512 MiB. Late median worker 102 MiB dan peak PostgreSQL 1.221 MiB. Headroom ini berlaku pada worker dan window tersebut. Perbedaan jadwal serta kerja HTTP perlu dipertimbangkan ketika membandingkannya dengan Phase 2A.2. [Agregat lengkap](./evidence/phase-2a3/aggregate.json)
 
+## Cache, revisi, dan batas dependensi
+
+B menggunakan `PosSnapshotCache` Phase 2A.2 dengan satu snapshot dan satu fill aktif per view. Pada window 100.000 tercatat 104 pembacaan melalui cache dan 76 fill. Selisihnya mencakup reuse dan permintaan yang berbagi fill. Versi snapshot masih memadukan identitas row, timestamp dan metadata revisi. Write order dapat memicu refresh quote meskipun perubahan hanya pada PIC. Lookup histori bersifat baca dan tidak menambah counter. [Implementasi cache](../../lib/pos-state.js) · [Bukti 100.000](./evidence/phase-2a3/raw-100000-b.json)
+
+| View atau mutasi | Dependensi untuk desain lanjutan |
+| --- | --- |
+| Session Users dan permissions | Status akun, session version, active/deleted, effective permissions dan principal lintas instance. Cek sebelum operasi dan sesudah menunggu lock yang mengubah hak mutasi. |
+| Katalog, cart dan bootstrap | Katalog, varian, finishing, konversi stok, reservation, order yang diedit, dan promosi yang berganti berdasarkan waktu. Version check harus sesuai snapshot yang digunakan kalkulasi. |
+| Inventory dan Project Management | Saldo, mutasi, reservasi, PIC, status, approval, role visibility dan event sesudah commit. Koneksi SSE yang pulih memerlukan full board yang konsisten. |
+| Orders, customer dan payment | `customerId` dan alias, customer operation, ledger, receipt, outstanding, report date dan invoice history. Harga dan status pembayaran lama mengikuti snapshot historis. |
+
+Sebelum memperkenalkan token yang lebih sempit, petakan seluruh writer dari route sampai SQL dan uji pola admin mengubah harga atau promo saat kasir aktif. Revision ledger dan stock tetap perlu dipublikasikan sesudah commit bersama perubahan transaksi. [Revision writer](../../lib/data-revisions.js) · [Project events](../../lib/project-events.js)
+
 ## Sensitivitas resource
 
 Pada 10.000, seluruh profil aplikasi menyelesaikan 437 operasi pada B dengan PostgreSQL 4 GiB/1 CPU. Layout A tetap melewatkan slot pada semua profil. Pengaturan CPU/RAM aplikasi sendiri mempunyai pengaruh lebih kecil daripada perubahan layout pada workload eksperimen. [Matrix resource](https://github.com/mpb-ui/Manna-POS/actions/runs/48954124093)
@@ -146,6 +159,17 @@ Peak mencakup workload pendek, backup dan restore. Gate RTO produksi membutuhkan
 
 Progressive soak menanam 10.000 histori, menjalankan satu slot per detik pada profil worker 512 MiB/0,5 CPU, menangkap backup saat window berjalan, membandingkan count/nominal ledger dan receipt serta referensi, lalu memulihkan backup. Setiap durasi dijalankan secara kontinu dan terpisah. Soak satu shift 10 jam berstatus **Incomplete** karena batas job GitHub-hosted adalah enam jam dan belum tersedia runner lain yang diotorisasi. [Run soak](https://github.com/mpb-ui/Manna-POS/actions/runs/48954611335) · [Batas GitHub Actions](https://docs.github.com/en/actions/reference/limits)
 
+
+| Durasi kontinu | Operasi berhasil / gagal / terlewat | Peak / late median worker MiB | Headroom peak MiB | Quote / bootstrap / payment p95 ms | Backup / restore |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 15 menit | 900 / 0 / 0 | 68,8 / 61,8 | 443,2 | 26,5 / 32,2 / 14,1 | Lulus / lulus |
+| 1 jam | 3.600 / 0 / 0 | 92,4 / 77,7 | 419,6 | 25,2 / 43,4 / 16,9 | Lulus / lulus |
+| 3 jam | 10.800 / 0 / 0 | 116,8 / 93,2 | 395,2 | 24,9 / 99,4 / 27,9 | Lulus / lulus |
+
+Ketiga window mencapai sekitar satu operasi per detik dengan 0% error, tanpa OOM atau restart teramati. Uji tiga jam merekonsiliasi 636 order baru, masing-masing 635 pembayaran, pemakaian Deposit, refund dan mutasi stok, serta 1.270 cash receipt baru. Backup di tengah window memerlukan 1,81 detik dan restore ke database baru 2,18 detik. PostgreSQL 4 GiB/1 CPU mencapai peak gabungan sekitar 403,7 MiB pada keseluruhan job. Pada window tiga jam, WAL sekitar 310,3 MiB dan temp writes nol. Persentil p99 quote, bootstrap dan payment masing-masing 25,8, 102,5 dan 29,3 ms.
+
+Median cgroup per menit pada window tiga jam naik dari 56,3 MiB pada menit 1–15 menjadi 95,6 MiB pada menit 150–179. Median heap meningkat dari 13,5 menjadi 20,3 MiB, dengan jumlah order yang bertambah selama pengujian. Headroom memenuhi target pada window ini. Untuk menilai retensi jangka panjang, diperlukan pengujian satu shift dengan backlog aktif terkontrol dan workload aplikasi utuh. Profil ini memakai PostgreSQL yang lebih besar daripada produksi. [Log soak](https://github.com/mpb-ui/Manna-POS/actions/runs/48954611335/job/150569545469) · [Ringkasan dan trace per menit](./evidence/phase-2a3/soak-summary.json)
+
 | Pemeriksaan | Status dan bukti |
 | --- | --- |
 | Node/PostgreSQL dan dependency audit | 590 lulus, 0 gagal, 57 skip pada job default. Audit dependency 0 vulnerability. Pada `db8c996`, satu percobaan membatalkan tes `product-pricing-api` dengan promise pending saat event loop habis. Pengulangan head yang sama lulus. [Matrix CI](https://github.com/mpb-ui/Manna-POS/actions/runs/48954128381) · [Pengulangan CI](https://github.com/mpb-ui/Manna-POS/actions/runs/48956433130) |
@@ -157,6 +181,8 @@ Progressive soak menanam 10.000 histori, menjalankan satu slot per detik pada pr
 | Runtime split end-to-end | Incomplete. Prototype repository belum menjadi routing aplikasi. Coverage termasuk rekonsiliasi data, model transaksi dan perbandingan runtime lama setelah restore. |
 
 Kegagalan print muncul setelah permintaan SPK saat fallback browser. Modal Print Helper menghalangi klik order yang dibatalkan pada subtest berikutnya. Reproduksi pada commit Phase 2A.2 memastikan masalah ada di baseline. Jalur perangkat Windows dan driver native memerlukan pengujian terpisah.
+
+Pada head dokumentasi `7914f1c`, Windows Chromium mencatat 23 lulus dan 1 skip, macOS WebKit 21 lulus dan 1 skip, serta Node/PostgreSQL 590 lulus dan 57 skip. Kedua browser melewati tes perbandingan laporan yang memerlukan checkout baseline khusus. Tes tersebut dijalankan dan lulus pada job Linux opt-in. [CI Node/PostgreSQL](https://github.com/mpb-ui/Manna-POS/actions/runs/48961035934) · [Browser](https://github.com/mpb-ui/Manna-POS/actions/runs/48961031443)
 
 Lihat [daftar 57 skip dan indeks artefak](./evidence/phase-2a3/README.md) untuk membedakan tes yang memerlukan browser dan PostgreSQL opt-in.
 
