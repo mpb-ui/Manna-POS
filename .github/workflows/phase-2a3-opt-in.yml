@@ -62,17 +62,24 @@ jobs:
       - run: npm ci
       - run: npm install --no-save --package-lock=false playwright@1.65.2
       - run: npx playwright install --with-deps chromium
-      - name: Run additional browser paths and report parity
+      - name: Prepare the same Chromium runtime for both revisions
         run: |
           before="$RUNNER_TEMP/phase-2a2-source"
           git worktree add --detach "$before" 11ef96f16bd012f5eae8e42ff8e99f19e2e3bdcd
           ln -s "$PWD/node_modules" "$before/node_modules"
-          export TEST_REPORTS_BASELINE="$before"
           TEST_STOCK_SCAN_CHROME=$(node --input-type=module -e "import {chromium} from 'playwright'; console.log(chromium.executablePath())")
-          export TEST_STOCK_SCAN_CHROME
+          echo "TEST_REPORTS_BASELINE=$before" >> "$GITHUB_ENV"
+          echo "TEST_STOCK_SCAN_CHROME=$TEST_STOCK_SCAN_CHROME" >> "$GITHUB_ENV"
+      - name: Run additional browser paths and report parity
+        run: |
           node --test --test-concurrency=1 \
             test/cancellation-browser.test.js test/data-revision-browser.test.js \
             test/inventory-cycle-browser.test.js test/order-pickup-browser.test.js \
             test/payment-radio-validation-browser.test.js test/pos-barcode-browser.test.js \
             test/print-order-receipt-browser.test.js test/project-realtime-browser.test.js \
             test/reports-dashboard-browser.test.js test/stock-scan-browser.test.js
+      - name: Reproduce print on the exact Phase 2A.2 baseline
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$TEST_REPORTS_BASELINE"
+          node --test test/print-order-receipt-browser.test.js

@@ -2,7 +2,7 @@ name: Phase 2A.3 PostgreSQL profiling and failure injection
 on:
   push:
     branches: ['perf/phase-2a3-database-architecture-feasibility']
-    paths: ['.github/workflows/phase-2a3-profile.yml']
+    paths: ['.github/workflows/phase-2a3-profile.yml', 'scripts/performance/verify-history-failures.js']
   workflow_dispatch:
 
 permissions:

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { args, databaseTarget, guardIsolated } from './support.js';
 import { withFixture } from './fixture-database.js';
-import { experimentPool, insertRows, rowFor } from './history/database.js';
+import { experimentPool, insertRows, logicalState, rowFor } from './history/database.js';
 import { prepare } from './history/run.js';
 import { verifyReferences } from './history/archive.js';
 import { Repository } from './history/repository.js';
@@ -86,10 +86,56 @@ async function databaseRestart(url) {
   } finally { await pool.end(); }
 }
 
+async function comparableWriteReplay(layout) {
+  return withFixture({ orders: 1000, jobs: 64, seed: 90127 }, async (url, base) => {
+    const pool = experimentPool(url);
+    try {
+      const scope = await prepare(pool, layout);
+      const work = operations(new Repository(pool, layout), { ...scope, config: base.config });
+      const counters = async () => (await pool.query("SELECT counters FROM app_data_revisions WHERE id='main'")).rows[0].counters;
+      const initial = await counters();
+      const started = Date.now();
+      const sequence = ['create', 'edit', 'payment', 'deposit', 'refund', 'stock', 'pic', 'status'];
+      for (const [slot, kind] of sequence.entries()) await work[kind](200 + slot);
+      await work.payment(202);
+      const state = await logicalState(pool, layout);
+      const current = await counters();
+      const revisionDelta = Object.fromEntries(Object.entries(current).map(([key, count]) => [key, count - initial[key]]));
+      const selected = new Set([scope.paymentOrderId, 'history-lab:order:200', 'perf-order-10', 'perf-order-15', 'perf-order-16']);
+      const orders = state.orders.filter(order => selected.has(order.id));
+      const payments = orders.flatMap(order => order.payments.filter(row => row.requestId?.startsWith('history-lab:')));
+      const receipts = state.cashReceipts.filter(row => row.actorId === 'perf-user-00');
+      const ledger = state.depositLedger.filter(row => row.actorId === 'perf-user-00');
+      const movements = state.stockMovements.filter(row => row.requestId?.startsWith('history-lab:'));
+      const customerOperations = state.customerOperations.filter(row => row.requestId.startsWith('history-lab:'));
+      const newIds = new Map();
+      for (const [group, records] of Object.entries({ payments, receipts, ledger, movements })) {
+        for (const [index, row] of records.entries()) {
+          newIds.set(row.id, `${group}.${index}`);
+          if (row.transactionId && !newIds.has(row.transactionId)) newIds.set(row.transactionId, `transaction.${group}.${index}`);
+          if (group !== 'movements') {
+            const time = Date.parse(row.createdAt);
+            assert.ok(time >= started && time <= Date.now());
+            row.createdAt = 'write-runtime-timestamp';
+          }
+        }
+      }
+      function normalizeLinks(value) {
+        if (Array.isArray(value)) return value.map(normalizeLinks);
+        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalizeLinks(item)]));
+        return newIds.get(value) ?? value;
+      }
+      return normalizeLinks({ orders, receipts, ledger, movements, customerOperations, revisionDelta,
+        nextOrderNumber: state.nextOrderNumber, inventory: state.inventory.find(row => row.sku === scope.stockSku) });
+    } finally { await pool.end(); }
+  });
+}
+
 guardIsolated();
 const options = args();
 if (options.child) await child(options.child);
-else await test('Split storage survives lock conflicts, interrupted workers, acknowledgment loss and database restart', () =>
+else {
+  await test('Split storage survives lock conflicts, interrupted workers, acknowledgment loss and database restart', () =>
   withFixture({ orders: 1000, jobs: 64, seed: 90127 }, async (url, base) => {
     const pool = experimentPool(url);
     const impatient = experimentPool(url, 1);
@@ -160,3 +206,9 @@ else await test('Split storage survives lock conflicts, interrupted workers, ack
       if (!impatient.ended) await impatient.end();
     }
   }));
+  await test('Identical synthetic writes reconcile between the single-document control and split storage', async () => {
+    const control = await comparableWriteReplay('A');
+    const split = await comparableWriteReplay('B');
+    assert.deepEqual(split, control);
+  });
+}
