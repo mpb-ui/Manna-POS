@@ -1,4 +1,4 @@
-name: Phase 2A.2 continuous soak
+name: Phase 2A.2 continuous three-hour soak
 on:
   push:
     branches: [perf/phase-2a2-bounded-write-memory]
@@ -9,12 +9,12 @@ jobs:
   capacity:
     name: Capacity / ${{ matrix.label }}
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 215
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { label: A-5k-1h, orders: 5000, memory: 512, cpu: 0.5, seconds: 3600, coverage: extended, jobs: 208 }
+          - { label: A-5k-3h, orders: 5000, memory: 512, cpu: 0.5, seconds: 10800, coverage: extended, jobs: 600 }
     services:
       postgres:
         image: postgres:18
@@ -45,6 +45,8 @@ jobs:
         if: matrix.reference
       - run: docker pull node:26.15.0-bookworm-slim
       - name: Measure selected limit
+        env:
+          PERF_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         shell: bash
         run: |
           mkdir -p validation
