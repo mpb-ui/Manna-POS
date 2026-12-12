@@ -5,9 +5,12 @@ import { performance } from 'node:perf_hooks';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { args, databaseTarget, guardIsolated, integer, root, sampleStats } from '../support.js';
+import { Store } from '../../../lib/store.js';
+import { initializePosBarcodes } from '../../../lib/pos-barcode-store.js';
+import { args, databaseTarget, guardIsolated, integer, root, sampleStats, withDatabase } from '../support.js';
 import { withFixture } from '../fixture-database.js';
-import { copyBatch, cutover, experimentPool, startShadow } from './database.js';
+import { generateFixtures } from '../generate-fixtures.js';
+import { copyBatch, createStorage, cutover, experimentPool, insertRows, rowFor, sections, startShadow, transaction } from './database.js';
 import { operations, schedule } from './workload.js';
 import { Repository } from './repository.js';
 
@@ -38,6 +41,55 @@ async function cgroup(key) {
 
 function numeric(value) { return /^\d+$/.test(value ?? '') ? Number(value) : null; }
 
+function topUp(customerId) {
+  return { id: 'a3-test-topup', customerId, kind: 'TOPUP', amount: 100000,
+    balanceBefore: 0, balanceAfter: 100000, createdAt: '2026-12-07T03:00:00.000Z' };
+}
+
+async function withSplitFixture(options, work) {
+  return withDatabase(async databaseUrl => {
+    const store = new Store(databaseUrl);
+    try {
+      await store.init();
+      const fixture = await generateFixtures(options, await store.read());
+      const { state } = fixture;
+      const payable = state.orders.find(order => order.id === 'perf-order-29' && order.paidAmount < order.total);
+      const scope = { oldInvoice: state.orders.at(-1).code, customerId: state.customers[0].id,
+        paymentOrderId: payable.id, paymentCustomer: payable.customerId,
+        stockSku: state.inventory.find(row => row.stockMethod === 'UNIT' && row.stockNeedsCount !== true).sku };
+      state.depositLedger.push(topUp(scope.paymentCustomer));
+      const selected = sections.filter(key => Object.hasOwn(state, key));
+      const compact = value => Buffer.byteLength(JSON.stringify(value));
+      const logical = Object.fromEntries(Object.entries(state).map(([key, value]) => [key, Array.isArray(value) ?
+        value.reduce((total, row) => total + compact(row), 2 + Math.max(0, value.length - 1)) : compact(value)]));
+      const jsonBytes = Object.entries(logical).reduce((total, [key, bytes]) => total + compact(key) + 1 + bytes, 1 + Object.keys(logical).length);
+      const core = Object.fromEntries(Object.entries(state).filter(([key]) => !selected.includes(key)));
+      await transaction(store.pool, async client => {
+        await createStorage(client);
+        await client.query("UPDATE app_state SET data=$1,updated_at=NOW() WHERE id='main'", [JSON.stringify(core)]);
+        await initializePosBarcodes(client, fixture.mappings);
+      });
+      for (const section of selected) {
+        const list = state[section];
+        for (let offset = 0; offset < list.length; offset += 512) {
+          await insertRows(store.pool, list.slice(offset, offset + 512).map((row, index) => rowFor(section, offset + index + 1, row)));
+        }
+        delete state[section];
+      }
+      await transaction(store.pool, async client => {
+        await client.query("INSERT INTO perf_history.migration(source_version,sections,layout) VALUES('direct-synthetic-seed',$1,'split')", [selected]);
+        await client.query('ANALYZE perf_history.records');
+      });
+      const { rows: classification } = await store.pool.query(`SELECT operational, count(*)::int AS records FROM perf_history.records
+        WHERE section='orders' GROUP BY operational ORDER BY operational`);
+      scope.migration = { method: 'direct-synthetic-seed', classification };
+      await store.pool.end();
+      return await work(databaseUrl, { config: fixture.config, counts: fixture.counts, jsonBytes,
+        storage: { logicalCompactSections: logical } }, scope);
+    } finally { if (!store.pool.ended) await store.pool.end(); }
+  });
+}
+
 export async function prepare(pool, layout) {
   const { rows: [row] } = await pool.query(`SELECT data->'orders'->-1->>'code' AS "oldInvoice",
     data->'customers'->0->>'id' AS "customerId",
@@ -49,8 +101,7 @@ export async function prepare(pool, layout) {
       WHERE entry->>'stockMethod'='UNIT' AND entry->'stockNeedsCount' IS DISTINCT FROM 'true' LIMIT 1) AS "stockSku"
     FROM app_state WHERE id='main'`);
   if (Object.values(row).some(value => !value)) throw new Error('Synthetic fixture does not support this workload');
-  const funding = { id: 'a3-test-topup', customerId: row.paymentCustomer, kind: 'TOPUP', amount: 100000,
-    balanceBefore: 0, balanceAfter: 100000, createdAt: '2026-12-07T03:00:00.000Z' };
+  const funding = topUp(row.paymentCustomer);
   await pool.query(`UPDATE app_state SET data=jsonb_set(data,'{depositLedger}',
     COALESCE(data->'depositLedger','[]') || $1::jsonb),updated_at=NOW() WHERE id='main'`, [JSON.stringify([funding])]);
   const migration = {};
@@ -189,7 +240,9 @@ async function control(options) {
   const interval = integer(options.interval, 160, 40, 60000);
   const resource = options.profile ?? 'host';
   const selected = options.layout ?? 'both';
+  const source = options.source ?? 'direct';
   if (!['A', 'B', 'both'].includes(selected) || resource !== 'host' && !Object.hasOwn(profiles, resource)) throw new Error('Invalid run profile');
+  if (!['direct', 'shadow'].includes(source)) throw new Error('Invalid split fixture source');
   if (!options.output?.startsWith('/')) throw new Error('Use an absolute path for --output');
   const { stdout } = await exec('git', ['rev-parse', 'HEAD'], { cwd: root });
   const commit = stdout.trim();
@@ -202,16 +255,19 @@ async function control(options) {
     const label = { layout, orders, jobs, resource, concurrency, interval, seconds, seed, commit };
     let outcome, phase = 'fixture';
     try {
-      if (orders > 100000) throw new RangeError('The Phase 2A fixture is capped at 100,000 historical records');
-      outcome = await withFixture({ orders, jobs, seed }, async (databaseUrl, fixture) => {
+      if (orders > 100000 && layout === 'A') throw new RangeError('The monolithic Phase 2A fixture is capped at 100,000 historical records');
+      const seedFixture = layout === 'A' || source === 'shadow' ? withFixture : withSplitFixture;
+      const fixtureStart = performance.now();
+      outcome = await seedFixture({ orders, jobs, seed, experimentalScale: layout === 'B' }, async (databaseUrl, fixture, splitScope) => {
         const directory = join(options.output, layout);
         await mkdir(directory, { recursive: true });
         const pool = experimentPool(databaseUrl);
         try {
           phase = 'preparation';
           const began = performance.now();
-          const scope = await prepare(pool, layout);
+          const scope = splitScope ?? await prepare(pool, layout);
           const prepareMs = performance.now() - began;
+          const setupMs = performance.now() - fixtureStart;
           await pool.end();
           phase = 'workload';
           const plan = { layout, resource, slots, interval, concurrency, fixture: { ...scope, config: fixture.config } };
@@ -228,7 +284,7 @@ async function control(options) {
               '-v', `${root}:/src:ro`, '-v', `${directory}:/out`, '-w', '/src', runtimeImage, 'node', ...command], { env, cwd: root });
           } else await exec(process.execPath, command, { env, cwd: root });
           const { report } = JSON.parse(await readFile(join(directory, 'measurements.json'), 'utf8'));
-          return { ...report, prepareMs, fixture: { counts: fixture.counts, storage: fixture.storage, jsonBytes: fixture.jsonBytes },
+          return { ...report, prepareMs, setupMs, fixture: { counts: fixture.counts, storage: fixture.storage, jsonBytes: fixture.jsonBytes },
             migration: scope.migration };
         } finally { if (!pool.ended) await pool.end(); }
       });
@@ -237,7 +293,7 @@ async function control(options) {
       // Child command lines and connection errors may contain environment data.
       outcome = { status: phase === 'workload' ? 'Failed' : 'Incomplete', phase,
         code: error.code ?? error.name, oomSuspected };
-      if (orders > 100000) outcome.reason = 'Existing generator is capped at 100,000 historical orders';
+      if (orders > 100000 && layout === 'A') outcome.reason = 'Monolithic seed cap; 250,000 is exploratory for layout B';
       else if (!error.cmd && error.message) console.log('Synthetic harness issue', phase, error.code ?? error.name, error.message.slice(0, 180));
       if (error.cmd && error.stderr) console.log('Synthetic worker issue', String(error.stderr).split('\n').filter(line =>
         /^Error: (The worker did not receive|Unknown|Unexpected|Synthetic)|^error: [a-zA-Z ]{2,120}$|^    at file:\/\/\/src\/scripts/.test(line)).slice(0, 10).join('\n'));

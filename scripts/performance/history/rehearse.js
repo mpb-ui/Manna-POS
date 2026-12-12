@@ -9,6 +9,7 @@ import { aggregateReport } from '../../../lib/reports.js';
 import { checksum, decryptBackup, encryptBackup } from '../../../lib/backups.js';
 import { initDataRevisions } from '../../../lib/data-revisions.js';
 import { initializePosBarcodes } from '../../../lib/pos-barcode-store.js';
+import { printDocumentData } from '../../../lib/print-document.js';
 import { basket } from '../generate-fixtures.js';
 import { withFixture } from '../fixture-database.js';
 import { args, guardIsolated, integer, login, withDatabase, withServer } from '../support.js';
@@ -37,16 +38,38 @@ async function contracts(databaseUrl) {
       [owner, '/api/order-history/original-report'],
       [owner, '/api/order-history/original-report/payments/original-report-payment'],
       [owner, '/api/customers'],
+      [owner, '/api/customers/perf-customer-0'],
       [owner, '/api/reports?from=2026-12-01&to=2026-12-07'],
+      [owner, '/api/projects/sync'],
       [owner, '/api/print-helper'],
       [printer, '/api/orders/check', 'POST', { items: basket(1) }]
     ];
     const responses = [];
     for (const [client, path, method, body] of flows) {
       const response = await client.request(path, method, body);
-      responses.push({ path, status: response.status, digest: checksum(response.data) });
+      const value = response.data;
+      assert.equal(response.status, client === printer ? 403 : 200, path);
+      if (path.startsWith('/api/bootstrap')) {
+        // Each sign-in has a distinct wall-clock timestamp. Keep role, user IDs,
+        // revision metadata and all business fields in the comparison.
+        for (const user of [value.currentUser, ...value.users]) {
+          assert.ok(user.lastLoginAt === null || Number.isFinite(Date.parse(user.lastLoginAt)));
+          delete user.lastLoginAt;
+        }
+      }
+      if (path === '/api/projects/sync') {
+        assert.equal(typeof value.epoch, 'string');
+        delete value.epoch; // New process identity after restart.
+        assert.ok(value.user.lastLoginAt === null || Number.isFinite(Date.parse(value.user.lastLoginAt)));
+        delete value.user.lastLoginAt;
+      }
+      responses.push({ path, status: response.status,
+        fields: Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)
+          .map(([key, field]) => [key, checksum(field)])) });
     }
-    assert.equal(responses[0].status, 200, 'POS bootstrap must respond successfully');
+    for (const entry of responses.slice(0, -1)) {
+      assert.equal(entry.status, 200, `${entry.path} must respond successfully`);
+    }
     assert.equal(responses.at(-1).status, 403, 'Print role must be denied cart access');
     return responses;
   });
@@ -59,6 +82,12 @@ async function sameRollback(source, restored, backupDir, key, originalContracts)
     const readBack = await logicalState(pool, 'B');
     assert.equal(checksum(readBack), checksum(source), 'Restored canonical state differs');
     assert.deepEqual(aggregateReport(readBack, owner, period), aggregateReport(source, owner, period));
+    const printable = state => {
+      const order = { ...state.orders.find(value => value.id === 'original-report'), printRole: 'OWNER' };
+      return ['receipt', 'payment', 'work-order'].map(kind => printDocumentData(order, kind,
+        'original-report-payment', state.cashReceipts));
+    };
+    assert.deepEqual(printable(readBack), printable(source));
     await rollbackLayout(pool);
     assert.equal(checksum(await logicalState(pool, 'A')), checksum(source), 'Rollback discarded split history');
     if (originalContracts) {
@@ -209,7 +238,7 @@ await test(`Synthetic parity, archive and post-cutover rollback at ${orders}`, (
     assert.deepEqual(replay.result, duplicate[0].result);
     const checked = await verifyReferences(pool);
     assert.equal(checked.orders, full.orders.length + 2);
-    assert.equal(checked.receipts, full.cashReceipts.length + 1);
+    assert.equal(checked.receipts, full.cashReceipts.length + 2);
     assert.equal(checked.ledger, full.depositLedger.length + 2);
     assert.equal(checked.stock, full.stockMovements.length + 1);
     const now = await logicalState(pool, 'B');

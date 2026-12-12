@@ -140,7 +140,10 @@ export async function verifyReferences(client) {
       WHERE parent.section='orders' AND ((payment->>'cashReceiptId' IS NOT NULL AND NOT EXISTS
         (SELECT 1 FROM perf_history.records WHERE section='cashReceipts' AND identity=payment->>'cashReceiptId'))
         OR (payment->>'depositMovementId' IS NOT NULL AND NOT EXISTS
-        (SELECT 1 FROM perf_history.records WHERE section='depositLedger' AND identity=payment->>'depositMovementId')))) AS orphan_payment`);
-  if (counts.orphan_order || counts.orphan_payment) throw new Error('Restored references failed verification');
+        (SELECT 1 FROM perf_history.records WHERE section='depositLedger' AND identity=payment->>'depositMovementId')))) AS orphan_payment,
+    EXISTS (SELECT 1 FROM perf_history.records receipt WHERE section='cashReceipts' AND
+      receipt.payload->>'depositMovementId' IS NOT NULL AND NOT EXISTS
+      (SELECT 1 FROM perf_history.records WHERE section='depositLedger' AND identity=receipt.payload->>'depositMovementId')) AS orphan_refund`);
+  if (counts.orphan_order || counts.orphan_payment || counts.orphan_refund) throw new Error('Restored references failed verification');
   return counts;
 }

@@ -1,6 +1,6 @@
 import { calculateOrder } from '../../../lib/domain.js';
 import { customerRoots } from '../../../lib/customer-directory.js';
-import { allocateCustomerPayment, appendDeposit, checkOperation, finishOperation } from '../../../lib/customer-deposits.js';
+import { allocateCustomerPayment, appendDeposit, cashReceipt, checkOperation, customerById, finishOperation } from '../../../lib/customer-deposits.js';
 import { invoiceCode } from '../../../lib/invoice-numbers.js';
 import { stockReadiness, workflowSnapshot } from '../../../lib/order-assistance.js';
 import { adjustPhysicalStock } from '../../../lib/physical-stock.js';
@@ -35,7 +35,9 @@ export function operations(repo, fixture) {
       const { old, fingerprint } = checkOperation(work, requestId, body, actor);
       if (old) return { value: old.result };
       if (kind === 'refund') {
-        appendDeposit(work, root, -1, 'REFUND', actor);
+        const movement = appendDeposit(work, root, -1, 'REFUND', actor);
+        cashReceipt(work, null, customerById(work, root), actor, { kind: 'REFUND', method: 'TUNAI',
+          amount: -1, depositMovementId: movement.id });
       } else {
         allocateCustomerPayment(work, order, body, actor, { canUse: true });
       }

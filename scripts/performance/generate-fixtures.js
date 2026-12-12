@@ -26,7 +26,7 @@ const sampleRole = index => ['CASHIER', 'PRINT', 'WAREHOUSE', 'OWNER'][index % 4
 
 export function datasetOptions(options) {
   return {
-    orders: integer(options.orders, defaultOptions.orders, 0, 100_000),
+    orders: integer(options.orders, defaultOptions.orders, 0, options.experimentalScale === true ? 250_000 : 100_000),
     jobs: integer(options.jobs, defaultOptions.jobs, 0, 1000),
     materials: integer(options.materials, defaultOptions.materials, 100, 2000),
     products: integer(options.products, defaultOptions.products, 0, 5000),

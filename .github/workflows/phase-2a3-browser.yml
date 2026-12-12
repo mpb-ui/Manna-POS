@@ -1,0 +1,117 @@
+name: Phase 2A.3 browser regression
+on:
+  push:
+    branches: ['perf/phase-2a3-database-architecture-feasibility']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: ${{ matrix.os }} / ${{ matrix.engine }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            engine: chromium
+          - os: macos-latest
+            engine: webkit
+    env:
+      TEST_FINISHING_FEATURE_BROWSER: ${{ matrix.engine }}
+      TEST_CANCELLATION_REVIEW_BROWSER: ${{ matrix.engine }}
+      TEST_PRODUCT_CARD_BROWSER: ${{ matrix.engine }}
+      TEST_PRODUCT_ORDER_BROWSER: ${{ matrix.engine }}
+      TEST_HOME_ORDER_SCREENSHOTS: home-order-screenshots
+      TEST_POS_SIDEBAR_BROWSER: ${{ matrix.engine }}
+      TEST_STOCK_LIST_BROWSER: ${{ matrix.engine }}
+      TEST_STOCK_LIST_SCREENSHOTS: stock-list-screenshots
+      TEST_REPORTS_BROWSER: ${{ matrix.engine }}
+      TEST_REPORTS_SCREENSHOTS: reports-screenshots
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.65.2
+      - run: npx playwright install ${{ matrix.engine }}
+      - run: >-
+          node --test --test-concurrency=1 test/finishing-order-shortcut-browser.test.js
+          test/product-card-browser.test.js test/pos-sidebar-search-browser.test.js
+          test/cancellation-review-browser.test.js test/stock-list-browser.test.js
+          test/reports-dashboard-browser.test.js test/product-display-order-browser.test.js
+      - name: Check Smart Cart barcode and scroll
+        if: ${{ !cancelled() && matrix.engine == 'chromium' }}
+        env:
+          TEST_SMART_CART_CHROMIUM: '1'
+          TEST_SMART_CART_ARTIFACTS: smart-cart-evidence
+        run: node --test test/pos-smart-cart-browser.test.js
+      - name: Check POS product information
+        if: ${{ !cancelled() }}
+        env:
+          TEST_PRODUCT_INFORMATION_BROWSER: ${{ matrix.engine }}
+          TEST_PRODUCT_INFORMATION_SCREENSHOTS: product-information-evidence
+        run: node --test test/pos-product-information-browser.test.js
+      - name: Check retail barcode label sizing and printing
+        if: ${{ !cancelled() }}
+        env:
+          TEST_RETAIL_LABEL_BROWSER: ${{ matrix.engine }}
+          TEST_RETAIL_LABEL_ARTIFACTS: retail-label-evidence
+        run: node --test test/retail-barcode-labels-browser.test.js
+      - name: Check native source quantity control in Chrome
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        env:
+          TEST_MATERIAL_SOURCE_BROWSER: chromium
+          TEST_MATERIAL_SOURCE_CHANNEL: chrome
+          TEST_MATERIAL_SOURCE_SCREENSHOTS: material-source-chrome
+        run: node --test test/material-source-input-browser.test.js
+      - name: Check native source quantity control in Edge
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        env:
+          TEST_MATERIAL_SOURCE_BROWSER: chromium
+          TEST_MATERIAL_SOURCE_CHANNEL: msedge
+          TEST_MATERIAL_SOURCE_SCREENSHOTS: material-source-edge
+        run: node --test test/material-source-input-browser.test.js
+      - name: Check source quantity layout in WebKit
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        env:
+          TEST_MATERIAL_SOURCE_BROWSER: webkit
+          TEST_MATERIAL_SOURCE_SCREENSHOTS: material-source-webkit
+        run: node --test test/material-source-input-browser.test.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: material-source-and-home-order-${{ matrix.os }}
+          path: |
+            material-source-*
+            ${{ env.TEST_HOME_ORDER_SCREENSHOTS }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-list-${{ matrix.os }}
+          path: ${{ env.TEST_STOCK_LIST_SCREENSHOTS }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-${{ matrix.os }}
+          path: ${{ env.TEST_REPORTS_SCREENSHOTS }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retail-labels-${{ matrix.os }}
+          path: retail-label-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-information-${{ matrix.os }}
+          path: product-information-evidence
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && matrix.engine == 'chromium' }}
+        with:
+          name: smart-cart-${{ matrix.os }}
+          path: smart-cart-evidence
