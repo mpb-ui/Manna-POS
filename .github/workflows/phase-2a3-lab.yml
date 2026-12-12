@@ -1,0 +1,120 @@
+name: Phase 2A.3 isolated PostgreSQL study
+
+on:
+  push:
+    branches: ['perf/phase-2a3-database-architecture-feasibility']
+    paths:
+      - 'scripts/performance/history/**'
+      - '.github/workflows/phase-2a3-lab.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-history-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55434:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-history-only@127.0.0.1:55434/manna_perf_admin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/performance/history/rehearse.js
+
+  pair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    name: pair ${{ matrix.case }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - { case: '1k', orders: 1000, jobs: 64, profile: A, db: wide }
+          - { case: '5k', orders: 5000, jobs: 64, profile: A, db: wide }
+          - { case: '10k', orders: 10000, jobs: 64, profile: A, db: wide }
+          - { case: '10k repeat', orders: 10000, jobs: 64, profile: A, db: wide, reverse: 'yes' }
+          - { case: '20k', orders: 20000, jobs: 64, profile: A, db: wide }
+          - { case: '25k', orders: 25000, jobs: 64, profile: A, db: wide }
+          - { case: '50k', orders: 50000, jobs: 64, profile: A, db: wide }
+          - { case: '100k', orders: 100000, jobs: 64, profile: A, db: wide }
+          - { case: '250k exploratory', orders: 250000, jobs: 64, profile: A, db: wide }
+          - { case: '10k 200 active', orders: 10000, jobs: 200, profile: A, db: wide }
+          - { case: '10k 600 active', orders: 10000, jobs: 600, profile: A, db: wide }
+          - { case: '10k app B', orders: 10000, jobs: 64, profile: B, db: wide }
+          - { case: '10k app C', orders: 10000, jobs: 64, profile: C, db: wide }
+          - { case: '10k app D', orders: 10000, jobs: 64, profile: D, db: wide }
+          - { case: '10k app E', orders: 10000, jobs: 64, profile: E, db: wide }
+          - { case: '10k pg mid', orders: 10000, jobs: 64, profile: A, db: mid }
+          - { case: '10k pg small', orders: 10000, jobs: 64, profile: A, db: small }
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-history-only@127.0.0.1:55434/manna_perf_admin
+      NODE_OPTIONS: --max-old-space-size=4608
+      HISTORY_ORDERS: ${{ matrix.orders }}
+      HISTORY_ACTIVE: ${{ matrix.jobs }}
+      HISTORY_APP_PROFILE: ${{ matrix.profile }}
+      HISTORY_DB_PROFILE: ${{ matrix.db }}
+      HISTORY_REVERSE: ${{ matrix.reverse }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Measure both layouts with a fresh PostgreSQL cluster for each
+        run: |
+          docker pull node:26.15.0-bookworm-slim
+          case "$HISTORY_DB_PROFILE" in
+            wide) memory=4g; cpu=1; buffers=128MB ;;
+            mid) memory=1g; cpu=0.5; buffers=64MB ;;
+            small) memory=256m; cpu=0.1; buffers=32MB ;;
+          esac
+          layouts=(A B)
+          if [[ $HISTORY_REVERSE == yes ]]; then layouts=(B A); fi
+          for layout in "${layouts[@]}"; do
+            output="$RUNNER_TEMP/history-pair/$layout"
+            mkdir -p "$output"
+            docker run -d --name "history-postgres-$layout" --cpus "$cpu" --memory "$memory" --memory-swap "$memory" \
+              -e POSTGRES_USER=manna_perf -e POSTGRES_PASSWORD=synthetic-history-only -e POSTGRES_DB=manna_perf_admin \
+              -p 127.0.0.1:55434:5432 postgres:18 -c "shared_buffers=$buffers"
+            for attempt in $(seq 1 100); do
+              if docker exec "history-postgres-$layout" pg_isready -U manna_perf -d manna_perf_admin -h 127.0.0.1; then break; fi
+              sleep 1
+            done
+            node scripts/performance/history/run.js --orders "$HISTORY_ORDERS" --jobs "$HISTORY_ACTIVE" \
+              --profile "$HISTORY_APP_PROFILE" --layout "$layout" --seconds 70 --output "$output"
+            docker inspect --format 'postgres oom={{.State.OOMKilled}} restart={{.RestartCount}} memory={{.HostConfig.Memory}} cpu={{.HostConfig.NanoCpus}}' \
+              "history-postgres-$layout" | tee "$output/postgres.txt"
+            docker exec "history-postgres-$layout" sh -c 'cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events /sys/fs/cgroup/cpu.stat' \
+              | tee -a "$output/postgres.txt" || true
+            docker rm -f "history-postgres-$layout"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: history-${{ strategy.job-index }}-${{ matrix.orders }}-${{ matrix.jobs }}-${{ matrix.profile }}-${{ matrix.db }}
+          path: ${{ runner.temp }}/history-pair
+          retention-days: 90

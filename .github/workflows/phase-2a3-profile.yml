@@ -1,0 +1,50 @@
+name: Phase 2A.3 PostgreSQL profiling and failure injection
+on:
+  push:
+    branches: ['perf/phase-2a3-database-architecture-feasibility']
+    paths: ['.github/workflows/phase-2a3-profile.yml', 'scripts/performance/verify-history-failures.js']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  write-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-history-only@127.0.0.1:55434/manna_perf_admin
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-history-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55434:5432']
+        options: >-
+          --cpus 1 --memory 4g --memory-swap 4g
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/performance/benchmark-history-write.js --orders 20000 --output "$RUNNER_TEMP/history-write-plans/report.json"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: history-write-plans
+          path: ${{ runner.temp }}/history-write-plans
+          retention-days: 90
+      - name: Rehearse commit uncertainties and restart the synthetic service
+        if: ${{ !cancelled() }}
+        env:
+          MANNA_HISTORY_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        run: node scripts/performance/verify-history-failures.js --restart on

@@ -1,0 +1,105 @@
+name: Phase 2A.3 recovery and sustained workload
+on:
+  push:
+    branches: ['perf/phase-2a3-database-architecture-feasibility']
+    paths: ['.github/workflows/phase-2a3-recovery-soak.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 275
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-history-only@127.0.0.1:55434/manna_perf_admin
+      NODE_OPTIONS: --max-old-space-size=4608
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Start isolated PostgreSQL 18
+        run: |
+          docker run -d --name history-soak-pg --cpus 1 --memory 4g --memory-swap 4g \
+            -e POSTGRES_USER=manna_perf -e POSTGRES_PASSWORD=synthetic-history-only -e POSTGRES_DB=manna_perf_admin \
+            -p 127.0.0.1:55434:5432 postgres:18
+          for attempt in $(seq 1 45); do
+            if docker exec history-soak-pg pg_isready -U manna_perf -d manna_perf_admin -h 127.0.0.1; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Run progressive continuous windows
+        run: |
+          docker pull node:26.15.0-bookworm-slim
+          for seconds in 900 3600 10800; do
+            output="$RUNNER_TEMP/history-soak/$seconds"
+            node scripts/performance/history/run.js --layout B --orders 10000 --jobs 64 --profile A \
+              --seconds "$seconds" --interval 1000 --backup on --output "$output"
+            jq -e '.[0] | .status == "Passed" and .backup.status == "Passed" and .restore.status == "Passed" and .planned == .success' "$output/summary.json"
+          done
+      - name: Capture database state
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/history-soak"
+          docker inspect --format 'postgres oom={{.State.OOMKilled}} restart={{.RestartCount}} memory={{.HostConfig.Memory}} cpu={{.HostConfig.NanoCpus}}' history-soak-pg \
+            | tee "$RUNNER_TEMP/history-soak/postgres.txt"
+          docker exec history-soak-pg sh -c 'cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events /sys/fs/cgroup/cpu.stat' \
+            | tee -a "$RUNNER_TEMP/history-soak/postgres.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: history-progressive-soak
+          path: ${{ runner.temp }}/history-soak
+          retention-days: 90
+
+  large-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        orders: [25000, 50000, 100000]
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-history-only@127.0.0.1:55434/manna_perf_admin
+      NODE_OPTIONS: --max-old-space-size=4608
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-history-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55434:5432']
+        options: >-
+          --cpus 1 --memory 4g --memory-swap 4g
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Measure archive capture and restore under the application limit
+        run: |
+          docker pull node:26.15.0-bookworm-slim
+          node scripts/performance/history/run.js --layout B --orders ${{ matrix.orders }} --jobs 64 --profile A \
+            --seconds 10 --interval 1000 --backup on --output "$RUNNER_TEMP/history-recovery"
+          jq -e '.[0] | .status == "Passed" and .backup.status == "Passed" and .restore.status == "Passed"' "$RUNNER_TEMP/history-recovery/summary.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: history-recovery-${{ matrix.orders }}
+          path: ${{ runner.temp }}/history-recovery
+          retention-days: 90
