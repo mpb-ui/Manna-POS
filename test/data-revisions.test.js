@@ -555,6 +555,20 @@ test('PostgreSQL bounded writes preserve atomic checkout, cash replay, stock, ca
   assert.equal(remaining.total, edited.status === 200 ? larger.subtotal : other.total);
   assert.equal(remaining.payments.length, 1);
 
+  for (const username of ['qa-bounded-a', 'qa-bounded-b']) {
+    await owner.ok('/api/users', 'POST', { name: username, username, pin: '5678', role: 'CASHIER', briefingProfile: 'none' });
+  }
+  const [cashierA, cashierB] = await Promise.all([
+    stockTestLogin(first, 'qa-bounded-a', '5678'),
+    stockTestLogin(second, 'qa-bounded-b', '5678')
+  ]);
+  const [cartA, cartB] = await Promise.all([cashierA, cashierB].map(session =>
+    session.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-two-cashiers' })));
+  assert.notEqual(cartA.id, cartB.id);
+  assert.notEqual(cartA.code, cartB.code);
+  assert.equal(cartA.createdById, cashierA.user.id);
+  assert.equal(cartB.createdById, cashierB.user.id);
+
   const ackOrder = await a.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-ack-order' });
   const ackUrl = '/api/orders/' + ackOrder.id + '/payments';
   const ackPayment = { method: 'TUNAI', amount: ackOrder.total, customerId: customer.id, requestId: 'bounded-lost-ack' };
