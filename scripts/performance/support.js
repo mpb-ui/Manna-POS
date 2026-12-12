@@ -57,6 +57,7 @@ export function databaseTarget(env = process.env) {
 export async function withDatabase(work) {
   const url = databaseTarget();
   const pool = new pg.Pool({ connectionString: url.href, max: 1, connectionTimeoutMillis: 4000 });
+  pool.on('error', error => console.error('Synthetic database connection:', error.code || 'DB_CONNECTION_LOST'));
   const name = 'manna_perf_' + randomBytes(9).toString('hex');
   let created = false;
   let failed = false;

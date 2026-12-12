@@ -269,15 +269,42 @@ test('Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa ke
   assert.ok(before.home.length >= 2);
   await staff.locator('#product-search').fill(cartProduct.name);
   await staff.locator(`[data-search-product="${cartProduct.id}"]`).click();
+  // Deliver the native dialog's close notification while the cashier is typing.
+  // Windows can schedule this after focus has moved into the checkout.
+  await staff.evaluate(() => {
+    const dialog = document.querySelector('#order-dialog');
+    document.addEventListener('close', function delayNotification(event) {
+      if (event.target !== dialog) return;
+      document.removeEventListener('close', delayNotification, true);
+      event.stopImmediatePropagation();
+      dialog.dataset.closePending = '';
+    }, true);
+  });
   await dialogFor(staff).locator('#add-item').click();
   const cart = staff.locator('[data-cart-row]');
   await cart.waitFor();
   const cartId = await cart.getAttribute('data-cart-row');
   await staff.locator('#checkout [name=customerName]').fill('Pelanggan Uji Keranjang');
   const phone = staff.locator('#checkout [name=phone]');
-  await phone.pressSequentially('081200000091');
+  await staff.locator('#order-dialog[data-close-pending]').waitFor({ state: 'attached' });
+  await phone.pressSequentially('081200');
+  await staff.locator('#order-dialog').evaluate(dialog => dialog.dispatchEvent(new Event('close')));
+  assert.equal(await phone.evaluate(input => document.activeElement === input), true);
+  await staff.keyboard.type('000091');
   await phone.press('Tab');
   assert.equal(await phone.inputValue(), '081200000091');
+  await phone.fill('');
+  await phone.focus();
+  if (engine === 'chromium') {
+    await staff.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await staff.evaluate(() => navigator.clipboard.writeText('081200000091'));
+    await staff.keyboard.press('ControlOrMeta+V');
+    await staff.waitForFunction(() => document.querySelector('#checkout [name=phone]').value === '081200000091');
+  } else {
+    await staff.keyboard.insertText('081200000091');
+  }
+  assert.equal(await phone.inputValue(), '081200000091');
+  assert.equal(await phone.evaluate(input => document.activeElement === input), true);
   await selectCategory(staff, 'display-banner');
   assert.equal(await phone.inputValue(), '081200000091');
   const baselineDisplay = await cards(staff);

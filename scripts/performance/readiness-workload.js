@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { canonical } from '../../lib/canonical-json.js';
 import { basket, retailId } from './generate-fixtures.js';
-import { login, summarize } from './support.js';
+import { get, login, summarize } from './support.js';
 
 const pos = '/api/bootstrap?view=pos';
 const cart = '/api/orders/check';
@@ -40,12 +40,14 @@ export function summarizeRequests(events, stage, elapsedMs = null) {
       ...summarize(success.map(({ elapsedMs, responseBytes, queueMs }) => ({ elapsedMs, responseBytes, queueMs })), errors)
     };
   }
-  return { elapsedMs, requestsPerSecond: elapsedMs > 0 ? entries.length * 1000 / elapsedMs : null, operations: summaries };
+  return { elapsedMs, requestsPerSecond: elapsedMs > 0 ? entries.length * 1000 / elapsedMs : null,
+    successfulRequestsPerSecond: elapsedMs > 0 ? summaries.all.succeeded * 1000 / elapsedMs : null, operations: summaries };
 }
 
 export async function runReadinessWorkload(origin, url, fixture, options, report) {
   const { events, phases } = report;
   const pool = new pg.Pool({ connectionString: url, max: 1 });
+  pool.on('error', error => console.error('Synthetic reconciliation connection:', error.code || 'DB_CONNECTION_LOST'));
   let stage = 'setup';
   const phase = name => {
     if (phases[stage]) phases[stage].endAt = Date.now();
@@ -127,6 +129,14 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       }
     };
 
+    if (options.masterSamples) {
+      phase('master-isolated');
+      for (let index = 0; index < options.masterSamples; index++) {
+        await hit('master-bootstrap-isolated', owner, '/api/bootstrap?view=master', 'GET', undefined,
+          data => assert.ok(data.allProducts.some(product => product.id === mug.id)));
+      }
+    }
+
     phase('warm');
     await readBurst();
     phase('idle');
@@ -198,7 +208,31 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       await Promise.all(cashiers.map(client => hit('post-commit-price', client, cart, 'POST',
         quote(mugItems), data => assertPrice(data, afterPrice * 3))));
     };
+    const additional = async () => {
+      const customerPath = '/api/customers/' + fixture.customer.id;
+      const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Makassar' }).format(new Date());
+      const interval = Math.max(60_000, writeInterval * 4);
+      const loginClient = {
+        request: (path, method, payload) => get(origin, path, { method, body: payload })
+      };
+      for (let index = 0, due = start + 15_000; due < mixedEnd; index++, due += interval) {
+        await sleep(Math.max(0, due - Date.now()));
+        if (Date.now() >= mixedEnd) { events.push({ stage, name: 'periodic-activity', at: Date.now(), status: 'slot-not-started' }); continue; }
+        await hit('login', loginClient, '/api/login', 'POST', { username: 'perf-03', pin: '4321' },
+          data => assert.equal(data.user.username, 'perf-03'), due);
+        await hit('customer', owner, customerPath, 'GET', undefined, data => assert.equal(data.customer.id, fixture.customer.id));
+        await hit('report', owner, '/api/reports?from=' + date + '&to=' + date, 'GET', undefined, data => assert.ok(data));
+        await hit('deposit', owner, customerPath + '/deposit', 'POST', {
+          kind: 'OPENING', amount: 10000, note: 'Deposit sintetis', requestId: 'readiness-deposit-' + index
+        }, data => {
+          assert.equal(data.movement.amount, 10000);
+          counts.deposit = (counts.deposit || 0) + 10000;
+        });
+        await hit('backup', owner, '/api/security/backups/check', 'POST', {}, data => assert.equal(data.verified, true));
+      }
+    };
     await Promise.all([
+      ...(options.coverage === 'extended' ? [additional()] : []),
       cartPlan(0, second, group, 'cart'),
       cartPlan(1400, navigator, [], 'bootstrap'),
       cartPlan(2900, cashier, retailItems, 'cart'),
@@ -238,12 +272,29 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       FROM app_state WHERE id = 'main'
     `, [sku, retailStock.sku]);
     const { rows: invoices } = await pool.query(`
-      SELECT row->>'id' AS id, (row->>'paidAmount')::numeric AS paid
+      SELECT row->>'id' AS id, row->>'code' AS code, (row->>'paidAmount')::numeric AS paid
       FROM app_state, jsonb_array_elements(data->'orders') row
       WHERE id = 'main' AND row->>'id' = ANY($1::text[])
     `, [[...counts.created.keys()]]);
     report.assertions.orders = { created: counts.created.size, paid: counts.payments, reconciled: invoices.length === counts.created.size &&
       invoices.every(row => Number(row.paid) === (counts.created.get(row.id) ?? 0)) };
+    if (options.coverage === 'extended') {
+      const { rows: receipts } = await pool.query(`
+        SELECT entry->>'orderId' AS id, count(*) AS entries, sum((entry->>'amount')::numeric) AS total
+        FROM app_state, jsonb_array_elements(data->'cashReceipts') entry
+        WHERE id = 'main' AND entry->>'orderId' = ANY($1::text[])
+        GROUP BY entry->>'orderId'
+      `, [[...counts.created.keys()]]);
+      report.assertions.cash = receipts.length === counts.payments &&
+        receipts.every(row => Number(row.entries) === 1 && Number(row.total) === counts.created.get(row.id));
+      report.assertions.invoiceUnique = new Set(invoices.map(row => row.code)).size === invoices.length;
+      const { rows: [wallet] } = await pool.query(`
+        SELECT COALESCE(sum((entry->>'amount')::integer), 0) AS deposit
+        FROM app_state, jsonb_array_elements(data->'depositLedger') entry
+        WHERE id = 'main' AND entry->>'customerId' = $1 AND entry->>'note' = 'Deposit sintetis'
+      `, [fixture.customer.id]);
+      report.assertions.deposit = Number(wallet.deposit) === counts.deposit;
+    }
     report.assertions.stock = { manual: Number(stock.manual) === Number(physical.quantity) + counts.manualStock,
       retail: Number(stock.retail) === Number(retailStock.quantity) - counts.retailUsed };
   } finally {

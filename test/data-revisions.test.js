@@ -4,6 +4,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { databaseConfig } from '../lib/database-config.js';
 import { Store } from '../lib/store.js';
+import { requestContext } from '../lib/request-context.js';
 import { BackupManager, checksum } from '../lib/backups.js';
 import { changedDataGroups, newDataRevisions, revisionMetadata } from '../lib/data-revisions.js';
 import { calculateOrder, discountedPrice } from '../lib/domain.js';
@@ -397,4 +398,300 @@ test('daily PostgreSQL backup streams the existing checksum and rejects a change
   await store.pool.query("UPDATE pos_daily_backups SET data = jsonb_set(data, '{exampleRows,0,z}', '999'::jsonb) WHERE id = $1", [id]);
   await assert.rejects(backup.capture(), /checksum/);
   assert.equal(backup.status.verified, false);
+});
+
+
+test('PostgreSQL Master bootstrap keeps role scope, latest movement invoice links and legacy parity', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 50_000
+}, async t => {
+  const url = await scopedDatabase(t);
+  const base = await startStockTestServer(t, { databaseUrl: url });
+  const store = new Store(url);
+  t.after(() => store.pool.end());
+  const owner = await stockTestLogin(base);
+  await owner.ok('/api/users', 'POST', { name: 'Kasir QA', username: 'qa-master-cashier', pin: '5678', role: 'CASHIER' });
+  const cashier = await stockTestLogin(base, 'qa-master-cashier', '5678');
+  await store.mutate(state => {
+    const closed = { id: 'master-history', code: 'INV-010126-080', status: 'DIAMBIL', items: [], stockCommitted: true };
+    state.orders.push(closed);
+    state.stockMovements = Array.from({ length: 35 }, (_, i) => ({
+      id: 'master-move-' + i, sku: state.inventory[0].sku, change: 1, orderCode: closed.code
+    }));
+    state.auditLogs = Array.from({ length: 120 }, (_, i) => ({ id: 'master-audit-' + i, action: 'TEST' }));
+  });
+  const projected = await owner.ok('/api/bootstrap?view=master');
+  const restricted = await cashier.ok('/api/bootstrap?view=master');
+  assert.equal(projected.stockMovementCount, 35);
+  assert.equal(projected.stockMovements.length, 15);
+  assert.equal(projected.stockMovements[0].orderId, 'master-history');
+  assert.equal(projected.auditLogs.length, 100);
+  assert.ok(projected.orders.every(row => row.id !== 'master-history'));
+  assert.ok(projected.allProducts.length);
+  assert.equal(restricted.allProducts.length, 0);
+  assert.equal(restricted.stockMovementCount, 0);
+  assert.equal(restricted.auditLogs.length, 0);
+  assert.ok(restricted.products.every(row => !Object.hasOwn(row, 'baseCost')));
+  assert.equal((await store.readMasterSnapshot()).stockMovementCount, 35);
+
+  await store.pool.query("UPDATE app_state SET data = data - 'startupNormalizationVersion' WHERE id = 'main'");
+  assert.deepEqual(await owner.ok('/api/bootstrap?view=master'), projected);
+  assert.deepEqual(await cashier.ok('/api/bootstrap?view=master'), restricted);
+});
+
+test('PostgreSQL bounded writes preserve atomic checkout, cash replay, stock, cancellation races and history across instances', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 70_000
+}, async t => {
+  const url = await scopedDatabase(t);
+  const lostAck = 'data:text/javascript,' + encodeURIComponent(`
+    import pg from ${JSON.stringify(import.meta.resolve('pg'))};
+    const query = pg.Client.prototype.query;
+    const pending = new WeakSet();
+    pg.Client.prototype.query = function (sql, values, ...rest) {
+      const result = query.call(this, sql, values, ...rest);
+      if (typeof sql === 'string' && sql.includes('UPDATE app_state') &&
+          typeof values?.[1] === 'string' && values[1].includes('"requestId":"bounded-lost-ack"')) {
+        return result.then(value => { pending.add(this); return value; });
+      }
+      if (sql === 'ROLLBACK') pending.delete(this);
+      if (sql !== 'COMMIT' || !pending.delete(this)) return result;
+      return result.then(() => { throw Object.assign(new Error('Simulated lost commit acknowledgement'), { code: 'ECONNRESET' }); });
+    };
+  `);
+  const first = await startStockTestServer(t, { databaseUrl: url, modules: [lostAck] });
+  const second = await startStockTestServer(t, { databaseUrl: url });
+  const store = new Store(url);
+  t.after(() => store.pool.end());
+  const owner = await stockTestLogin(first);
+  const initial = await owner.ok('/api/bootstrap?view=master');
+  const product = await owner.ok('/api/products', 'POST', {
+    productEditorVersion: 1, sku: 'QA-BOUNDED', name: 'Cetak QA Bounded', category: 'Print A3+', saleUnit: 'lbr',
+    price: 10_000, active: true, machineIds: [initial.machines[0].id], finishingIds: [], materialSources: []
+  });
+  const master = await owner.ok('/api/bootstrap?view=master');
+  assert.ok(master.allProducts.some(row => row.id === product.id));
+  const customer = await owner.ok('/api/customers', 'POST', { name: 'Pelanggan QA Bounded', phone: '081200000121', requestId: 'bounded-customer' });
+  const historic = { id: 'bounded-historic', code: 'INV-010126-099', status: 'DIAMBIL', items: [], stockCommitted: true };
+  await store.mutate(state => {
+    state.orders.push(historic);
+    state.stockMovements.push({ id: 'bounded-old-move', sku: state.inventory[0].sku, unit: 'pcs', change: 5 });
+  });
+  // An old decoration on a closed invoice is hydrated on read. Keeping the
+  // persisted row verbatim also demonstrates the writes didn't take the full path.
+  await store.pool.query("UPDATE app_state SET data = data #- '{orders,0,designPicColor}' WHERE id = 'main'");
+  const archived = await store.readProjectOrder(historic.id);
+  const [a, b] = await Promise.all([stockTestLogin(first), stockTestLogin(second)]);
+  const item = { productId: product.id, width: 1, length: 1, quantity: 1,
+    fileServiceId: 'READY', finishing: [] };
+  const quote = (await a.ok('/api/orders/check', 'POST', { items: [item], includeItems: true })).items[0];
+  const body = {
+    customerId: customer.id, customerName: customer.name, phone: customer.phone,
+    cartGuard: true, items: [{ ...item, previewTotal: quote.subtotal, unitPrice: quote.unitPrice, reviewKey: quote.reviewKey }]
+  };
+  const [firstOrder, replay, other] = await Promise.all([
+    a.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-create-a' }),
+    b.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-create-a' }),
+    b.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-create-b' })
+  ]);
+  assert.equal(firstOrder.id, replay.id);
+  assert.notEqual(firstOrder.code, other.code);
+  const target = '/api/orders/' + firstOrder.id;
+  const transaction = { method: 'TUNAI', amount: firstOrder.total, customerId: customer.id, requestId: 'bounded-payment' };
+  const beforeFailure = await store.readRevisionSnapshot(['inventory', 'cashReceipts', 'customerOperations', 'orders', 'depositLedger']);
+  await store.pool.query(`
+    CREATE FUNCTION fail_payment_revision() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      RAISE EXCEPTION 'simulated revision update failure';
+    END;
+    $$;
+    CREATE TRIGGER fail_payment_revision BEFORE UPDATE ON app_data_revisions
+      FOR EACH ROW EXECUTE FUNCTION fail_payment_revision()
+  `);
+  try {
+    assert.equal((await a.request(target + '/payments', 'POST', transaction)).status, 503);
+    assert.deepEqual(await store.readRevisionSnapshot(['inventory', 'cashReceipts', 'customerOperations', 'orders', 'depositLedger']), beforeFailure);
+  } finally {
+    await store.pool.query('DROP TRIGGER fail_payment_revision ON app_data_revisions');
+  }
+  const [paid, duplicate] = await Promise.all([
+    a.ok(target + '/payments', 'POST', transaction),
+    b.ok(target + '/payments', 'POST', transaction)
+  ]);
+  assert.equal(paid.paidAmount, firstOrder.total);
+  assert.deepEqual(duplicate.payments, paid.payments);
+  assert.equal(paid.payments.length, 1);
+  assert.equal((await b.request(target, 'PUT', body)).status, 400);
+
+  const material = master.materials.find(row => row.stockMethod === 'UNIT' && !row.stockNeedsCount);
+  assert.ok(material);
+  const stock = '/api/inventory/' + encodeURIComponent(material.sku);
+  const change = { change: 1, reason: 'Uji retry stok', requestId: 'bounded-stock' };
+  const writes = await Promise.all([a.ok(stock, 'PATCH', change), b.ok(stock, 'PATCH', change)]);
+  assert.equal(writes[0].movement.id, writes[1].movement.id);
+  assert.equal(writes.filter(row => row.replayed).length, 1);
+  const { data, meta } = await store.readRevisionSnapshot(['cashReceipts', 'customerOperations', 'orders', 'stockMovements', 'depositLedger']);
+  assert.equal(data.orders.filter(row => row.id === firstOrder.id).length, 1);
+  assert.equal(data.cashReceipts.filter(row => row.orderId === firstOrder.id).length, 1);
+  assert.equal(data.cashReceipts.find(row => row.orderId === firstOrder.id).amount, firstOrder.total);
+  assert.equal(data.customerOperations.filter(row => row.requestId === 'bounded-payment').length, 1);
+  assert.equal(data.stockMovements.filter(row => row.requestId === 'bounded-stock').length, 1);
+  assert.equal(data.stockMovements.at(-1).id, 'bounded-old-move');
+  assert.deepEqual(data.depositLedger, beforeFailure.data.depositLedger);
+  assert.equal(meta.counters.orders, beforeFailure.meta.counters.orders + 1);
+  assert.equal(meta.counters.inventory, beforeFailure.meta.counters.inventory + 1);
+  assert.deepEqual(await store.readProjectOrder(historic.id), archived);
+
+  const largerItem = { ...item, quantity: 2, itemId: other.items[0].itemId };
+  const larger = (await a.ok('/api/orders/check', 'POST', { items: [largerItem], includeItems: true })).items[0];
+  const otherUrl = '/api/orders/' + other.id;
+  const [edited, payment] = await Promise.all([
+    a.request(otherUrl, 'PUT', { ...body, items: [{ ...largerItem, previewTotal: larger.subtotal,
+      unitPrice: larger.unitPrice, reviewKey: larger.reviewKey }] }),
+    b.request(otherUrl + '/payments', 'POST', { method: 'TUNAI', amount: other.total, requestId: 'bounded-edit-payment-race' })
+  ]);
+  assert.equal(payment.status, 200);
+  assert.ok([200, 400].includes(edited.status));
+  const remaining = await store.readProjectOrder(other.id);
+  assert.equal(remaining.paidAmount, other.total);
+  assert.equal(remaining.total, edited.status === 200 ? larger.subtotal : other.total);
+  assert.equal(remaining.payments.length, 1);
+
+  for (const username of ['qa-bounded-a', 'qa-bounded-b']) {
+    await owner.ok('/api/users', 'POST', { name: username, username, pin: '5678', role: 'CASHIER', briefingProfile: 'none' });
+  }
+  const [cashierA, cashierB] = await Promise.all([
+    stockTestLogin(first, 'qa-bounded-a', '5678'),
+    stockTestLogin(second, 'qa-bounded-b', '5678')
+  ]);
+  const [cartA, cartB] = await Promise.all([cashierA, cashierB].map(session =>
+    session.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-two-cashiers' })));
+  assert.notEqual(cartA.id, cartB.id);
+  assert.notEqual(cartA.code, cartB.code);
+  assert.equal(cartA.createdById, cashierA.user.id);
+  assert.equal(cartB.createdById, cashierB.user.id);
+
+  const ackOrder = await a.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-ack-order' });
+  const ackUrl = '/api/orders/' + ackOrder.id + '/payments';
+  const ackPayment = { method: 'TUNAI', amount: ackOrder.total, customerId: customer.id, requestId: 'bounded-lost-ack' };
+  assert.equal((await a.request(ackUrl, 'POST', ackPayment)).status, 503);
+  const recovered = await store.readProjectOrder(ackOrder.id);
+  assert.equal(recovered.paidAmount, ackOrder.total);
+  assert.equal(recovered.payments.length, 1);
+  const ackReplay = await b.ok(ackUrl, 'POST', ackPayment);
+  assert.deepEqual(ackReplay.payments, recovered.payments);
+  assert.equal((await b.ok('/api/orders/' + ackOrder.id + '/cash-receipts')).length, 1);
+
+  const cancelOrder = await a.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-cancel-order' });
+  const cancelUrl = '/api/orders/' + cancelOrder.id;
+  const [racingPayment, cancellation] = await Promise.all([
+    a.request(cancelUrl + '/payments', 'POST', { method: 'TUNAI', amount: cancelOrder.total, requestId: 'bounded-cancel-race-payment' }),
+    b.request(cancelUrl + '/cancel', 'POST', { reason: 'Fixture pembatalan serentak', disposition: 'DEPOSIT', requestId: 'bounded-cancel-race' })
+  ]);
+  const raced = await store.readProjectOrder(cancelOrder.id);
+  const receipts = await b.ok(cancelUrl + '/cash-receipts');
+  if (cancellation.status === 200) {
+    assert.equal(racingPayment.status, 400);
+    assert.equal(raced.status, 'BATAL');
+    assert.equal(raced.paidAmount, 0);
+    assert.equal(receipts.length, 0);
+  } else {
+    assert.equal(racingPayment.status, 200);
+    assert.equal(cancellation.status, 403);
+    assert.equal(cancellation.body.code, 'CANCELLATION_REQUEST_REQUIRED');
+    assert.equal(raced.paidAmount, cancelOrder.total);
+    assert.equal(receipts.length, 1);
+  }
+  assert.deepEqual((await store.readRevisionSnapshot(['depositLedger'])).data.depositLedger, beforeFailure.data.depositLedger);
+
+  // An optional reference checkout rehearses an application-only rollback
+  // using the same isolated schema after the candidate has accepted writes.
+  const referenceSource = process.env.TEST_PHASE2A2_ROLLBACK_SOURCE;
+  if (referenceSource) {
+    const restored = await startStockTestServer(t, { cwd: referenceSource, databaseUrl: url });
+    const previous = await stockTestLogin(restored);
+    const historical = await previous.ok('/api/order-history/' + ackOrder.id);
+    assert.equal(historical.code, ackOrder.code);
+    assert.equal(historical.paidAmount, ackOrder.total);
+    assert.equal((await previous.ok('/api/orders/' + ackOrder.id + '/cash-receipts')).length, 1);
+    const balances = (await previous.ok('/api/stock-balances')).inventory;
+    assert.equal(balances.find(row => row.sku === material.sku).quantity, writes[0].stock.quantity);
+    const next = await previous.ok('/api/orders', 'POST', { ...body, requestId: 'bounded-rollback-create' });
+    assert.ok(![firstOrder.code, other.code, ackOrder.code, cancelOrder.code].includes(next.code));
+  }
+
+  const operator = await owner.ok('/api/users', 'POST', { name: 'QA Revoked', username: 'qa-revoked', pin: '5678', role: 'CASHIER' });
+  const blocker = await store.pool.connect();
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query("SELECT id FROM app_state WHERE id = 'main' FOR UPDATE");
+    const attempt = assert.rejects(requestContext.run({ userId: operator.id, version: 1 }, () =>
+      store.mutateOperational({ kind: 'catalog' }, () => assert.fail('Revoked actor ran the mutation'))), { status: 401 });
+    await blocker.query(`
+      UPDATE app_state SET data = jsonb_set(data, '{users}', (
+        SELECT jsonb_agg(CASE WHEN entry->>'id' = $1 THEN entry || '{"sessionVersion":2}' ELSE entry END ORDER BY position)
+        FROM jsonb_array_elements(data->'users') WITH ORDINALITY AS users(entry, position)
+      )) WHERE id = 'main'
+    `, [operator.id]);
+    await blocker.query('COMMIT');
+    await attempt;
+  } finally {
+    await blocker.query('ROLLBACK');
+    blocker.release();
+  }
+});
+
+test('PostgreSQL project board projection preserves order visibility and row order for mixed legacy item states', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 30_000
+}, async t => {
+  const url = await scopedDatabase(t);
+  const store = new Store(url);
+  t.after(() => store.pool.end());
+  await store.init();
+  const orders = [
+    { id: 'waiting-active-item', status: 'MENUNGGU_PEMBAYARAN', items: [{}, { status: 'CETAK' }] },
+    { id: 'held-closed', status: 'DIAMBIL', cancellationRequests: null, items: [] },
+    { id: 'missing-legacy-status', items: [{ status: 'LAYOUT' }] },
+    { id: 'waiting-no-active-item', status: 'MENUNGGU_PEMBAYARAN', items: [{ status: 'DIAMBIL' }] },
+    { id: 'printing', status: 'CETAK', items: [] },
+    { id: 'never-eligible', status: ['CETAK'], items: [] }
+  ];
+  await store.pool.query("UPDATE app_state SET data = jsonb_set(data, '{orders}', $1::jsonb) WHERE id = 'main'", [JSON.stringify(orders)]);
+  assert.deepEqual((await store.readProjectState()).orders, [orders[0], orders[1], orders[4]]);
+});
+
+test('PostgreSQL operational lock timeout and interrupted transaction leave the invoice sequence intact', {
+  skip: !process.env.TEST_SECURITY_DATABASE_URL, timeout: 30_000
+}, async t => {
+  const url = await scopedDatabase(t);
+  const limited = new URL(url);
+  limited.searchParams.set('options', limited.searchParams.get('options') + ' -clock_timeout=250ms');
+  const store = new Store(url);
+  const waiting = new Store(limited.toString());
+  t.after(async () => { await Promise.all([store.pool.end(), waiting.pool.end()]); });
+  await store.init();
+  await store.initializeStartupOwner(() => ({ id: 'failure-owner', name: 'Owner', role: 'OWNER', active: true }));
+  const before = await store.readRevisionSnapshot(['nextOrderNumber', 'cashReceipts', 'depositLedger']);
+  const blocker = await store.pool.connect();
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query("SELECT id FROM app_state WHERE id = 'main' FOR UPDATE");
+    await assert.rejects(waiting.mutateOperational({ kind: 'catalog' }, () => assert.fail('Timed out mutation ran')),
+      { code: '55P03' });
+    assert.deepEqual(await store.readRevisionSnapshot(['nextOrderNumber', 'cashReceipts', 'depositLedger']), before);
+  } finally {
+    await blocker.query('ROLLBACK');
+    blocker.release();
+  }
+  await assert.rejects(store.withStateWrite(async client => {
+    const { rows: [backend] } = await client.query('SELECT pg_backend_pid() AS pid');
+    await client.query("UPDATE app_state SET data = jsonb_set(data, '{nextOrderNumber}', '9999') WHERE id = 'main'");
+    // A SELECT on the leased connection receives the disconnect. The test
+    // server and database are isolated, and the session owns both connections.
+    const interrupted = assert.rejects(client.query('SELECT pg_sleep(5)'));
+    const { rows: [result] } = await store.pool.query('SELECT pg_terminate_backend($1) AS stopped', [backend.pid]);
+    assert.equal(result.stopped, true);
+    await interrupted;
+    // A connection loss can occur before the caller learns the result.
+    return { result: 'interrupted' };
+  }));
+  assert.deepEqual(await store.readRevisionSnapshot(['nextOrderNumber', 'cashReceipts', 'depositLedger']), before);
 });

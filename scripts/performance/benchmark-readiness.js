@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -13,7 +14,11 @@ import { args, databaseTarget, get, integer, saveReport, sampleStats, root } fro
 import { runReadinessWorkload, summarizeRequests } from './readiness-workload.js';
 
 const options = args();
+const coverage = options.coverage || 'phase-2a1';
+assert.ok(['phase-2a1', 'extended'].includes(coverage), 'Use --coverage phase-2a1 or extended.');
 const duration = {
+  coverage,
+  masterSamples: integer(options['master-samples'], 0, 0, 100),
   mixedSeconds: integer(options.seconds, 180, 18, 43_200),
   writeIntervalSeconds: integer(options['write-interval'], 18, 18, 600),
   idleSeconds: integer(options.idle, 15, 2, 120),
@@ -21,7 +26,11 @@ const duration = {
 };
 const application = resolve(options.source || root);
 const mib = 1024 * 1024;
-const memoryLimit = 512 * mib;
+const memoryMiB = integer(options['memory-mib'], 512, 512, 2048);
+const cpuLimit = Number(options.cpu ?? '0.5');
+assert.ok([0.5, 1, 2].includes(cpuLimit), 'Use --cpu 0.5, 1 or 2.');
+const memoryLimit = memoryMiB * mib;
+const memoryFlag = memoryMiB + 'm';
 const appImage = options.image || 'node:26.15.0-bookworm-slim';
 assert.match(appImage, /^node:\d+\.\d+\.\d+-bookworm-slim$/);
 const probe = join(dirname(fileURLToPath(import.meta.url)), 'readiness-probe.js');
@@ -128,7 +137,7 @@ function reportSummary(report) {
   const last = cgroup.at(-1);
   const constraints = cgroup[0];
   const verifiedLimit = !!constraints && constraints.limit === memoryLimit && constraints.swap === 0 &&
-    Number(constraints.cpu.split(' ')[0]) / Number(constraints.cpu.split(' ')[1]) === 0.5;
+    Number(constraints.cpu.split(' ')[0]) / Number(constraints.cpu.split(' ')[1]) === cpuLimit;
   const windows = Object.fromEntries(Object.entries(phases).map(([name, phase]) =>
     [name, memoryWindow(observations, { ...phase, endAt: phase.scheduledEndAt || phase.endAt })]));
   const cache = (before, after) => {
@@ -162,25 +171,71 @@ function reportSummary(report) {
   ];
   const writeTiming = Object.fromEntries(writeRoutes.map(([name, method, route]) => {
     const rows = observations.profile.filter(row => row.method === method && row.route === route && inMixed(row) && row.status < 300);
-    const stages = ['db_acquire', 'db_mutation', 'locked_read', 'locked_work', 'hydrate', 'comparison', 'mutation', 'revision_write', 'commit', 'postcommit'];
+    const stages = ['db_acquire', 'db_mutation', 'lock_wait', 'locked_read', 'locked_work', 'hydrate', 'comparison', 'mutation', 'revision_write', 'commit', 'postcommit'];
     return [name, Object.fromEntries(stages.map(stage => [stage, sampleStats(rows.map(row => row.spansMs?.[stage]))]))];
   }));
   const peak = (rows, property) => rows.length ? Math.max(...rows.map(row => row[property])) : null;
   return {
     verifiedLimit,
     peak: { rss: peak(runtime, 'peakRss'), container: peak(cgroup, 'peak'), heap: peak(runtime, 'heapUsed'),
-      external: peak(runtime, 'external'), samplesBeforeExit: runtime.length },
+      external: peak(runtime, 'external'), arrayBuffers: peak(runtime, 'arrayBuffers'), samplesBeforeExit: runtime.length },
     windows,
     kernelEvents: last?.events,
     cpuThrottled: last?.cpuStats?.nr_throttled,
+    cpuUsageUsec: last?.cpuStats?.usage_usec,
     gc: app?.gc,
     cacheWarm: cache(windows.setup?.last.process?.cache, windows.warm?.last.process?.cache),
     cacheMixed: cache(windows.idle?.last.process?.cache, windows.mixed?.last.process?.cache),
     cachePostWrite: cache(windows['pre-write']?.last.process?.cache, windows['post-write']?.last.process?.cache),
     diagnostics: runtime.filter(row => row.label.includes('explicit-gc')),
     mixed: summarizeRequests(report.events, 'mixed', mixedElapsed),
+    masterIsolated: summarizeRequests(report.events, 'master-isolated').operations['master-bootstrap-isolated'],
     timing, writeTiming
   };
+}
+
+async function observeDatabase(url, callback) {
+  const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 3000, statement_timeout: 1500 });
+  pool.on('error', error => console.error('Synthetic database sampler:', error.code || 'DB_CONNECTION_LOST'));
+  const samples = [];
+  const id = process.env.PERF_POSTGRES_CONTAINER || '';
+  let cgroup = null;
+  if (/^[0-9a-f]{64}$/.test(id)) {
+    const pid = Number((await docker('inspect', '--format', '{{.State.Pid}}', id)).trim());
+    cgroup = await cgroupOf(pid);
+  }
+  let pending;
+  async function sample() {
+    if (pending) return pending;
+    pending = (async () => {
+      try {
+        const { rows: [row] } = await pool.query(`
+          SELECT d.xact_commit, d.xact_rollback, d.tup_updated, d.blks_read, d.blks_hit, d.temp_bytes,
+            pg_current_wal_insert_lsn()::text AS wal,
+            (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()) AS connections,
+            (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock') AS lock_waiters
+          FROM pg_stat_database d WHERE d.datname = current_database()
+        `);
+        const resources = cgroup ? await Promise.all(['memory.current', 'memory.peak', 'memory.max', 'cpu.stat', 'cpu.max']
+          .map(file => readFile(join(cgroup, file), 'utf8').catch(() => ''))) : [];
+        const [current, peak, max, cpu, cpuMax] = resources;
+        samples.push({ at: Date.now(), ...row, memory: current ? Number(current.trim()) : undefined,
+          memoryPeak: peak ? Number(peak.trim()) : undefined,
+          memoryLimit: max?.trim(), cpuLimit: cpuMax?.trim(),
+          cpuUsec: cpu ? Number(cpu.split('\n').find(line => line.startsWith('usage_usec '))?.split(' ')[1]) : undefined });
+      } catch (error) { samples.push({ at: Date.now(), error: error.code || error.name }); }
+    })();
+    try { await pending; } finally { pending = undefined; }
+  }
+  const timer = setInterval(() => void sample(), 5000);
+  try {
+    await sample();
+    return await callback(samples);
+  } finally {
+    clearInterval(timer);
+    await pending;
+    await pool.end();
+  }
 }
 
 async function assess(url, dataset) {
@@ -192,21 +247,23 @@ async function assess(url, dataset) {
   const name = 'manna-readiness-' + randomBytes(6).toString('hex');
   const port = await openPort(), origin = 'http://127.0.0.1:' + port;
   const report = { appCommit: sha, image: appImage, dataset: dataset.config, counts: dataset.counts,
-    postgres: dataset.postgres, fixtureBytes: dataset.jsonBytes, schedule: duration,
+    postgres: dataset.postgres, fixtureBytes: dataset.jsonBytes, storage: dataset.storage,
+    limits: { memoryMiB, cpu: cpuLimit }, schedule: duration,
     assertions: {}, events: [], phases: { startup: { startAt: Date.now() } } };
-  await docker('run', '--detach', '--name', name, '--network', 'host', '--memory', '512m',
-    '--memory-swap', '512m', '--cpus', '0.5', '--restart', 'no',
+  await docker('run', '--detach', '--name', name, '--network', 'host', '--memory', memoryFlag,
+    '--memory-swap', memoryFlag, '--cpus', String(cpuLimit), '--restart', 'no',
     '--workdir', '/app', '--mount', 'type=bind,source=' + application + ',target=/app,readonly',
     '--mount', 'type=bind,source=' + probe + ',target=/readiness-probe.mjs,readonly',
     '--env', 'TZ=Asia/Makassar', '--env', 'NODE_ENV=production', '--env', 'PORT=' + port,
     '--env', 'DATABASE_URL=' + url, '--env', 'APP_ORIGIN=' + origin,
     '--env', 'APP_PIN=4321', '--env', 'SESSION_SECRET=' + randomBytes(32).toString('hex'),
+    '--env', 'READINESS_REPEAT_BACKUP=' + (coverage === 'extended' ? '1' : '0'),
     '--env', 'READINESS_STARTUP_STAGES=' + (options['startup-diagnostics'] === 'yes' ? '1' : '0'),
     '--env', 'PERFORMANCE_PROFILING=true', '--env', 'PERFORMANCE_SAMPLE_RATE=1',
     '--env', 'PERFORMANCE_LOGS_PER_MINUTE=600', appImage, 'node', '--expose-gc',
     '--import', '/readiness-probe.mjs', 'server.js');
   try {
-    await observeContainer(name, async ({ inspect, samples, sample }) => {
+    await observeDatabase(url, database => observeContainer(name, async ({ inspect, samples, sample }) => {
       const readyDeadline = Date.now() + 120_000;
       let ready = false, state;
       while (Date.now() < readyDeadline) {
@@ -237,24 +294,34 @@ async function assess(url, dataset) {
       report.container = { running: finished.State.Running, oomKilled: finished.State.OOMKilled,
         exitCode: finished.State.Running ? null : finished.State.ExitCode, restarts: finished.RestartCount };
       const logs = await execute('docker', ['logs', '--timestamps', name], { maxBuffer: 64 * mib, timeout: 90_000 });
-      report.observations = { cgroup: samples, ...decodeLogs(logs.stdout + '\n' + logs.stderr) };
+      report.observations = { cgroup: samples, database, ...decodeLogs(logs.stdout + '\n' + logs.stderr) };
       report.summary = reportSummary(report);
-    });
+    }));
   } finally {
     await docker('rm', '--force', name).catch(() => {});
   }
   const a = report.assertions;
   const finished = report.summary.mixed.operations;
-  const regression = [a.permissionDenied, a.orders?.reconciled, a.stock?.manual, a.stock?.retail].some(v => v === false);
+  const regression = [a.permissionDenied, a.orders?.reconciled, a.stock?.manual, a.stock?.retail, a.deposit, a.cash, a.invoiceUnique].some(v => v === false);
   const failed = report.container.oomKilled || report.observations.heapFatal || report.container.restarts ||
     (!report.container.running && report.container.exitCode !== 0) || report.events.some(row => row.status !== 'ok') || regression;
   const required = ['cart', 'cart-edit', 'bootstrap', 'order-create', 'order-edit', 'payment', 'project-status', 'pic', 'stock', 'master-edit', 'post-commit-price'];
+  if (coverage === 'extended') required.push('login', 'customer', 'report', 'deposit', 'backup');
   const complete = report.startup.ready && report.summary.verifiedLimit && !report.workloadError &&
     required.every(name => finished[name]?.succeeded > 0) && Object.keys(report.proof || {}).length === 3 &&
-    a.permissionDenied && a.orders?.reconciled && a.stock?.manual && a.stock?.retail;
+    a.permissionDenied && a.orders?.reconciled && a.stock?.manual && a.stock?.retail &&
+    (coverage !== 'extended' || a.deposit === true && a.cash === true && a.invoiceUnique === true);
   report.status = failed ? 'Failed' : complete ? 'Success' : 'Incomplete';
   return report;
 }
 
 databaseTarget();
-await saveReport('pos-readiness', options, await withFixture({ ...options, jobs: options.jobs || '64' }, assess));
+let report;
+try {
+  report = await withFixture({ ...options, jobs: options.jobs || '64' }, assess);
+} catch (error) {
+  report = { status: 'Incomplete', expectedOrders: options.orders, limits: { memoryMiB, cpu: cpuLimit },
+    workloadStarted: false, setupError: error.code || error.name };
+}
+await saveReport('pos-readiness', options, report);
+if (!report.summary) process.exitCode = 1;

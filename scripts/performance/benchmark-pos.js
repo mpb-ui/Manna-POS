@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { canonical } from '../../lib/canonical-json.js';
 import { withFixture } from './fixture-database.js';
 import { basket } from './generate-fixtures.js';
@@ -16,6 +17,9 @@ const bootstrap = ['bootstrap:pos', '/api/bootstrap?view=pos', 'GET'];
 const mixed = ['cart:quote:mixed:5', '/api/orders/check', 'POST', cart(basket(5))];
 const review = ['cart:review:5', '/api/orders/check', 'POST', cart(basket(5), { review: true })];
 const workloads = [single, bootstrap, mixed, review];
+const appVersion = createHash('sha256')
+  .update(readFileSync(new URL('../../public/index.html', import.meta.url)))
+  .update(readFileSync(new URL('../../public/app.js', import.meta.url))).digest('hex').slice(0, 20);
 const itemSubtotals = items => items.reduce((sum, item) => sum + item.subtotal, 0);
 
 function request(session, [, path, method, body]) {
@@ -29,7 +33,13 @@ async function success(sample) {
 }
 
 function signature({ status, data }) {
-  if (data.revision) delete data.revision.generation;
+  if (data.revision) {
+    // A browser asset fix changes its version token. Verify that token against
+    // the checked-out assets before comparing the remaining response fields.
+    assert.equal(data.revision.appVersion, appVersion);
+    delete data.revision.appVersion;
+    delete data.revision.generation;
+  }
   if (data.currentUser) delete data.currentUser.lastLoginAt;
   return createHash('sha256').update(canonical({ status, data })).digest('hex');
 }
@@ -126,7 +136,7 @@ const result = await withFixture(options, async (url, dataset) => {
   });
   return {
     dataset: dataset.config, counts: dataset.counts, postgres: dataset.postgres, jsonBytes: dataset.jsonBytes,
-    samples, warmups, coldSamples, coordination, network: 'loopback HTTP',
+    samples, warmups, coldSamples, coordination, appVersion, network: 'loopback HTTP',
     cache: 'cold after restart and warm after explicit warmups', measurements, ...runtime
   };
 });

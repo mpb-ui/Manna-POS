@@ -20,7 +20,6 @@ const tab = (page, name) => page.getByRole('tab', { name, exact: true });
 async function startStage(t, cwd) {
   const base = await startStockTestServer(t, { cwd, modules: [reportsDashboardFixture(cwd)] });
   const owner = await stockTestLogin(base);
-  await owner.ok('/api/briefing/read', 'POST', { date: (await owner.ok('/api/briefing')).date });
   return { base, owner };
 }
 
