@@ -13,8 +13,13 @@ permissions:
 
 jobs:
   linux-print:
+    name: Linux Chromium / ${{ matrix.storage }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        storage: [legacy, split]
     services:
       postgres:
         image: postgres:18
@@ -27,6 +32,7 @@ jobs:
           --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
           --health-interval 5s --health-timeout 4s --health-retries 12
     env:
+      TEST_STORAGE: ${{ matrix.storage }}
       MANNA_PERF_ISOLATED: '1'
       PERF_DATABASE_URL: postgresql://manna_perf:synthetic-runtime-only@127.0.0.1:55434/manna_perf_admin
     steps:
@@ -44,6 +50,6 @@ jobs:
         run: |
           export TEST_STOCK_SCAN_CHROME
           TEST_STOCK_SCAN_CHROME=$(node --input-type=module -e "import {chromium} from 'playwright'; console.log(chromium.executablePath())")
+          if [[ "$TEST_STORAGE" == split ]]; then export TEST_SPLIT_PRINT_BROWSER=1; fi
           node --test test/print-order-receipt-browser.test.js
-          TEST_SPLIT_PRINT_BROWSER=1 node --test test/print-order-receipt-browser.test.js
 

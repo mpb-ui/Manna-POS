@@ -6,6 +6,9 @@ on:
     paths:
       - 'server.js'
       - 'lib/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
       - 'scripts/performance/**'
       - 'test/**'
       - '.github/workflows/phase-2a4-runtime.yml'
@@ -20,6 +23,8 @@ jobs:
   parity:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      runtime_changed: ${{ steps.runtime.outputs.changed }}
     services:
       postgres:
         image: postgres:18
@@ -37,7 +42,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - id: runtime
+        name: Check if the published benchmark still applies
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          changed=yes
+          if [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" =~ ^[0-9a-f]{40}$ ]] &&
+             git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             git diff --quiet "$BEFORE" HEAD -- server.js lib public package.json package-lock.json scripts/performance \
+                .github/workflows/run-split-runtime.sh .github/workflows/run-split-soak.sh; then
+            changed=no
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: '26.15.0'
@@ -48,6 +67,7 @@ jobs:
   constrained:
     name: HTTP ${{ matrix.orders }} / PG ${{ matrix.db }}
     needs: parity
+    if: ${{ needs.parity.outputs.runtime_changed == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:

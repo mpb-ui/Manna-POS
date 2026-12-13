@@ -79,7 +79,20 @@ async function exercise(t, base) {
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   page.setDefaultTimeout(8000);
+  // The Linux browser runner has no installed mannaprint protocol handler.
+  // Observe the native handoff without invoking an OS dialog in the fallback test.
+  await page.route('**/print-helper-ui.js*', route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has('fallback-source')) return route.continue();
+    return route.fulfill({ contentType: 'text/javascript', body: `
+      import { createPrintHelperUI as create } from '/print-helper-ui.js?fallback-source=1';
+      export const createPrintHelperUI = options => create({
+        launch: value => window.helperLaunches.push(value), ...options
+      });
+    ` });
+  });
   await page.addInitScript(() => {
+    window.helperLaunches = [];
     window.printedDocuments = [];
     window.print = () => {
       const doc = document.querySelector("#print-document");
@@ -126,6 +139,7 @@ async function exercise(t, base) {
     return result;
   }
   async function printThroughHelper(order, action, kind) {
+    const nextLaunch = await page.evaluate(() => window.helperLaunches.length);
     const [response] = await Promise.all([
       page.waitForResponse(response =>
         new URL(response.url()).pathname === "/api/print-jobs" && response.request().method() === "POST"),
@@ -133,6 +147,9 @@ async function exercise(t, base) {
     ]);
     assert.equal(response.status(), 201);
     assert.deepEqual(response.request().postDataJSON(), { orderId: order.id, kind });
+    const job = await response.json();
+    const launch = await page.waitForFunction(index => window.helperLaunches[index], nextLaunch);
+    assert.equal(await launch.jsonValue(), job.launchUrl);
     return capturePrint(() => button("Cetak melalui browser").click());
   }
 

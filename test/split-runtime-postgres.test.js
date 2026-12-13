@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { picColor } from '../public/item-workflow.js';
 import { Store } from '../lib/store.js';
+import { writePatchWithRevisions } from '../lib/data-revisions.js';
 import { canonical } from '../lib/canonical-json.js';
 import { captureSplitBackup, restoreSplitBackup } from '../lib/split-backups.js';
 import { basket, retailId } from '../scripts/performance/generate-fixtures.js';
@@ -316,5 +317,62 @@ test('actual split worker loss before and after commit, lost acknowledgement and
       });
     }
   });
+});
+
+
+test('locked split mutation revalidates permissions and rolls back on database connection loss', { skip, timeout: 90000 }, async () => {
+  await withRuntimeFixture({ orders: 1000, storage: 'split' }, (url, fixture) => withServer(url, { storage: 'split' }, async ({ origin }) => {
+    const owner = await login(origin);
+    const cashier = await login(origin, 'perf-00');
+    const pool = new pg.Pool({ connectionString: url, max: 2 });
+    const checkWaiting = async () => {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const { rows } = await pool.query(`SELECT pid FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+          AND query = 'SELECT id FROM app_state WHERE id = ''main'' FOR UPDATE'`);
+        if (rows.length === 1) return rows[0].pid;
+        await sleep(25);
+      }
+      throw new Error('Expected a payment blocked on the business state lock.');
+    };
+    try {
+      for (const fault of ['connection', 'permission']) {
+        const draft = await create(owner, fixture.customer, 'lock-case-' + fault, basket(1));
+        const pay = { requestId: 'locked-payment-' + fault, method: 'TUNAI', amount: draft.total };
+        const blocker = await pool.connect();
+        let attempt;
+        try {
+          await blocker.query('BEGIN');
+          await blocker.query("SELECT id FROM app_state WHERE id = 'main' FOR UPDATE");
+          attempt = cashier.request(paymentPath(draft), 'POST', pay);
+          const backend = await checkWaiting();
+          if (fault === 'connection') {
+            const terminated = await pool.query('SELECT pg_terminate_backend($1) AS terminated', [backend]);
+            assert.equal(terminated.rows[0].terminated, true);
+          } else {
+            const { rows: [row] } = await blocker.query("SELECT data->'users' AS users FROM app_state WHERE id = 'main'");
+            const before = new Map([['users', JSON.stringify(row.users)]]);
+            const user = row.users.find(user => user.id === cashier.user.id);
+            user.sessionVersion += 1;
+            await writePatchWithRevisions(blocker, before, { users: row.users });
+          }
+          await blocker.query('COMMIT');
+        } catch (error) {
+          await blocker.query('ROLLBACK');
+          throw error;
+        } finally { blocker.release(); }
+        const rejected = await attempt;
+        if (fault === 'permission') assert.equal(rejected.status, 401);
+        else assert.ok(rejected.status >= 400);
+        assert.equal((await response(owner, orderPath(draft))).paidAmount, 0);
+        assert.equal((await response(owner, '/api/orders/' + draft.id + '/cash-receipts')).length, 0);
+        const authorized = fault === 'permission' ? await login(origin, 'perf-00') : cashier;
+        const paid = await response(authorized, paymentPath(draft), 'POST', pay);
+        assert.equal(paid.paidAmount, draft.total);
+        assert.equal(paid.payments.length, 1);
+      }
+    } finally { await pool.end(); }
+  }));
 });
 
