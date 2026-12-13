@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | Same-database migration or application incident | Preserve every acknowledged commit across authority switch or compatible binary restart | Isolated controller and fallback rehearsal |
 | Full database loss with Backup V2 | Recover through the authenticated archive snapshot | Fresh synthetic database restored after deleting source fixture. One order and its payment after the snapshot were absent. |
-| Managed PostgreSQL point-in-time recovery | Recover to an independently inspected, acknowledged point | Eligible provider functionality. Account window, access, lag and actual restore unverified. |
+| Managed PostgreSQL point-in-time recovery | Recover to an independently inspected, acknowledged point | Local WAL rehearsal recovered a later committed Manna POS payment. Account window, access, lag and managed restore still require verification. |
 
 Proposed site-disaster RPO and RTO are each 60 minutes, subject to Owner approval and measurement. Archive-only recovery includes the snapshot interval, publication time and failed backups. Keep the zero-loss goal for same-database maintenance separate. The Owner has made no acceptance decision about a nonzero disaster-recovery gap.
 
@@ -24,4 +24,6 @@ Keep V1 readable using its original guard. Retain old archive keys under the mat
 
 Paid Render PostgreSQL offers PITR to a new instance. Its docs list three days on Hobby, seven days on Pro or higher and no recoverable selection within the most recent ten minutes. Verify the actual workspace and measured recovery before relying on those bounds. [Render recovery documentation](https://render.com/docs/postgresql-backups.md)
 
-Daily verified independently published archives plus pre-/post-migration points are the starting proposal. Add higher frequency only after cost, CPU, I/O, restore duration and the agreed RPO justify it. Keep production archive activation, keys, PITR tests and retention as separate approvals.
+Daily verified independent archives plus pre- and post-migration points are the starting proposal. Daily scheduling permits up to 24 hours between snapshots before publication delay or retries. An archive-only 60-minute objective requires shorter cadence, for example an initial staging trial at 30 minutes with bounded verification time. Add higher frequency only after cost, CPU, I/O, restore duration and the agreed RPO justify it. Keep production archive activation, keys, PITR tests and retention as separate approvals.
+
+[Object storage runbook](backup-v2-object-storage-runbook.md) · [Owner decisions](phase-2a6-owner-approval.md)

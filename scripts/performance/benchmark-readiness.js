@@ -223,7 +223,7 @@ async function readLimits(pid) {
   }catch{return null;}
 }
 
-async function observeDatabase(url, callback) {
+async function observeDatabase(url, callback, { migration = false } = {}) {
   const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 3000, statement_timeout: 1500 });
   pool.on('error', error => console.error('Synthetic database sampler:', error.code || 'DB_CONNECTION_LOST'));
   const samples = [];
@@ -234,7 +234,7 @@ async function observeDatabase(url, callback) {
     cgroup = await cgroupOf(pid);
   }
   let pending,disk;
-  async function sample() {
+  async function sample(forceDisk = false) {
     if (pending) return pending;
     pending = (async () => {
       try {
@@ -248,12 +248,16 @@ async function observeDatabase(url, callback) {
         const resources = cgroup ? await Promise.all(['memory.current', 'memory.peak', 'memory.max', 'cpu.stat', 'cpu.max']
           .map(file => readFile(join(cgroup, file), 'utf8').catch(() => ''))) : [];
         const [current, peak, max, cpu, cpuMax] = resources;
-        if (controlled && /^[0-9a-f]{64}$/.test(id) && (!disk || Date.now()-disk.at>=10000)) {
+        if (controlled && /^[0-9a-f]{64}$/.test(id) && (forceDisk || !disk || Date.now()-disk.at>=(migration ? 500 : 10000))) {
           const output=await docker('exec',id,'sh','-c',
-            'du -s --block-size=1 "$PGDATA"; du -s --block-size=1 "$PGDATA/pg_wal"; df -B1 --output=avail "$PGDATA" | tail -1'
+            'du -s --block-size=1 "$PGDATA"; du -s --block-size=1 "$PGDATA/pg_wal"; '+
+            'if test -d "$PGDATA/base/pgsql_tmp"; then du -s --block-size=1 "$PGDATA/base/pgsql_tmp"; else echo 0; fi; '+
+            'df -B1 --output=avail "$PGDATA" | tail -1'
           ).catch(()=>'');
           const values=output.trim().split('\n').map(line=>Number(line.trim().split(/\s+/)[0]));
-          if(values.length===3 && values.every(Number.isFinite))disk={at:Date.now(),total:values[0],wal:values[1],available:values[2]};
+          if(values.length===4 && values.every(Number.isFinite)) {
+            disk={at:Date.now(),total:values[0],wal:values[1],queryTemp:values[2],available:values[3]};
+          }
         }
         samples.push({ at: Date.now(), ...row,disk, memory: current ? Number(current.trim()) : undefined,
           memoryPeak: peak ? Number(peak.trim()) : undefined,
@@ -263,10 +267,10 @@ async function observeDatabase(url, callback) {
     })();
     try { await pending; } finally { pending = undefined; }
   }
-  const timer = setInterval(() => void sample(), 5000);
+  const timer = setInterval(() => void sample(), migration ? 500 : 5000);
   try {
     await sample();
-    return await callback(samples);
+    return await callback(samples,sample);
   } finally {
     clearInterval(timer);
     await pending;
@@ -370,6 +374,7 @@ async function assess(url, dataset, release) {
       matches(report.operatorProfile,limits.operator) && matches(report.postgresProfile,limits.postgres);
     const healthy=appSteady>0 && appSteady<=memoryLimit*.7 && actual.peak.container<=memoryLimit*.8 &&
       report.postgresProfile?.peak>0 && report.postgresProfile.peak<=report.postgresProfile.memory*.8 &&
+      report.operatorProfile?.peak>0 && report.operatorProfile.peak<=report.operatorProfile.memory*.8 &&
       report.postgresProfile.oomKilled===0 && report.operatorProfile?.oomKilled===0;
     report.resourceGate={verified,healthy,diskMeasured:report.observations.database.some(s=>s.disk?.total>0),appSteady};
   }
@@ -388,7 +393,18 @@ try {
     report=await fixture({...input,storage:'legacy',rehearsal:'migration'},async(url,dataset)=>{
       const release=await prepareRelease(url);
       try {
-        const migrated=await completeOfflineMigration(url);
+        const migrationStages=[];
+        const migration=await observeDatabase(url,async (samples,sample)=>{
+          const result=await completeOfflineMigration(url,async (stage,work)=>{
+            const started=performance.now();
+            try {return await work();}
+            finally {
+              migrationStages.push({stage,ms:Math.round(performance.now()-started)});
+              await sample(true);
+            }
+          });
+          return {records:result.snapshot.records,stages:migrationStages,samples};
+        },{migration:true});
         await setReleaseAdmission(url,'validation');
         await withServer(release.urls.validation,{releaseId:release.id,storage:'split',releaseAccess:'validation',profiling:false},async({origin})=>{
           const owner=await login(origin);
@@ -396,7 +412,10 @@ try {
         });
         await setReleaseAdmission(url,'open');
         const out=await assess(url,{...dataset,storage:{...dataset.storage,mode:'split'}},release);
-        out.migratedRecords=migrated.snapshot.records;
+        out.migratedRecords=migration.records;
+        out.migration=migration;
+        out.resourceGate.migrationDiskMeasured=migration.samples.some(sample=>sample.disk?.total>0);
+        if(out.status==='Success' && !out.resourceGate.migrationDiskMeasured) out.status='Incomplete';
         return out;
       }finally{await release.close();}
     });

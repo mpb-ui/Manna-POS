@@ -1,7 +1,7 @@
 name: Phase 2A.6 isolated release validation
 on:
-  pull_request:
-    branches: [perf/phase-2a5-migration-recovery-engineering]
+  push:
+    branches: [perf/phase-2a6-final-production-readiness]
 
 permissions:
   contents: read
@@ -28,24 +28,33 @@ jobs:
           --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
           --health-interval 5s --health-timeout 4s --health-retries 12
     env:
+      TEST_SECURITY_DATABASE_URL: postgresql://manna_perf:synthetic-phase26-only@127.0.0.1:55438/manna_perf_admin
       MANNA_TEST_PG_SERVICE_ID: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
+          fetch-depth: 16
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '26.15.0'
           cache: npm
       - run: npm ci
+      - name: Prepare immutable split-compatible fallback
+        shell: bash
+        run: |
+          git merge-base --is-ancestor 5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3 HEAD
+          git worktree add --detach "$RUNNER_TEMP/manna-fallback" 5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/manna-fallback/node_modules"
+          printf 'MANNA_PHASE26_FALLBACK_SOURCE=%s\n' "$RUNNER_TEMP/manna-fallback" >> "$GITHUB_ENV"
       - name: Validate release correctness
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/release-evidence"
-          node --test --test-concurrency=1 test/release-control-postgres.test.js \
-            test/backup-v2-key-rotation.test.js test/split-migration-postgres.test.js test/split-runtime-postgres.test.js \
-            | tee "$RUNNER_TEMP/release-evidence/correctness.txt"
+          set -o pipefail
+          npm audit --omit=dev --audit-level=moderate | tee "$RUNNER_TEMP/release-evidence/dependency-audit.txt"
+          node --test --test-concurrency=1 | tee "$RUNNER_TEMP/release-evidence/correctness.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,6 +68,7 @@ jobs:
       fail-fast: false
       matrix:
         sample:
+          - {orders: 1000, app: 512, cpu: '0.5', postgres: 256, pgcpu: '0.1'}
           - {orders: 1000, app: 512, cpu: '0.5', postgres: 1024, pgcpu: '0.5'}
           - {orders: 10000, app: 1024, cpu: '1', postgres: 2048, pgcpu: '1'}
           - {orders: 25000, app: 2048, cpu: '1', postgres: 4096, pgcpu: '1'}
@@ -66,7 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

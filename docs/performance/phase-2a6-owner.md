@@ -22,19 +22,19 @@
 | 16. Apakah kasir berhenti melayani? | Penulisan order, pembayaran dan perubahan stok dihentikan sementara selama cutover offline. Tim perlu jadwal dan arahan operasional yang disetujui. |
 | 17. Apakah transaksi sebelum cutover konsisten? | Pada rehearsal, transaksi yang sudah dikonfirmasi tetap tersedia setelah switch dan lolos rekonsiliasi. Produksi masih membutuhkan uji tersendiri. |
 | 18. Apakah rollback aman setelah transaksi baru? | Rehearsal mempertahankan transaksi dengan runtime split yang kompatibel dan database split yang sama. Jangan pilih binary produksi legacy setelah cutover. |
-| 19. Release mana untuk fallback? | Trial 6727b85 dapat membaca transaksi setelah pergantian. Commit tersebut mendahului perbaikan backup terjadwal. Fallback produksi harus berasal dari build tetap yang juga lulus tes backup dan rollback. |
-| 20. Apakah Backup V2 sudah independen? | Arsip lokal berhasil dipulihkan setelah database sintetis hilang. Storage di luar failure domain runner dan R2 belum diuji. |
+| 19. Release mana untuk fallback? | Commit 5aeafcb sudah diuji pada database split yang sama dan mencakup perbaikan backup terjadwal. Staging masih harus memvalidasi artefak rilis yang akan dipasang. |
+| 20. Apakah Backup V2 sudah independen? | Emulator S3 lulus restore tanpa database sumber dan tanpa arsip lokal awal. Akses S3 terisolasi dan restore dari bucket R2 staging masih harus diverifikasi. |
 | 21. Apakah Backup V1 lama tetap bisa pulih? | Ya di pengujian sintetis. Format lama dan batas dekompresinya dipertahankan. |
 | 22. Berapa waktu pemulihan? | Restore lokal 25.096 order **12,99 detik**, di luar pengambilan arsip dari storage eksternal, penyediaan server dan persetujuan. |
-| 23. Berapa recovery gap? | Uji archive-only menyisakan satu order dan satu pembayaran setelah snapshot. Belum ada bukti replay independen atau penerimaan gap produksi. |
+| 23. Berapa recovery gap? | Archive-only menyisakan satu order dan pembayarannya setelah snapshot. Replay WAL lokal memulihkan keduanya sampai titik yang diminta. RPO dan RTO Render belum terukur. |
 | 24. Apakah PITR tersedia? | Dokumentasi Render mencantumkan fitur untuk PostgreSQL berbayar. Window pada akun dan kemampuan restore aktual belum diperiksa. |
 | 25. Apakah printer fisik sudah diuji? | Belum. Checklist mencakup iWare J82BT 80 mm, native ESC/POS, dan fallback. |
 | 26. Apakah scanner sudah diuji? | Workflow sintetis ada. Perangkat scanner fisik masih memerlukan uji Owner dan staf. |
 | 27. Apakah Manna Print Helper diuji di perangkat nyata? | Belum pada fase ini. Nota, Tanda Terima dan SPK tercakup dalam checklist staging. |
-| 28. Apakah seluruh PR siap diintegrasikan? | PR #130–#135 diverifikasi masih terbuka. Review otomatis memblokir pembukaan PR Phase 2A.6 sampai konfirmasi review Owner. |
-| 29. Apa risiko terbesar? | Kapasitas produksi belum diketahui, recovery transaksi setelah snapshot belum teruji, dan aplikasi belum membuktikan stabilitas satu shift dengan limit yang dipilih. |
+| 28. Apakah seluruh PR siap diintegrasikan? | PR #136 sudah terbuka sebagai draft bertumpuk di atas #135. Integrasi produksi menunggu hasil seluruh gerbang dan persetujuan terpisah. |
+| 29. Apa risiko terbesar? | Jumlah data aktual, headroom selama satu shift, dan waktu recovery pada layanan staging belum terukur. |
 | 30. Apakah migrasi boleh disetujui sekarang? | **Belum.** Lengkapi pengukuran dan uji produksi-terwakili, bukti recovery independen, CI final dan penerimaan perangkat sebelum keputusan Owner. |
 
 Keputusan terpisah yang masih diperlukan meliputi upgrade, staging, storage backup, kunci, RPO/RTO, penerimaan perangkat, strategi penggabungan PR, konfigurasi deployment, jadwal maintenance, migrasi database produksi dan deployment produksi.
 
-[Laporan teknis](phase-2a6.md) · [Matriks kesiapan](../operations/production-readiness-matrix.md) · [Estimasi biaya](../operations/production-infrastructure-sizing.md)
+[Laporan teknis](phase-2a6.md) · [Matriks kesiapan](../operations/production-readiness-matrix.md) · [Estimasi biaya](../operations/production-infrastructure-sizing.md) · [Paket persetujuan Owner](../operations/phase-2a6-owner-approval.md)
