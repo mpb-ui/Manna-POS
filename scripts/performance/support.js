@@ -125,8 +125,9 @@ async function openPort() {
 export async function withServer(databaseUrl, options, work) {
   const expected = databaseTarget();
   const database = new URL(databaseUrl);
-  if (database.origin !== expected.origin || database.hostname !== expected.hostname ||
-      database.port !== expected.port || database.username !== expected.username ||
+  const controlledRole = options.releaseId && /^manna26_[a-f0-9]{12}_(?:legacy|split|validation)$/.test(database.username);
+  if (database.protocol !== expected.protocol || database.hostname !== expected.hostname ||
+      database.port !== expected.port || !controlledRole && database.username !== expected.username ||
       !/^\/manna_perf_[a-f0-9]{18}$/.test(database.pathname) || database.search || database.hash) {
     throw new Error('Server can only start with a database allocated by the benchmark.');
   }
@@ -138,6 +139,8 @@ export async function withServer(databaseUrl, options, work) {
     env: {
       PATH: process.env.PATH, TZ: 'Asia/Makassar', NODE_ENV: 'test',
       MANNA_PERF_ISOLATED: '1', MANNA_STORAGE_MODE: options.storage || 'legacy',
+      ...(options.releaseId ? { MANNA_RELEASE_PROFILE:'controlled',
+        MANNA_RELEASE_DATABASE_ID:options.releaseId,MANNA_RELEASE_ACCESS:options.releaseAccess || 'public' } : {}),
       ...(options.compatibleSplit ? { PGAPPNAME: 'manna-split-v1' } : {}),
       ...(options.commitFault ? { MANNA_TEST_COMMIT_FAULT: options.commitFault } : {}),
       APP_ORIGIN: origin, PORT: String(port), DATABASE_URL: databaseUrl,

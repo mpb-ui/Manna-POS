@@ -1,3 +1,4 @@
+import { releaseAdmission } from './lib/release-runtime.js';
 import { splitRealtime } from './lib/split-realtime.js';
 import { measurePerformance, performanceMiddleware } from './lib/performance-profile.js';
 import { registerDataSync, userRevision, serveApp, catalogRecordVersions } from './lib/data-sync-routes.js';
@@ -78,6 +79,8 @@ if(production && (!process.env.SESSION_SECRET || sessionSecret.length<32 || sess
 const store = new Store(process.env.DATABASE_URL);
 
 installSecurityHeaders(app,{production,origin:process.env.APP_ORIGIN || process.env.RENDER_EXTERNAL_URL || 'https://manna-pos.onrender.com'});
+const admission = releaseAdmission(store);
+if (admission) app.use(admission);
 const profileRequests = performanceMiddleware();
 if (profileRequests) app.use('/api', profileRequests);
 app.use("/api/stock/scan", express.json({ limit: "24kb" }));
@@ -1467,20 +1470,22 @@ app.use((error, _req, res, _next) => {
 });
 
 await store.init();
-await notificationPush.init();
-await store.initializeStartupOwner(() => {
-  if(production && !validOwnerPin(appPin))throw new Error('Atur APP_PIN awal 4–12 digit angka');
-  const pinSalt = crypto.randomBytes(16).toString("hex");
-  return {
-    id: crypto.randomUUID(), name: "Owner Manna", username: "admin", role: "OWNER",
-    permissions: ROLE_PRESETS.OWNER.permissions, reportScope: "all", pinSalt,
-    pinHash: hashPin(appPin || "1234", pinSalt), active: true, sessionVersion: 1,
-    createdAt: now(), lastLoginAt: null
-  };
-});
-await security.init();
-await backups.init();
-await initializeOwnerPinPolicy(store,security.database);
+if (!store.release) {
+  await notificationPush.init();
+  await store.initializeStartupOwner(() => {
+    if(production && !validOwnerPin(appPin))throw new Error('Atur APP_PIN awal 4–12 digit angka');
+    const pinSalt = crypto.randomBytes(16).toString("hex");
+    return {
+      id: crypto.randomUUID(), name: "Owner Manna", username: "admin", role: "OWNER",
+      permissions: ROLE_PRESETS.OWNER.permissions, reportScope: "all", pinSalt,
+      pinHash: hashPin(appPin || "1234", pinSalt), active: true, sessionVersion: 1,
+      createdAt: now(), lastLoginAt: null
+    };
+  });
+  await security.init();
+  await backups.init();
+  await initializeOwnerPinPolicy(store,security.database);
+}
 const realtime = store.split ? splitRealtime(store, projectEvents) : null;
 if (realtime) {
   await realtime.start();
@@ -1493,7 +1498,11 @@ if (realtime) {
   store.onProjectCommit = projectEvents.commit;
   security.database.onSessionsCommitted = projectEvents.sessionsCommitted;
 }
-backups.start();
-notificationPush.start();
-const httpServer=app.listen(port, "0.0.0.0", () => console.log(`Manna POS berjalan di port ${port}`));
+if (store.release?.access !== 'validation') {
+  backups.start();
+  notificationPush.start();
+  if (store.release) store.canRunBackgroundJobs().then(allowed=>allowed && backups.capture())
+    .catch(()=>console.error('Initial controlled backup was deferred'));
+}
+const httpServer=app.listen(port, store.release?.access === 'validation' ? '127.0.0.1' : '0.0.0.0', () => console.log(`Manna POS berjalan di port ${port}`));
 for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{backups.stop();projectEvents.close();httpServer.close(async()=>{await notificationPush.stop();await realtime?.stop();if(store.pool)await store.pool.end();process.exit(0);});setTimeout(()=>process.exit(1),25000).unref();});
