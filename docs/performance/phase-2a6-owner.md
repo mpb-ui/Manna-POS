@@ -10,10 +10,10 @@
 | 4. Apakah histori lama tetap tersedia? | Nota lama dapat dibaca setelah simulasi cutover dan restore. Data produksi sendiri belum diuji. |
 | 5. Apakah harga, pembayaran, Deposit dan stok tetap identik? | Nilai transaksi yang diuji cocok. Pengujian juga mencocokkan tanda terima, saldo Deposit, stok dan izin pengguna. |
 | 6. Apakah aplikasi responsif selama 10 jam? | Belum terbukti. Uji campuran 36 detik menyelesaikan 54 permintaan tanpa gagal atau terlewat. |
-| 7. Apakah seluruh resource punya headroom? | Belum terukur pada limit terpisah untuk aplikasi, PostgreSQL dan operator. |
-| 8. Apakah web 512 MiB cukup? | Belum terbukti. RSS aplikasi sintetis pada rehearsal 25.096 order mencapai sekitar 551 MiB. |
-| 9. PostgreSQL mana yang direkomendasikan? | Uji berikutnya dimulai dari 1 vCPU / 4 GiB. Paket akhir mengikuti bukti data dan beban aktual. |
-| 10. Berapa disk yang direkomendasikan? | 5 GB untuk skenario uji, ditambah kapasitas pemulihan yang dihitung terpisah. Puncak folder PostgreSQL pada uji lokal sekitar 892 MiB, termasuk WAL. |
+| 7. Apakah seluruh resource punya headroom? | Terukur selama 180 detik. Profil 25.096 order lulus pada aplikasi 2 GiB dan PostgreSQL 4 GiB. Profil PostgreSQL 256 MiB gagal ambang headroom. |
+| 8. Apakah web 512 MiB cukup? | Web 512 MiB lolos pada 1.096 order dengan PostgreSQL 1 GiB. Pada konfigurasi produksi saat ini, PostgreSQL 256 MiB mencapai 96,3% walau seluruh request selesai. Kapasitas satu shift belum terverifikasi. |
+| 9. PostgreSQL mana yang direkomendasikan? | Gunakan 1 vCPU / 4 GiB untuk uji satu shift. Profil tersebut sudah lulus uji pendek 25.096 order. Paket akhir mengikuti bukti data dan beban aktual. |
+| 10. Berapa disk yang direkomendasikan? | 5 GB untuk skenario uji, ditambah kapasitas pemulihan yang dihitung terpisah. Uji cgroup 25.096 order mencatat puncak PGDATA 1.192,55 MiB, termasuk WAL. |
 | 11. Perlu temporary upgrade? | Belum diputuskan. Ukur profil operator dan restore dahulu. Render mendukung perubahan compute, sementara disk yang dinaikkan tetap bertambah. |
 | 12. Berapa estimasi biaya bulanan? | Skenario uji aplikasi 2 GiB, PostgreSQL 4 GiB dan disk 5 GB berjumlah US$81,50 per bulan untuk compute dan disk. |
 | 13. Berapa tambahan biaya? | Tambahan US$68,20 per bulan dibanding estimasi list price saat ini US$13,30, di luar workspace dan biaya lain. |

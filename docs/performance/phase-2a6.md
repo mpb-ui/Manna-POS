@@ -55,6 +55,25 @@ In the continuation rehearsal at 1,096 orders the close-to-first split payment w
 
 The capacity workflow records separate cgroups for the public app, PostgreSQL and operator. The first Actions attempt failed validation before starting jobs because a service container context was declared at job scope. The workflow now evaluates it in the validation step. It samples physical allocation and temporary storage around migration as well as the mixed workload. This executor does not provide Docker or a cgroup mount. The GitHub-hosted six-hour job limit rules out one continuous ten-hour run there. Runtime measurement and a representative dataset on a verified ten-hour runner remain release gates. [PR checks](https://github.com/mpb-ui/Manna-POS/pull/136/checks) · [GitHub Actions limits](https://docs.github.com/en/actions/reference/limits)
 
+## Verified cgroups and mixed workload
+
+GitHub Actions ran the candidate at f17672869609ed452956eb3c245fdf55c866f833 on Ubuntu, Node.js 26.15.0 and PostgreSQL 18.7. The validation workload pinned separate CPU, memory and zero swap for the public app, PostgreSQL and operator. Each isolated test performed offline migration, authenticated private validation and 180 seconds of mixed operations with three backup requests. It completed 226 of 226 requests at about 1.26 requests/s in each profile. Financial, stock, inventory, permissions and required-operation assertions passed. This run qualifies the four synthetic profiles and leaves full-shift and production-equivalent capacity open.
+
+| Synthetic orders | App / PostgreSQL memory caps, MiB | App steady / peak, MiB | PG peak, MiB | Operator peak, MiB | Mixed p50 / p95, ms | Result |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1,096 | 512 / 256 | 160.47 / 168.65 | 246.57 | 159.32 | 101.17 / 402.90 | **Failed**. PostgreSQL peaked at 96.3% of its cap. |
+| 1,096 | 512 / 1,024 | 159.18 / 169.39 | 257.62 | 182.12 | 72.30 / 199.49 | Passed |
+| 10,096 | 1,024 / 2,048 | 204.75 / 273.27 | 765.98 | 462.30 | 46.21 / 156.83 | Passed |
+| 25,096 | 2,048 / 4,096 | 310.13 / 413.09 | 1,450.01 | 823.90 | 78.57 / 622.81 | Passed |
+
+The operator cap was 2,048 MiB and 1 vCPU throughout. App and PostgreSQL CPU limits were 0.5/0.1, 0.5/0.5, 1/1 and 1/1 vCPU in row order. Higher-memory rows with different CPU limits measure combined configuration effects. The current production-resource profile left just 9.43 MiB PostgreSQL headroom. The combined job failed the 80% gate. All four profiles recorded zero OOM events, zero restarts and zero missed or failed requests.
+
+At 25,096 orders, PostgreSQL files peaked at 816.93 MiB during migration and 1,192.55 MiB across the run. The independently sampled WAL and query-temp peaks were 736.01 and 164.63 MiB. Those are already components of PGDATA and their peaks need not coincide. App warm startup was 1.272 s. Reports and backup took about 2.17 s and 2.15 s p50, respectively, with three samples each. Endpoint tail percentiles for sparse operations remain unqualified. GitHub host disk had no separate enforced quota and the isolated V2 external recovery gate is still open.
+
+The same candidate's automated correctness job reported 613 passed, zero failed and 57 skipped. Both PostgreSQL restart tests ran in that job. GitHub security, Windows Chromium and macOS WebKit passed on the candidate. Hosted browser and Docker skips from local testing are retained in the test logs. The resource job matrix correctly shows the 256 MiB PostgreSQL profile as failed.
+
+[Resource run and raw artifacts](https://github.com/mpb-ui/Manna-POS/actions/runs/49111348637) · [Aggregate metrics and artifact checksums](evidence/phase-2a6/resource-validation.json) · [Browser checks](https://github.com/mpb-ui/Manna-POS/actions/runs/49111354948) · [Security check](https://github.com/mpb-ui/Manna-POS/actions/runs/49111354961)
+
 ## Decision package
 
 - Proposed capacity validation starts at Render-class app 1c-2g, PostgreSQL 1c-4g, 5 GB disk, and a separate 2 GiB/1 vCPU migration runner. The USD 81.50 monthly base is a list-price trial estimate. Current-equivalent scale, minimum disk, temporary infrastructure costs and rollback plans need validation. [Sizing and cost](../operations/production-infrastructure-sizing.md)
