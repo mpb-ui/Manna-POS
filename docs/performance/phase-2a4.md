@@ -4,7 +4,7 @@
 
 Split storage terhubung ke server Manna POS, termasuk checkout, pembayaran, Deposit, stok, Project Management, histori, laporan, dan pencetakan. Default tetap legacy. Mode split membutuhkan PostgreSQL sintetis yang disiapkan khusus. PR [#134](https://github.com/mpb-ui/Manna-POS/pull/134) bertumpuk di atas PR [#133](https://github.com/mpb-ui/Manna-POS/pull/133) dengan base `259350b0f6582c90cb12d16420ee44a19b17b1f4`.
 
-Pada workload 1.000 histori yang selesai pada kedua mode, p50 create turun dari 553,3 ke 89,8 ms dan payment dari 589,7 ke 104,1 ms. Peak cgroup aplikasi turun dari 213,8 ke 159,3 MiB. Pada 10.000 dengan profil database saat ini, PostgreSQL mencapai 256 MiB dan beberapa p95 melewati target meskipun semua operasi split selesai. Profil aplikasi 512 MiB dan database 4 GiB menyelesaikan 474 operasi pada 25.000 dengan peak aplikasi 356,9 MiB. Hasil pemulihan 50.000 histori dan kecukupan kapasitas dibuktikan dengan pengujian terpisah.
+Pada workload 1.000 histori yang selesai pada kedua mode, p50 create turun dari 553,3 ke 89,8 ms dan payment dari 589,7 ke 104,1 ms. Peak cgroup aplikasi turun dari 213,8 ke 159,3 MiB. Profil aplikasi 512 MiB dan database 4 GiB menyelesaikan 6.154 operasi pada soak tiga jam di 25.000 histori, dengan peak aplikasi 391,5 MiB. Pada 10.000 dengan profil database produksi yang tercatat, PostgreSQL mencapai 256 MiB dan beberapa p95 melewati target. **Go untuk migration engineering setelah persetujuan Owner. No-Go untuk deployment produksi.**
 
 ## Baseline dan batas verifikasi produksi
 
@@ -126,11 +126,15 @@ Matriks lanjutan memakai PostgreSQL 4 GiB/1 vCPU, window 380 detik dan 96 job ak
 | Histori | RAM/CPU aplikasi | App peak / akhir MiB | PG peak MiB | Cart / POS / PIC p95 ms | Report p50 ms | Bukti |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | 10.000 | 2 GiB / 1 | 303,1 / 243,7 | 756,0 | 40,5 / 97,9 / 101,1 | 860 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49055071636/artifacts/16650743972) |
+| 10.000 | 2 GiB / 2 | 333,2 / 244,1 | 756,0 | 30,2 / 49,2 / 77,1 | 529 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49056359229/artifacts/16652136716) |
 | 50.000 | 1 GiB / 0,5 | 561,1 / 413,3 | 1.845,9 | 822,4 / 496,9 / 684,3 | 11.224 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49055071636/artifacts/16650539464) |
 | 50.000 | 1 GiB / 1 | 576,4 / 431,3 | 1.754,7 | 51,3 / 251,3 / 224,9 | 3.204 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49055071636/artifacts/16650963507) |
 | 100.000 | 2 GiB / 1 | 1.030,8 / 694,5 | 2.547,3 | 199,5 / 901,0 / 3.216,7 | 8.821 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49055071636/artifacts/16651144347) |
+| 100.000 | 2 GiB / 2 | 1.032,7 / 699,3 | 2.577,8 | 74,9 / 309,7 / 1.562,2 | 7.195 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49056359229/artifacts/16651669276) |
 
-Pada resource 2 GiB/1 vCPU, p95 dari 10.000 ke 100.000 tumbuh 4,9× pada cart, 9,2× pada bootstrap, 6,3× pada create, 7,2× pada payment dan 31,8× pada PIC. Target pertumbuhan 2× terlewati. Pada 100.000, p95 create 761 ms, edit 665 ms, payment 796 ms, stok 1.112 ms dan status item 789 ms masih berada dalam target masing-masing. Uji 2 GiB dan 2 vCPU memeriksa apakah CPU tambahan menurunkan p95 bootstrap dan PIC. [Agregat lanjutan](./evidence/phase-2a4/runtime-app-extended.json)
+Pada resource 2 GiB/1 vCPU, p95 dari 10.000 ke 100.000 tumbuh 4,9× pada cart, 9,2× pada bootstrap, 6,3× pada create, 7,2× pada payment dan 31,8× pada PIC. Target pertumbuhan 2× terlewati. Pada 100.000, p95 create 761 ms, edit 665 ms, payment 796 ms, stok 1.112 ms dan status item 789 ms masih dalam target. Pada 2 vCPU, p95 bootstrap 310 ms memenuhi target, sementara PIC 1.562 ms masih melebihi 1.000 ms. Pemakaian peak aplikasi hampir sama pada kedua profil 2 GiB. Penambahan CPU mendukung beban ini, dengan tail latency dan agregasi histori yang masih perlu dioptimalkan. [Agregat lanjutan](./evidence/phase-2a4/runtime-app-extended.json) · [Agregat 2 vCPU](./evidence/phase-2a4/runtime-app-cpu2.json)
+
+Pada profil 2 GiB/2 vCPU, pertumbuhan p95 10.000 → 100.000 tetap melampaui sasaran, dengan cart 2,5×, bootstrap 6,3×, payment 7,3× dan PIC 20,3×. Workload yang dijadwalkan 380 detik di 100.000 selesai dalam 395,4 detik setelah request terakhir tuntas. Profil 250.000 masih **Incomplete** karena target skalabilitas pada 100.000 belum terpenuhi. Angka 100.000 berlaku untuk pengujian singkat.
 
 <!-- End sensitivity -->
 
@@ -143,10 +147,12 @@ Profil 512 MiB/0,5 vCPU dan PostgreSQL 4 GiB/1 vCPU memenuhi gate workload pende
 | Durasi | Workload | App peak / median awal / median akhir MiB | PG peak MiB | Cart / bootstrap p95 ms | OOM / restart | Bukti |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | 15 menit | Success, 527/527, termasuk 2 backup | 348,7 / 258,9 / 265,5 | 790,7 | 50,6 / 196,7 | 0 / 0 | [Trace](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16650889410) |
-| Satu jam | Pending | — | — | — | — | [Job](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/job/150888371326) |
-| Tiga jam | Pending | — | — | — | — | [Job](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/job/150888371326) |
+| Satu jam | Success, 2.054/2.054, termasuk 5 backup | 356,2 / 263,7 / 276,8 | 790,1 | 48,4 / 184,9 | 0 / 0 | [Trace](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16653237301) |
+| Tiga jam | Success, 6.154/6.154, termasuk 15 backup | 391,5 / 285,5 / 307,7 | 820,7 | 46,9 / 208,4 | 0 / 0 | [Trace](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16660205967) |
 
-Soak 15 menit mencatat median heap 29,1 → 29,4 MiB dan external 5,9 → 5,6 MiB. Cache quote melayani 284 dari 308 pembacaan sebagai hit. Rekonsiliasi invoice, pembayaran, Deposit, stok dan izin lulus. [Agregat soak](./evidence/phase-2a4/runtime-soak.json)
+Pada soak tiga jam, headroom aplikasi 120,5 MiB, median cgroup akhir 307,7 MiB, median heap 28,8 → 29,5 MiB dan external sekitar 4,9 MiB. Median cgroup naik 22,2 MiB dari sepertiga awal ke akhir. Peak RSS 453,9 MiB dan peak heap 95,5 MiB bersifat diagnostik. Cache hit quote 93,9%, throughput 0,570 req/s dan PostgreSQL teramati memiliki empat koneksi tanpa waiter pada sampel. Delta WAL 2.437,8 MiB dan temp writes 311,5 MiB. p95 create 289 ms, edit 305 ms, pembayaran 583 ms, PIC 223 ms, status 225 ms dan stok 134 ms. Seluruh rekonsiliasi invoice, kas, Deposit, stok dan izin lulus. [Agregat soak](./evidence/phase-2a4/runtime-soak.json)
+
+Uji satu shift 10 jam berstatus **Incomplete** untuk gate produksi Phase 2A.6. Ketiga soak adalah percobaan kontinu terpisah dengan tempo tulis yang sama.
 
 <!-- End soak results -->
 
@@ -162,22 +168,22 @@ Backup V1 tetap membatasi ekspor sebesar 100 MiB. Format recovery sintetis memba
 
 ## CI dan kesetaraan kode yang diukur
 
-Checkout `84253e9a9d639ea86abbd3d22c0c403ae0a3f8a5` memakai byte-identical `server.js`, `lib`, `public`, manifest, lockfile, `scripts/performance` dan skrip shell workload dari commit benchmark `880cbd3`. Git diff pada path tersebut kosong. Commit validasi menambah uji parity dan perubahan pemilihan job benchmark, lalu memperbaiki harness tanggal dan Chromium. Pengujian aktual tidak memasang split mode sebagai default.
+Validasi kode menggunakan `3743c1440ec30e308fbaf6565548ba7fced7b33f`. Git diff dengan commit benchmark dan soak `880cbd3` kosong pada `server.js`, `lib`, `public`, manifest, lockfile, `scripts/performance` dan skrip shell workload. Varian resource menjalankan kode aplikasi yang sama. Commit laporan hanya membawa dokumen dan ringkasan bukti. Pemeriksaan Node, browser dan Print Helper pada head PR tercatat di Checks.
 
 | Check | Hasil | Bukti |
 | --- | --- | --- |
-| Node 22, PostgreSQL 18 dan audit dependencies | 590 pass, 0 fail, 64 skip. Audit melaporkan 0 kerentanan | [Log](https://github.com/mpb-ui/Manna-POS/actions/runs/49053505111/job/150887868872) · [Daftar skip](./evidence/phase-2a4/ci-skipped.md) |
-| Node 26.15, PostgreSQL 18, split parity dan faults | 7 pass, 0 fail, 0 skip. 44 skenario parity di salah satu test | [Log](https://github.com/mpb-ui/Manna-POS/actions/runs/49053501415/job/150887856229) |
-| Windows Chromium | Success | [Log](https://github.com/mpb-ui/Manna-POS/actions/runs/49053505063/job/150887868937) |
-| macOS WebKit | Success | [Log](https://github.com/mpb-ui/Manna-POS/actions/runs/49053505063/job/150887868700) |
-| Linux Chromium, legacy dan split print | Success pada `dddc595`. File runtime, print harness dan workflow print identik pada checkout validasi | [Legacy](https://github.com/mpb-ui/Manna-POS/actions/runs/49052590236/job/150884910395) · [Split](https://github.com/mpb-ui/Manna-POS/actions/runs/49052590236/job/150884910242) |
-| Print Helper Windows | Success. Publish skipped pada PR | [Log](https://github.com/mpb-ui/Manna-POS/actions/runs/49053505014/job/150887868843) |
+| Node 22, PostgreSQL 18 dan audit dependencies | 590 pass, 0 fail, 66 skip. Audit melaporkan 0 kerentanan | [Log](https://github.com/mpb-ui/Manna-POS/actions/runs/49077045517/job/150963325702) · [Daftar skip](./evidence/phase-2a4/ci-skipped.md) |
+| Node 26.15, PostgreSQL 18, split parity dan faults | 9 pass, 0 fail, 0 skip, termasuk 44 skenario parity | [Log](https://github.com/mpb-ui/Manna-POS/actions/runs/49077042193/job/150963316971) · [Agregat](./evidence/phase-2a4/ci-split.json) |
+| Windows Chromium | Success | [Log](https://github.com/mpb-ui/Manna-POS/actions/runs/49077045504/job/150963325968) |
+| macOS WebKit | Success | [Log](https://github.com/mpb-ui/Manna-POS/actions/runs/49077045504/job/150963325734) |
+| Linux Chromium, legacy dan split print | 11 pass dan 0 fail per mode pada `dddc595`. Runtime, print harness dan workflow print identik dengan checkout validasi | [Legacy](https://github.com/mpb-ui/Manna-POS/actions/runs/49052590236/job/150884910395) · [Split](https://github.com/mpb-ui/Manna-POS/actions/runs/49052590236/job/150884910242) |
+| Print Helper Windows | Success. Publish skipped pada PR | [Log](https://github.com/mpb-ui/Manna-POS/actions/runs/49077045532/job/150963325869) |
 
-Versi harness parity sebelumnya membandingkan tanggal cetak yang dibuat pada menit berbeda di runner. Harness kini memeriksa tanggal format WITA terhadap timestamp order asli pada kedua mode sebelum canonical comparison. Harness Linux memeriksa job HTTP dan URL handoff yang diproduksi aplikasi, lalu menjalankan fallback cetak tanpa memanggil OS protocol dialog. Printer fisik dan Helper terpasang perlu smoke test perangkat. [Kegagalan parity sebelumnya](https://github.com/mpb-ui/Manna-POS/actions/runs/49052590253/job/150884910132)
+Versi harness parity sebelumnya membandingkan tanggal cetak yang dibuat pada menit berbeda di runner. Harness kini memeriksa tanggal WITA terhadap timestamp order asli pada kedua mode sebelum canonical comparison. Suite fault test sebelumnya juga mendapat `57P01` ketika teardown fixture menjatuhkan database sementara pool sudah menyelesaikan `end()` dan socket belum tertutup. Harness kini menunggu event `end` setiap client sebelum cleanup. Sembilan test lulus setelah perbaikan. Harness Linux memeriksa job HTTP dan URL handoff yang diproduksi aplikasi, lalu menjalankan fallback cetak tanpa memanggil OS protocol dialog. Printer fisik dan Helper terpasang perlu smoke test perangkat. [Tanggal](https://github.com/mpb-ui/Manna-POS/actions/runs/49052590253/job/150884910132) · [Teardown](https://github.com/mpb-ui/Manna-POS/actions/runs/49056641835/job/150898235856)
 
 <!-- Opt-in validation -->
 
-Suite opt-in lokal dengan Node 26.15, Chromium 158, PostgreSQL 18.7 dan database terpisah per URL fixture lulus 682 test, 0 failed, dan 1 skip. Satu skip adalah restart service Docker yang lulus di Actions. Suite tersebut menjalankan pengujian database dan browser yang dilewati oleh job Node standar, termasuk perbandingan laporan/CSV/cetak dan rehearsal rollback legacy ke checkout Phase 2A.2. [Hasil opt-in](./evidence/phase-2a4/ci-opt-in.json)
+Suite opt-in lokal pada `84253e9` dengan Node 26.15, Chromium 158, PostgreSQL 18.7 dan database terpisah per URL fixture mencatat 682 pass, 0 fail dan 1 skip. Uji restart service Docker lulus di Actions. Suite lokal menjalankan pengujian database dan browser yang dilewati oleh job Node standar, termasuk perbandingan laporan/CSV/cetak dan rehearsal rollback legacy ke checkout Phase 2A.2. Job parity `3743c14` mencakup juga race keuangan, stok dan concurrent repricing yang ditambahkan sesudah run lokal. [Hasil opt-in](./evidence/phase-2a4/ci-opt-in.json)
 
 <!-- End opt-in validation -->
 
@@ -189,7 +195,7 @@ Rollback untuk kode yang memakai schema legacy dapat menggunakan revert commit s
 
 <!-- Decision -->
 
-## Rekomendasi sementara
+## Keputusan Phase 2A.4
 
 | Keputusan | Status |
 | --- | --- |
@@ -198,11 +204,15 @@ Rollback untuk kode yang memakai schema legacy dapat menggunakan revert commit s
 | Business Logic Parity | Pass pada 44 skenario |
 | Financial Integrity | Pass pada rekonsiliasi workload yang selesai dan fault tests |
 | Inventory Integrity | Pass pada rekonsiliasi workload yang selesai dan fault tests |
-| End-to-End Performance | Pending, dengan kegagalan terukur pada 100.000 di 512 MiB |
+| End-to-End Performance | Pass pada gate 10.000–25.000 dengan profil kandidat yang direkomendasikan. Target p95 PIC dan pertumbuhan di 100.000 berstatus Fail. |
 | Synthetic Recovery | Pass hingga 100.000 histori sintetis pada resource lokal |
-| Migration Engineering Readiness | No-Go sementara menunggu bukti soak dan batas kapasitas |
+| Migration Engineering Readiness | Go untuk desain dan rehearsal terisolasi setelah review dan persetujuan Owner. |
 | Production Migration | Not Authorized |
 | Production Deployment | Not Authorized |
+
+**No-Go untuk produksi.** Skala produksi belum terverifikasi. Profil PostgreSQL 256 MiB mencapai limit pada uji 10.000. Validasi satu shift, cutover, Backup V2, rollback setelah split menerima write, dan smoke test printer fisik masih menjadi gate rilis.
+
+Gunakan aplikasi 512 MiB/0,5 vCPU dan PostgreSQL 4 GiB/1 vCPU untuk rehearsal 25.000 berikutnya. Profil tersebut memberi headroom pada soak tiga jam. Pada 50.000, profil yang terbukti dalam workload pendek adalah aplikasi 1 GiB/1 vCPU dengan PostgreSQL 4 GiB. Tambahan CPU dan RAM mengurangi tekanan pada 100.000. Agregasi report, direktori customer dan shared lock tetap perlu diprofilkan untuk target jangka panjang.
 
 <!-- End decision -->
 
