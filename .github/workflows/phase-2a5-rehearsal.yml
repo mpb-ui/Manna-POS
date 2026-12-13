@@ -46,6 +46,8 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/phase-2a4/node_modules"
           echo "MANNA_PHASE25_REFERENCE_SOURCE=$RUNNER_TEMP/phase-2a4" >> "$GITHUB_ENV"
       - name: Verify the candidate and compatible recovery binary
+        env:
+          MANNA_TEST_PG_SERVICE_ID: ${{ job.services.postgres.id }}
         run: |
           mkdir -p "$RUNNER_TEMP/phase-2a5"
           node --test --test-concurrency=1 test/split-migration-postgres.test.js test/split-runtime-postgres.test.js |
@@ -126,6 +128,8 @@ jobs:
           trap finish EXIT
           node scripts/performance/rehearse-migration.js --type "$SCENARIO" --mode "$MODE" \
             --orders "$ORDERS" --output "$result/benchmark.json"
+          test -s "$result/postgres-memory.txt"
+          test "$(docker inspect --format='{{.State.OOMKilled}} {{.RestartCount}}' "$PG_CONTAINER")" = 'false 0'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -10,6 +10,7 @@ import { splitBackupSchema } from '../../lib/split-backups.js';
 import { generateFixtures } from './generate-fixtures.js';
 import { withDatabase } from './support.js';
 import { attestFixture, requireRehearsal } from '../../lib/migration-data.js';
+import { authoritySchema, fenceTables, installGuards } from '../../lib/migration-journal.js';
 
 export async function withRuntimeFixture(options, work) {
   return withDatabase(async databaseUrl => {
@@ -72,7 +73,15 @@ export async function withRuntimeFixture(options, work) {
         } else {
           await client.query("UPDATE app_state SET data = $1::jsonb WHERE id = 'main'", [JSON.stringify(state)]);
         }
-        if (options.rehearsal) await attestFixture(client, options.rehearsal);
+        if (options.rehearsal) {
+          await attestFixture(client, options.rehearsal);
+          if (options.rehearsal === 'recovery') {
+            if (!options.emptyRecoveryTarget) throw new Error('Recovery attestation requires the empty split fixture.');
+            await client.query(authoritySchema);
+            await client.query("INSERT INTO manna_migration.authority(singleton,mode,fenced) VALUES(true,'split',true)");
+            await installGuards(client,fenceTables,false);
+          }
+        }
         await client.query('COMMIT');
       } catch (error) {
         if (!connectionError) {

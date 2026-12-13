@@ -233,6 +233,7 @@ test('Backup V2 restores verified large records, invalidates sessions and holds 
       const archive = await backupV2(source,directory,key);
       assert.ok(archive.manifest.segments.length>=4);
       await withRuntimeFixture({orders:0,jobs:0,storage:'split',emptyRecoveryTarget:true,rehearsal:'recovery'},async target => {
+        await assert.rejects(() => sql(target,"UPDATE app_state SET data=data WHERE id='main'"),{code:'55000'});
         const premature = new Store(target,{ ...process.env,MANNA_STORAGE_MODE:'split' });
         try { await assert.rejects(() => premature.init(),/not been verified/); }
         finally { await premature.pool.end(); }
@@ -256,6 +257,7 @@ test('Backup V2 restores verified large records, invalidates sessions and holds 
         assert.equal((await sql(target,'SELECT count(*)::int AS n FROM manna_runtime_records')).rows[0].n,0);
         const result = await restoreV2(target,archive.directory,key);
         assert.ok(result.destinationVerified);
+        await assert.rejects(() => sql(target,"UPDATE app_state SET data=data WHERE id='main'"),{code:'55000'});
         assert.deepEqual(result.policy,{sessions:1,devices:1,pendingNotifications:1});
         assert.ok((await restoreV2(target,archive.directory,key)).previouslyRestored);
         const {rows:[job]} = await sql(target,"SELECT request_id,status,lease_id FROM notification_push_outbox WHERE notification_id='synthetic-approval'");
@@ -301,4 +303,69 @@ test('legacy Backup V1 restores through the existing CLI and then migrates to sp
       });
     });
   } finally { await rm(directory,{recursive:true,force:true}); }
+});
+
+test('database lock timeout aborts a captured write without publishing a delta',options,async () => {
+  await withRuntimeFixture({ orders:12,rehearsal:'migration' },async url => {
+    const m = new SplitMigration(url);
+    await m.install();
+    const initial = await m.snapshot();
+    await connection(url,async held => {
+      await held.query('BEGIN');
+      await held.query("UPDATE app_state SET data=jsonb_set(data,'{phase25LockTest}','true') WHERE id='main'");
+      await connection(url,async blocked => {
+        await blocked.query("BEGIN; SET LOCAL lock_timeout='150ms'");
+        await assert.rejects(() => blocked.query("UPDATE pos_security SET data=data WHERE id='main'"),{ code:'55P03' });
+        await blocked.query('ROLLBACK');
+      });
+      await held.query('COMMIT');
+    });
+    assert.equal((await m.status()).watermark,String(BigInt(initial.watermark)+1n));
+    assert.deepEqual(await m.snapshot(),{watermark:initial.watermark,records:initial.records});
+    await finishBackfill(m);
+    await catchUp(m);
+    await m.fence();
+    await m.cutover();
+    await m.reopen();
+  });
+});
+
+const postgresService = process.env.MANNA_TEST_PG_SERVICE_ID;
+test('migration snapshot and journal resume after an isolated PostgreSQL restart',{
+  ...options,skip:options.skip || (!postgresService && 'Requires the isolated PostgreSQL Docker service')
+},async () => {
+  assert.match(postgresService,/^[a-f0-9]{64}$/);
+  const docker = promisify(execFile);
+  const {stdout} = await docker('docker',['inspect',postgresService],{timeout:5000});
+  const [service] = JSON.parse(stdout);
+  assert.equal(service.Config.Image,'postgres:18');
+  assert.ok(service.Config.Env.includes('POSTGRES_DB=manna_perf_admin'));
+  assert.ok(service.Config.Env.includes('POSTGRES_USER=manna_perf'));
+  assert.equal(service.NetworkSettings.Ports['5432/tcp'][0].HostPort,new URL(process.env.PERF_DATABASE_URL).port);
+  await withRuntimeFixture({ orders:70,rehearsal:'migration' },async url => {
+    const m = new SplitMigration(url);
+    await m.install();
+    await m.snapshot();
+    await m.backfill({records:15});
+    await sql(url,"UPDATE app_state SET data=jsonb_set(data,'{phase25AfterRestart}','true') WHERE id='main'");
+    const saved = await m.status();
+    const {rows:[{started}]} = await sql(url,'SELECT pg_postmaster_start_time() AS started');
+    await docker('docker',['restart','--time','5',postgresService],{timeout:25_000});
+    let reconnected;
+    for (let attempts=0; attempts<60 && !reconnected; attempts++) {
+      reconnected = await sql(url,'SELECT pg_postmaster_start_time() AS started').catch(()=>null);
+      if (!reconnected) await sleep(200);
+    }
+    assert.ok(reconnected?.rows[0].started > started);
+    const resumed = new SplitMigration(url);
+    const status = await resumed.status();
+    assert.equal(status.processed_records,saved.processed_records);
+    assert.equal(status.watermark,saved.watermark);
+    await finishBackfill(resumed);
+    await catchUp(resumed);
+    await resumed.fence();
+    await resumed.cutover();
+    await resumed.reopen();
+    assert.equal((await sql(url,"SELECT data->'phase25AfterRestart' AS marker FROM app_state WHERE id='main'")).rows[0].marker,true);
+  });
 });
