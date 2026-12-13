@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import pg from 'pg';
 import { picColor } from '../public/item-workflow.js';
 import { thermalDate } from '../public/thermal-documents.js';
@@ -15,6 +17,7 @@ import { login, withServer } from '../scripts/performance/support.js';
 
 const skip = process.env.MANNA_PERF_ISOLATED !== '1' || !process.env.PERF_DATABASE_URL
   ? 'Requires the loopback synthetic PostgreSQL fixture' : false;
+const pgService = process.env.MANNA_TEST_PG_SERVICE_ID;
 const hash = value => createHash('sha256').update(canonical(value)).digest('hex');
 const paymentPath = order => '/api/orders/' + order.id + '/payments';
 const orderPath = order => '/api/order-history/' + order.id;
@@ -60,6 +63,19 @@ async function response(client, path, method, payload, status = 200) {
   const result = await client.request(path, method, payload);
   assert.equal(result.status, status, path.replace(/\/[a-f0-9-]{36}/g, '/:id') + ' ' + JSON.stringify(result.data).slice(0, 350));
   return result.data;
+}
+
+const stateLock = "SELECT id FROM app_state WHERE id = 'main' FOR UPDATE";
+
+async function waitingBackend(pool, query) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const { rows } = await pool.query(`SELECT pid FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE $1`, [query]);
+    if (rows.length === 1) return rows[0].pid;
+    await sleep(25);
+  }
+  throw new Error('Expected an application transaction waiting for a database lock.');
 }
 
 async function withProjectStream(origin, client, work) {
@@ -393,17 +409,6 @@ test('locked split mutation revalidates permissions and rolls back on database c
     const owner = await login(origin);
     const cashier = await login(origin, 'perf-00');
     const pool = new pg.Pool({ connectionString: url, max: 2 });
-    const checkWaiting = async () => {
-      const deadline = Date.now() + 5000;
-      while (Date.now() < deadline) {
-        const { rows } = await pool.query(`SELECT pid FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'
-          AND query = 'SELECT id FROM app_state WHERE id = ''main'' FOR UPDATE'`);
-        if (rows.length === 1) return rows[0].pid;
-        await sleep(25);
-      }
-      throw new Error('Expected a payment blocked on the business state lock.');
-    };
     try {
       for (const fault of ['connection', 'permission']) {
         const draft = await create(owner, fixture.customer, 'lock-case-' + fault, basket(1));
@@ -412,9 +417,9 @@ test('locked split mutation revalidates permissions and rolls back on database c
         let attempt;
         try {
           await blocker.query('BEGIN');
-          await blocker.query("SELECT id FROM app_state WHERE id = 'main' FOR UPDATE");
+          await blocker.query(stateLock);
           attempt = cashier.request(paymentPath(draft), 'POST', pay);
-          const backend = await checkWaiting();
+          const backend = await waitingBackend(pool, stateLock);
           if (fault === 'connection') {
             const terminated = await pool.query('SELECT pg_terminate_backend($1) AS terminated', [backend]);
             assert.equal(terminated.rows[0].terminated, true);
@@ -444,3 +449,117 @@ test('locked split mutation revalidates permissions and rolls back on database c
   }));
 });
 
+test('split payments remain atomic on lock timeout, deadlock, request timeout and client disconnect', { skip, timeout: 90000 }, async () => {
+  await withRuntimeFixture({ orders: 1000, storage: 'split' }, async (url, fixture) => {
+    const pool = new pg.Pool({ connectionString: url, max: 2 });
+    try {
+      const name = new URL(url).pathname.slice(1);
+      assert.match(name, /^manna_perf_[a-f0-9]{18}$/);
+      await pool.query(`ALTER DATABASE ${name} SET lock_timeout = '3s'`);
+      await pool.query(`ALTER DATABASE ${name} SET deadlock_timeout = '100ms'`);
+      await pool.query(`CREATE FUNCTION synthetic_receipt_lock() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN IF NEW.section = 'cashReceipts' THEN PERFORM pg_advisory_xact_lock(11724); END IF;
+        RETURN NEW; END $$;
+        CREATE TRIGGER synthetic_receipt_lock BEFORE INSERT ON manna_runtime_records
+        FOR EACH ROW EXECUTE FUNCTION synthetic_receipt_lock()`);
+      await withServer(url, { storage: 'split' }, async ({ origin }) => {
+        const owner = await login(origin);
+        const { csrfToken } = await response(owner, '/api/session');
+        for (const fault of ['lock-timeout', 'deadlock', 'request-timeout', 'disconnect']) {
+          const draft = await create(owner, fixture.customer, 'transport-order-' + fault, basket(1));
+          const path = paymentPath(draft);
+          const body = { method: 'TUNAI', requestId: 'transport-payment-' + fault, amount: draft.total };
+          const blocker = await pool.connect();
+          const abort = new AbortController();
+          try {
+            await blocker.query('BEGIN');
+            if (fault === 'deadlock') {
+              await blocker.query("SET LOCAL deadlock_timeout = '8s'");
+              await blocker.query('SELECT pg_advisory_xact_lock(11724)');
+              const payment = owner.request(path, 'POST', body);
+              await waitingBackend(pool, 'INSERT INTO manna_runtime_records (section, position, payload)%');
+              await blocker.query(stateLock);
+              assert.equal((await payment).status, 503);
+            } else {
+              await blocker.query(stateLock);
+              if (fault === 'lock-timeout') {
+                const payment = owner.request(path, 'POST', body);
+                await waitingBackend(pool, stateLock);
+                assert.equal((await payment).status, 503);
+              } else {
+                const signal = fault === 'request-timeout' ? AbortSignal.timeout(1500) : abort.signal;
+                const request = fetch(origin + path, { method: 'POST', signal,
+                  headers: { Cookie: owner.cookie, 'X-Manna-CSRF': csrfToken, 'Content-Type': 'application/json' },
+                  body: JSON.stringify(body) });
+                const result = assert.rejects(request, { name: fault === 'request-timeout' ? 'TimeoutError' : 'AbortError' });
+                await waitingBackend(pool, stateLock);
+                if (fault === 'disconnect') abort.abort();
+                await result;
+              }
+            }
+            assert.equal((await response(owner, orderPath(draft))).paidAmount, 0);
+            assert.equal((await response(owner, '/api/orders/' + draft.id + '/cash-receipts')).length, 0);
+          } finally {
+            abort.abort();
+            try { await blocker.query('ROLLBACK'); } finally { blocker.release(); }
+          }
+          const paid = await response(owner, path, 'POST', body);
+          const replay = await response(owner, path, 'POST', body);
+          assert.equal(replay.payments.length, 1);
+          assert.equal(replay.payments[0].id, paid.payments[0].id);
+          const receipts = await response(owner, '/api/orders/' + draft.id + '/cash-receipts');
+          assert.equal(receipts.length, 1);
+          assert.equal(receipts[0].id, paid.payments[0].cashReceiptId);
+        }
+      });
+    } finally { await pool.end(); }
+  });
+});
+
+test('split HTTP payment state and project synchronization recover after a PostgreSQL service restart', {
+  skip: skip || (!pgService && 'Requires the isolated PostgreSQL service in the split runtime workflow'),
+  timeout: 90000
+}, async () => {
+  assert.match(pgService, /^[a-f0-9]{64}$/);
+  const docker = promisify(execFile);
+  const { stdout } = await docker('docker', ['inspect', pgService], { timeout: 5000 });
+  const [service] = JSON.parse(stdout);
+  assert.equal(service.Config.Image, 'postgres:18');
+  assert.ok(service.Config.Env.includes('POSTGRES_DB=manna_perf_admin'));
+  assert.ok(service.Config.Env.includes('POSTGRES_USER=manna_perf'));
+  const port = service.NetworkSettings.Ports['5432/tcp'][0].HostPort;
+  assert.equal(new URL(process.env.PERF_DATABASE_URL).port, port);
+  await withRuntimeFixture({ orders: 1000, storage: 'split' }, (url, fixture) => withServer(url, { storage: 'split' }, async ({ origin }) => {
+    const pool = new pg.Pool({ connectionString: url, connectionTimeoutMillis: 1500 });
+    pool.on('error', error => console.log('Synthetic restart disconnected a pool client.', error.code ?? 'CONNECTION_CLOSED'));
+    try {
+      const owner = await login(origin);
+      const draft = await create(owner, fixture.customer, 'pg-restart-order', [
+        { productId: 'poster-backlite-film', sizeVariantId: 'a3', quantity: 1 }
+      ]);
+      const body = { method: 'TUNAI', requestId: 'pg-restart-payment', amount: draft.total };
+      const before = await response(owner, paymentPath(draft), 'POST', body);
+      const startup = async () => Number((await pool.query('SELECT extract(epoch FROM pg_postmaster_start_time()) AS startup')).rows[0].startup);
+      const original = await startup();
+      await docker('docker', ['restart', '--time', '5', pgService], { timeout: 25000 });
+      const deadline = Date.now() + 15000;
+      let restarted = NaN;
+      while (!Number.isFinite(restarted) && Date.now() < deadline) {
+        restarted = await startup().catch(() => NaN);
+        if (!Number.isFinite(restarted)) await sleep(100);
+      }
+      assert.ok(restarted > original);
+      const after = await response(owner, paymentPath(draft), 'POST', body);
+      assert.equal(after.payments.length, 1);
+      assert.equal(after.payments[0].id, before.payments[0].id);
+      assert.equal((await response(owner, '/api/orders/' + draft.id + '/cash-receipts')).length, 1);
+      await withProjectStream(origin, owner, async read => {
+        await response(owner, itemPath(draft) + '/design-pic', 'PATCH', { designPic: 'Operator Simulasi A' });
+        for (;;) {
+          const update = await read();
+          if (update.data?.delta?.changes?.find(order => order.id === draft.id)?.items[0]?.designPic === 'Operator Simulasi A') break;
+        }
+      });
+    } finally { await pool.end(); }
+  }));
+});

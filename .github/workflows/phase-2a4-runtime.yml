@@ -63,6 +63,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --test test/split-runtime-postgres.test.js
+        env:
+          MANNA_TEST_PG_SERVICE_ID: ${{ job.services.postgres.id }}
 
   constrained:
     name: HTTP ${{ matrix.orders }} / PG ${{ matrix.db }}
