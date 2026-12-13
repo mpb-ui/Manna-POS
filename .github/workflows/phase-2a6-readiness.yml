@@ -29,7 +29,6 @@ jobs:
           --health-interval 5s --health-timeout 4s --health-retries 12
     env:
       TEST_SECURITY_DATABASE_URL: postgresql://manna_perf:synthetic-phase26-only@127.0.0.1:55438/manna_perf_admin
-      MANNA_TEST_PG_SERVICE_ID: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,6 +49,8 @@ jobs:
           printf 'MANNA_PHASE26_FALLBACK_SOURCE=%s\n' "$RUNNER_TEMP/manna-fallback" >> "$GITHUB_ENV"
       - name: Validate release correctness
         shell: bash
+        env:
+          MANNA_TEST_PG_SERVICE_ID: ${{ job.services.postgres.id }}
         run: |
           mkdir -p "$RUNNER_TEMP/release-evidence"
           set -o pipefail

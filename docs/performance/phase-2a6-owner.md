@@ -5,7 +5,7 @@
 | Pertanyaan | Jawaban |
 | --- | --- |
 | 1. Berapa jumlah order di Manna POS? | Belum terverifikasi. Akses read-only dari konektor terblokir allowlist PostgreSQL. Perkiraan 20.000 transaksi adalah histori bisnis Manna Print. |
-| 2. Berapa besar database produksi? | Disk yang disediakan 1 GB. Ukuran data, ruang kosong dan porsi file terlampir belum diketahui. |
+| 2. Berapa besar database produksi? | Render menampilkan 14% terpakai dari disk 1 GB. Ukuran dokumen JSON, ukuran tiap tabel dan porsi lampiran belum terukur. |
 | 3. Apakah split storage siap digunakan? | Runtime dan pemindahan data lulus di lingkungan sintetis. Validasi Render staging dan gerbang rilis produksi masih terbuka. |
 | 4. Apakah histori lama tetap tersedia? | Nota lama dapat dibaca setelah simulasi cutover dan restore. Data produksi sendiri belum diuji. |
 | 5. Apakah harga, pembayaran, Deposit dan stok tetap identik? | Nilai transaksi yang diuji cocok. Pengujian juga mencocokkan tanda terima, saldo Deposit, stok dan izin pengguna. |
@@ -27,7 +27,7 @@
 | 21. Apakah Backup V1 lama tetap bisa pulih? | Ya di pengujian sintetis. Format lama dan batas dekompresinya dipertahankan. |
 | 22. Berapa waktu pemulihan? | Restore lokal 25.096 order **12,99 detik**, di luar pengambilan arsip dari storage eksternal, penyediaan server dan persetujuan. |
 | 23. Berapa recovery gap? | Archive-only menyisakan satu order dan pembayarannya setelah snapshot. Replay WAL lokal memulihkan keduanya sampai titik yang diminta. RPO dan RTO Render belum terukur. |
-| 24. Apakah PITR tersedia? | Dokumentasi Render mencantumkan fitur untuk PostgreSQL berbayar. Window pada akun dan kemampuan restore aktual belum diperiksa. |
+| 24. Apakah PITR tersedia? | Recovery Render pada database produksi menampilkan jendela PITR 3 hari. Waktu restore dan keberhasilan pemulihan pada staging masih harus diukur. |
 | 25. Apakah printer fisik sudah diuji? | Belum. Checklist mencakup iWare J82BT 80 mm, native ESC/POS, dan fallback. |
 | 26. Apakah scanner sudah diuji? | Workflow sintetis ada. Perangkat scanner fisik masih memerlukan uji Owner dan staf. |
 | 27. Apakah Manna Print Helper diuji di perangkat nyata? | Belum pada fase ini. Nota, Tanda Terima dan SPK tercakup dalam checklist staging. |
