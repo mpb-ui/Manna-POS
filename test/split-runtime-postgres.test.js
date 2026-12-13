@@ -78,16 +78,14 @@ async function waitingBackend(pool, query) {
   throw new Error('Expected an application transaction waiting for a database lock.');
 }
 
-function recoveryPool(url) {
-  const pool = new pg.Pool({ connectionString: url });
+function waitForPoolClose(pool) {
   const disconnected = [];
   pool.on('connect', client => disconnected.push(new Promise(resolve => client.once('end', resolve))));
-  return { pool, close: async () => {
+  return async () => {
     await pool.end();
-    // The pool can resolve before its client sockets close. Wait for them
-    // before the fixture drops the database with FORCE.
+    // Wait for client sockets before the fixture drops the database with FORCE.
     await Promise.all(disconnected);
-  } };
+  };
 }
 
 async function withProjectStream(origin, client, work) {
@@ -257,10 +255,12 @@ test('legacy and split HTTP parity for POS, Deposit, approval, inventory, report
 test('split runtime fails closed and restores payments, inventory and revisions after injected rollback', { skip, timeout: 120000 }, async () => {
   await withRuntimeFixture({ orders: 1000, storage: 'split' }, async (databaseUrl, fixture) => {
     const denied = new Store(databaseUrl, {});
+    const closeDenied = waitForPoolClose(denied.pool);
     try { await assert.rejects(denied.init(), /Storage mode does not match/); }
-    finally { await denied.pool.end(); }
+    finally { await closeDenied(); }
     assert.throws(() => new Store(databaseUrl, { MANNA_STORAGE_MODE: 'split', NODE_ENV: 'production', MANNA_PERF_ISOLATED: '1' }));
-    const { pool: source, close: closeSource } = recoveryPool(databaseUrl);
+    const source = new pg.Pool({ connectionString: databaseUrl });
+    const closeSource = waitForPoolClose(source);
     try {
       const order = await withServer(databaseUrl, { storage: 'split' }, async ({ origin }) => {
         const owner = await login(origin);
@@ -295,7 +295,8 @@ test('split runtime fails closed and restores payments, inventory and revisions 
       const snapshot = await captureSplitBackup(source, id);
       assert.equal(snapshot.summary.orders, fixture.counts.orders + 1);
       await withRuntimeFixture({ orders: 0, jobs: 0, storage: 'split', emptyRecoveryTarget: true }, async destinationUrl => {
-        const { pool: destination, close: closeDestination } = recoveryPool(destinationUrl);
+        const destination = new pg.Pool({ connectionString: destinationUrl });
+        const closeDestination = waitForPoolClose(destination);
         try {
           await destination.query(`CREATE FUNCTION synthetic_fail_restore() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN IF NEW.section = 'cashReceipts' THEN RAISE EXCEPTION 'synthetic restore failure'; END IF;
@@ -588,6 +589,7 @@ test('locked split mutation revalidates permissions and rolls back on database c
     const owner = await login(origin);
     const cashier = await login(origin, 'perf-00');
     const pool = new pg.Pool({ connectionString: url, max: 2 });
+    const closePool = waitForPoolClose(pool);
     try {
       for (const fault of ['connection', 'permission']) {
         const draft = await create(owner, fixture.customer, 'lock-case-' + fault, basket(1));
@@ -624,13 +626,14 @@ test('locked split mutation revalidates permissions and rolls back on database c
         assert.equal(paid.paidAmount, draft.total);
         assert.equal(paid.payments.length, 1);
       }
-    } finally { await pool.end(); }
+    } finally { await closePool(); }
   }));
 });
 
 test('split payments remain atomic on lock timeout, deadlock, request timeout and client disconnect', { skip, timeout: 90000 }, async () => {
   await withRuntimeFixture({ orders: 1000, storage: 'split' }, async (url, fixture) => {
     const pool = new pg.Pool({ connectionString: url, max: 2 });
+    const closePool = waitForPoolClose(pool);
     try {
       const name = new URL(url).pathname.slice(1);
       assert.match(name, /^manna_perf_[a-f0-9]{18}$/);
@@ -691,7 +694,7 @@ test('split payments remain atomic on lock timeout, deadlock, request timeout an
           assert.equal(receipts[0].id, paid.payments[0].cashReceiptId);
         }
       });
-    } finally { await pool.end(); }
+    } finally { await closePool(); }
   });
 });
 
@@ -710,6 +713,7 @@ test('split HTTP payment state and project synchronization recover after a Postg
   assert.equal(new URL(process.env.PERF_DATABASE_URL).port, port);
   await withRuntimeFixture({ orders: 1000, storage: 'split' }, (url, fixture) => withServer(url, { storage: 'split' }, async ({ origin }) => {
     const pool = new pg.Pool({ connectionString: url, connectionTimeoutMillis: 1500 });
+    const closePool = waitForPoolClose(pool);
     pool.on('error', error => console.log('Synthetic restart disconnected a pool client.', error.code ?? 'CONNECTION_CLOSED'));
     try {
       const owner = await login(origin);
@@ -739,6 +743,6 @@ test('split HTTP payment state and project synchronization recover after a Postg
           if (update.data?.delta?.changes?.find(order => order.id === draft.id)?.items[0]?.designPic === 'Operator Simulasi A') break;
         }
       });
-    } finally { await pool.end(); }
+    } finally { await closePool(); }
   }));
 });
