@@ -9,10 +9,12 @@ import { insertSplitRecords, splitDatabaseTarget, splitSchema, splitSections } f
 import { splitBackupSchema } from '../../lib/split-backups.js';
 import { generateFixtures } from './generate-fixtures.js';
 import { withDatabase } from './support.js';
+import { attestFixture, requireRehearsal } from '../../lib/migration-data.js';
 
 export async function withRuntimeFixture(options, work) {
   return withDatabase(async databaseUrl => {
     splitDatabaseTarget(databaseUrl, process.env);
+    if (options.rehearsal) requireRehearsal(databaseUrl);
     const store = new Store(databaseUrl, { MANNA_STORAGE_MODE: 'legacy' });
     let data;
     try {
@@ -70,6 +72,7 @@ export async function withRuntimeFixture(options, work) {
         } else {
           await client.query("UPDATE app_state SET data = $1::jsonb WHERE id = 'main'", [JSON.stringify(state)]);
         }
+        if (options.rehearsal) await attestFixture(client, options.rehearsal);
         await client.query('COMMIT');
       } catch (error) {
         if (!connectionError) {

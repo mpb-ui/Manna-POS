@@ -1,0 +1,134 @@
+name: Phase 2A.5 synthetic migration and recovery
+
+on:
+  pull_request:
+    branches: ['perf/phase-2a4-split-storage-integration']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MANNA_PERF_ISOLATED: '1'
+  MANNA_MIGRATION_REHEARSAL: '1'
+  PERF_DATABASE_URL: postgresql://manna_perf:synthetic-only@127.0.0.1:55437/manna_perf_admin
+
+jobs:
+  correctness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55437:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Fetch the exact split-compatible Phase 2A.4 binary
+        run: |
+          ref=57213d67f2c8192bf66363055e1dc80ef65773a1
+          git fetch --depth=1 origin "$ref"
+          git worktree add --detach "$RUNNER_TEMP/phase-2a4" "$ref"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/phase-2a4/node_modules"
+          echo "MANNA_PHASE25_REFERENCE_SOURCE=$RUNNER_TEMP/phase-2a4" >> "$GITHUB_ENV"
+      - name: Verify the candidate and compatible recovery binary
+        run: |
+          mkdir -p "$RUNNER_TEMP/phase-2a5"
+          node --test --test-concurrency=1 test/split-migration-postgres.test.js test/split-runtime-postgres.test.js |
+            tee "$RUNNER_TEMP/phase-2a5/test-results.txt"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-2a5-correctness
+          path: ${{ runner.temp }}/phase-2a5
+          retention-days: 90
+
+  rehearse:
+    runs-on: ubuntu-latest
+    name: ${{ matrix.type }} ${{ matrix.orders }} ${{ matrix.mode }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { type: migration, orders: 1000, mode: offline }
+          - { type: migration, orders: 1000, mode: online }
+          - { type: migration, orders: 5000, mode: online }
+          - { type: migration, orders: 10000, mode: online }
+          - { type: migration, orders: 20000, mode: online }
+          - { type: migration, orders: 25000, mode: online }
+          - { type: recovery, orders: 50000, mode: split-native }
+          - { type: recovery, orders: 100000, mode: split-native }
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55437:5432']
+        options: >-
+          --memory 4g --memory-swap 4g --cpus 1
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Run synthetic rehearsal and sample PostgreSQL memory
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          ORDERS: ${{ matrix.orders }}
+          SCENARIO: ${{ matrix.type }}
+          MODE: ${{ matrix.mode }}
+        shell: bash
+        run: |
+          result="$RUNNER_TEMP/phase-2a5"
+          mkdir -p "$result"
+          docker inspect --format='limit_bytes={{.HostConfig.Memory}} nano_cpus={{.HostConfig.NanoCpus}}' "$PG_CONTAINER" |
+            tee "$result/postgres-profile.txt"
+          test "$(docker inspect --format='{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}' "$PG_CONTAINER")" = '4294967296 1000000000'
+          pg_pid=$(docker inspect --format='{{.State.Pid}}' "$PG_CONTAINER")
+          sudo bash -c '
+            path=$(cut -d: -f3 "/proc/$1/cgroup")
+            while read -r current < "/sys/fs/cgroup$path/memory.current"; do
+              printf "%s %s\n" "$(date +%s%3N)" "$current"
+              sleep .5
+            done
+          ' bash "$pg_pid" > "$result/postgres-memory.txt" &
+          sampler=$!
+          finish() {
+            kill "$sampler" 2>/dev/null || true
+            docker inspect --format='oom={{.State.OOMKilled}} restarts={{.RestartCount}}' "$PG_CONTAINER" |
+              tee -a "$result/postgres-profile.txt"
+          }
+          trap finish EXIT
+          node scripts/performance/rehearse-migration.js --type "$SCENARIO" --mode "$MODE" \
+            --orders "$ORDERS" --output "$result/benchmark.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-2a5-${{ matrix.type }}-${{ matrix.orders }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/phase-2a5
+          retention-days: 90
