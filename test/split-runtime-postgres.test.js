@@ -4,6 +4,7 @@ import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { picColor } from '../public/item-workflow.js';
+import { thermalDate } from '../public/thermal-documents.js';
 import { Store } from '../lib/store.js';
 import { writePatchWithRevisions } from '../lib/data-revisions.js';
 import { canonical } from '../lib/canonical-json.js';
@@ -61,6 +62,33 @@ async function response(client, path, method, payload, status = 200) {
   return result.data;
 }
 
+async function withProjectStream(origin, client, work) {
+  const abort = new AbortController();
+  try {
+    const reply = await fetch(origin + '/api/projects/events', {
+      headers: { Cookie: client.cookie }, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)])
+    });
+    assert.equal(reply.status, 200);
+    assert.match(reply.headers.get('content-type'), /^text\/event-stream/);
+    const reader = reply.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    const read = async () => {
+      while (!buffer.includes('\n\n')) {
+        const next = await reader.read();
+        assert.equal(next.done, false);
+        buffer += next.value;
+      }
+      const end = buffer.indexOf('\n\n');
+      const frame = buffer.slice(0, end).split('\n');
+      buffer = buffer.slice(end + 2);
+      return { name: frame.find(line => line.startsWith('event: '))?.slice(7),
+        data: JSON.parse(frame.find(line => line.startsWith('data: '))?.slice(6) ?? 'null') };
+    };
+    assert.equal((await read()).name, 'project.ready');
+    return await work(read);
+  } finally { abort.abort(); }
+}
+
 const create = (client, customer, requestId, items, extra = {}) => response(client, '/api/orders', 'POST', {
   requestId, customerId: customer.id, customerName: customer.name, phone: customer.phone, items,
   fileReadiness: 'READY', confirmed: true, ...extra
@@ -74,7 +102,9 @@ async function printClaim(client, origin, kind, order, paymentId) {
     signal: AbortSignal.timeout(5000)
   });
   assert.equal(reply.status, 200);
-  return (await reply.json()).document;
+  const { document } = await reply.json();
+  assert.equal(document.date, thermalDate(order.createdAt));
+  return { ...document, date: order.createdAt };
 }
 
 async function exercise(storage) {
@@ -227,11 +257,28 @@ test('split runtime fails closed and restores payments, inventory and revisions 
         return accepted;
       });
       const id = 'daily:2099-12-31';
+      await source.query(`CREATE FUNCTION synthetic_fail_capture() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'synthetic backup capture failure'; END $$;
+        CREATE TRIGGER synthetic_fail_capture BEFORE INSERT ON manna_runtime_backup_records
+        FOR EACH STATEMENT EXECUTE FUNCTION synthetic_fail_capture()`);
+      await assert.rejects(captureSplitBackup(source, id), /synthetic backup capture failure/);
+      assert.equal((await source.query('SELECT digest FROM manna_runtime_backups WHERE id = $1', [id])).rowCount, 0);
+      await source.query('DROP TRIGGER synthetic_fail_capture ON manna_runtime_backup_records');
       const snapshot = await captureSplitBackup(source, id);
       assert.equal(snapshot.summary.orders, fixture.counts.orders + 1);
       await withRuntimeFixture({ orders: 0, jobs: 0, storage: 'split', emptyRecoveryTarget: true }, async destinationUrl => {
         const destination = new pg.Pool({ connectionString: destinationUrl });
         try {
+          await destination.query(`CREATE FUNCTION synthetic_fail_restore() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN IF NEW.section = 'cashReceipts' THEN RAISE EXCEPTION 'synthetic restore failure'; END IF;
+            RETURN NEW; END $$;
+            CREATE TRIGGER synthetic_fail_restore BEFORE INSERT ON manna_runtime_records
+            FOR EACH ROW EXECUTE FUNCTION synthetic_fail_restore()`);
+          const initialCore = (await destination.query('SELECT data FROM app_state')).rows;
+          await assert.rejects(restoreSplitBackup(source, destination, id), /synthetic restore failure/);
+          assert.equal((await destination.query('SELECT 1 FROM manna_runtime_records LIMIT 1')).rowCount, 0);
+          assert.deepEqual((await destination.query('SELECT data FROM app_state')).rows, initialCore);
+          await destination.query('DROP TRIGGER synthetic_fail_restore ON manna_runtime_records');
           await restoreSplitBackup(source, destination, id);
           const restored = await captureSplitBackup(destination, id);
           assert.deepEqual(restored.summary, snapshot.summary);
@@ -257,7 +304,7 @@ test('split runtime fails closed and restores payments, inventory and revisions 
   });
 });
 
-test('two split instances publish committed Project Management updates and deduplicate payments', { skip, timeout: 90000 }, async () => {
+test('two split instances publish committed Project Management updates over SSE and deduplicate payments', { skip, timeout: 90000 }, async () => {
   await withRuntimeFixture({ orders: 1000, storage: 'split' }, async (url, fixture) => {
     await withServer(url, { storage: 'split' }, first => withServer(url, { storage: 'split' }, async second => {
       const [owner, remote] = await Promise.all([login(first.origin), login(second.origin)]);
@@ -269,19 +316,40 @@ test('two split instances publish committed Project Management updates and dedup
         response(client, paymentPath(draft), 'POST', input)));
       assert.equal(paid.payments[0].id, retry.payments[0].id);
       assert.equal(paid.paidAmount, draft.total);
-      await response(owner, itemPath(paid) + '/design-pic', 'PATCH', { designPic: 'Operator Simulasi A' });
-      const controller = new AbortController();
-      try {
-        const deadline = Date.now() + 5000;
-        let work;
-        while (Date.now() < deadline) {
-          const board = await response(remote, '/api/projects/sync');
-          work = board.orders.find(row => row.id === draft.id)?.items[0];
-          if (work?.designPic === 'Operator Simulasi A') break;
-          await sleep(25, undefined, { signal: controller.signal });
+      const picPath = itemPath(paid) + '/design-pic';
+      const currentPic = async () => (await response(remote, '/api/projects/sync')).orders
+        .find(row => row.id === draft.id)?.items[0]?.designPic;
+      const eventPic = async (read, expected) => {
+        for (;;) {
+          const event = await read();
+          const change = event.data?.delta?.changes?.find(row => row.id === draft.id);
+          if (change?.items[0]?.designPic === expected) return;
         }
-        assert.equal(work?.designPic, 'Operator Simulasi A');
-      } finally { controller.abort(); }
+      };
+      const candidates = ['Operator Simulasi A', 'Operator Simulasi B'];
+      let assigned;
+      await withProjectStream(second.origin, remote, async read => {
+        const competing = await Promise.all([owner, remote].map((client, index) => client.request(picPath, 'PATCH', {
+          designPic: candidates[index], expectedDesignPic: ''
+        })));
+        assert.deepEqual(competing.map(result => result.status).sort(), [200, 409]);
+        assigned = candidates[competing.findIndex(result => result.status === 200)];
+        await eventPic(read, assigned);
+        assert.equal(await currentPic(), assigned);
+      });
+      const otherPic = candidates.find(value => value !== assigned);
+      await response(owner, picPath, 'PATCH', { designPic: otherPic, expectedDesignPic: assigned });
+      await withProjectStream(second.origin, remote, async read => {
+        const deadline = Date.now() + 3000;
+        let snapshot = await currentPic();
+        while (snapshot !== otherPic && Date.now() < deadline) {
+          await sleep(25);
+          snapshot = await currentPic();
+        }
+        assert.equal(snapshot, otherPic);
+        await response(owner, picPath, 'PATCH', { designPic: assigned, expectedDesignPic: otherPic });
+        await eventPic(read, assigned);
+      });
     }));
   });
 });
