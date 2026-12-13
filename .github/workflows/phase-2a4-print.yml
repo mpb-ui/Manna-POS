@@ -1,0 +1,55 @@
+name: Phase 2A.4 split runtime print regression
+on:
+  push:
+    branches: ['perf/phase-2a4-split-storage-integration']
+    paths:
+      - 'public/print-helper-ui.js'
+      - 'test/print-order-receipt-browser.test.js'
+      - '.github/workflows/phase-2a4-print.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-print:
+    name: Linux Chromium / ${{ matrix.storage }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        storage: [legacy, split]
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-runtime-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55434:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    env:
+      TEST_STORAGE: ${{ matrix.storage }}
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-runtime-only@127.0.0.1:55434/manna_perf_admin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.65.2
+      - run: npx playwright install --with-deps chromium
+      - name: Run Status Order and print fallback in both modes
+        run: |
+          export TEST_STOCK_SCAN_CHROME
+          TEST_STOCK_SCAN_CHROME=$(node --input-type=module -e "import {chromium} from 'playwright'; console.log(chromium.executablePath())")
+          if [[ "$TEST_STORAGE" == split ]]; then export TEST_SPLIT_PRINT_BROWSER=1; fi
+          node --test test/print-order-receipt-browser.test.js
+

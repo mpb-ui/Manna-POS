@@ -37,7 +37,7 @@ export function summarizeRequests(events, stage, elapsedMs = null) {
     summaries[name] = {
       attempted: rows.length, succeeded: success.length, failed: rows.length - success.length,
       errorRate: rows.length ? (rows.length - success.length) / rows.length : null,
-      ...summarize(success.map(({ elapsedMs, responseBytes, queueMs }) => ({ elapsedMs, responseBytes, queueMs })), errors)
+      ...summarize(success.map(({ elapsedMs, responseBytes, queueMs, timing }) => ({ elapsedMs, responseBytes, queueMs, timing })), errors)
     };
   }
   return { elapsedMs, requestsPerSecond: elapsedMs > 0 ? entries.length * 1000 / elapsedMs : null,
@@ -46,6 +46,10 @@ export function summarizeRequests(events, stage, elapsedMs = null) {
 
 export async function runReadinessWorkload(origin, url, fixture, options, report) {
   const { events, phases } = report;
+  const table = (section, alias) => fixture.storage?.mode === 'split'
+    ? "(SELECT payload AS " + alias + " FROM manna_runtime_records WHERE section = '" + section + "') split"
+    : "app_state, jsonb_array_elements(data->'" + section + "') " + alias;
+  const stateFilter = fixture.storage?.mode === 'split' ? '' : "id = 'main' AND ";
   const pool = new pg.Pool({ connectionString: url, max: 1 });
   pool.on('error', error => console.error('Synthetic reconciliation connection:', error.code || 'DB_CONNECTION_LOST'));
   let stage = 'setup';
@@ -61,6 +65,7 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       const result = await client.request(path, method, payload, headers);
       event.elapsedMs = result.elapsedMs;
       event.responseBytes = result.responseBytes;
+      if (options.runtimeSplitComparison) event.timing = result.timing;
       if (!(result.status >= 200 && result.status < 300)) {
         event.status = 'HTTP ' + result.status;
         if (/^[A-Z_]+$/.test(result.data?.code || '')) event.code = result.data.code;
@@ -84,6 +89,9 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
     const printer = await login(origin, 'perf-01');
     const warehouse = await login(origin, 'perf-02');
     const [cashier, second, navigator] = cashiers;
+    const operations = new Map();
+    const scheduled = name => operations.set(name, (operations.get(name) || 0) + 1);
+    if (options.runtimeSplitComparison) report.scheduleRequired = operations;
     const master = await hit('master-bootstrap', owner, '/api/bootstrap?view=master');
     const balances = await hit('balances', owner, '/api/stock-balances');
     assert.ok(master && balances, 'Setup did not complete');
@@ -106,7 +114,7 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
     const retailItems = basket(1);
     const group = basket(5);
     const afterPrice = mug.price + 2_000;
-    const counts = { created: new Map(), payments: 0, manualStock: 0, retailUsed: 0 };
+    const counts = { created: new Map(), payments: 0, manualStock: 0, retailUsed: 0, deposit: 0 };
     const hashes = {};
     report.proof = hashes;
     const checkBootstrap = data => {
@@ -121,8 +129,8 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       }, data => assert.equal(data.movement.change, 1), due);
       if (result) counts.manualStock++;
     };
-    const readBurst = async () => {
-      for (let i = 0; i < 6; i++) {
+    const readBurst = async (samples = 6) => {
+      for (let i = 0; i < samples; i++) {
         await hit('cart', cashier, cart, 'POST', quote(group), checkQuote);
         await hit('bootstrap', navigator, pos, 'GET', undefined, checkBootstrap);
         await hit('catalog', second, catalog);
@@ -138,7 +146,7 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
     }
 
     phase('warm');
-    await readBurst();
+    await readBurst(options.runtimeSplitComparison ? 24 : 6);
     phase('idle');
     await sleep(options.idleSeconds * 1000);
 
@@ -188,6 +196,13 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
         counts.payments++;
         counts.retailUsed += editItems[0].quantity;
         counts.created.set(draft.id, edited.total);
+        if (options.runtimeSplitComparison) {
+          const returned = await hit('goods-return', cashier, '/api/orders/' + draft.id + '/returns', 'POST', {
+            requestId: id + '-return', reason: 'DEFECT', note: 'Retur sintetis', defectReceived: true,
+            replacementDelivered: true, lines: [{ itemId: draft.items[0].itemId, quantity: 1 }]
+          }, data => assert.equal(data.lines[0].quantity, 1));
+          if (returned) counts.retailUsed++;
+        }
       }
     };
     const writePlan = async (offset, name, work) => {
@@ -221,6 +236,12 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
         await hit('login', loginClient, '/api/login', 'POST', { username: 'perf-03', pin: '4321' },
           data => assert.equal(data.user.username, 'perf-03'), due);
         await hit('customer', owner, customerPath, 'GET', undefined, data => assert.equal(data.customer.id, fixture.customer.id));
+        if (options.runtimeSplitComparison) {
+          await hit('invoice-lookup', owner, '/api/order-history/' + fixture.oldestId, 'GET', undefined,
+            data => assert.equal(data.id, fixture.oldestId));
+          await hit('customer-suggestions', cashier, '/api/customers/suggestions?name=' + encodeURIComponent(fixture.customer.name)
+            + '&phone=' + encodeURIComponent(fixture.customer.phone) + '&strong=yes');
+        }
         await hit('report', owner, '/api/reports?from=' + date + '&to=' + date, 'GET', undefined, data => assert.ok(data));
         await hit('deposit', owner, customerPath + '/deposit', 'POST', {
           kind: 'OPENING', amount: 10000, note: 'Deposit sintetis', requestId: 'readiness-deposit-' + index
@@ -228,9 +249,50 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
           assert.equal(data.movement.amount, 10000);
           counts.deposit = (counts.deposit || 0) + 10000;
         });
+        if (options.runtimeSplitComparison) {
+          for (const name of ['new-customer-review', 'order-create-po', 'payment-po', 'payment-tax', 'cancellation-request', 'cancellation-decision', 'deposit-refund']) scheduled(name);
+          const requestId = 'readiness-business-' + index;
+          const line = { productId: 'poster-backlite-film', sizeVariantId: 'a3', quantity: 1, finishing: [] };
+          const label = createHash('sha256').update(requestId).digest('hex').slice(0, 14);
+          const customerName = 'Klien Simulasi PO ' + label, phone = '085996' + String(index).padStart(6, '0');
+          const candidates = await hit('new-customer-review', cashier, '/api/customers/suggestions?strong=yes&name='
+            + encodeURIComponent(customerName) + '&phone=' + encodeURIComponent(phone));
+          const order = candidates && await hit('order-create-po', cashier, '/api/orders', 'POST', {
+            customerName, phone, newCustomerConfirmedIds: candidates.rows.map(row => row.id),
+            items: [line, { productId: mug.id, quantity: 3 }], taxRateBps: 250, confirmed: true, requestId
+          });
+          if (order) {
+            const paymentUrl = '/api/orders/' + order.id + '/payments';
+            await hit('payment-po', cashier, paymentUrl, 'POST', { type: 'PO', poNumber: 'SIM-PO-' + index, requestId: requestId + '-po' },
+              data => assert.equal(data.paidAmount, 0));
+            await hit('payment-tax', cashier, paymentUrl, 'POST', {
+              method: 'TRANSFER', amount: order.total - 2500, taxWithheld: 2500, requestId: requestId + '-settle'
+            }, data => assert.equal(data.paidAmount, order.total));
+            const cancellation = await hit('cancellation-request', cashier, '/api/orders/' + order.id + '/cancellation-requests',
+              'POST', { requestId: requestId + '-cancel', reasonCategory: 'CUSTOMER_CANCELLED', reason: 'Pembatalan sintetis' });
+            if (cancellation) await hit('cancellation-decision', owner, '/api/cancellations/' + cancellation.id + '/decision', 'POST', {
+              decision: 'APPROVED', confirmed: true, expectedDeposit: order.total - 2500
+            }, data => assert.equal(data.status, 'APPROVED'));
+          }
+          await hit('deposit-refund', owner, customerPath + '/deposit', 'POST', {
+            kind: 'REFUND', amount: 2500, method: 'TRANSFER', note: 'Refund sintetis', requestId: requestId + '-refund'
+          }, data => {
+            assert.equal(data.movement.amount, -2500);
+            counts.deposit -= 2500;
+          });
+        }
         await hit('backup', owner, '/api/security/backups/check', 'POST', {}, data => assert.equal(data.verified, true));
       }
     };
+    if (options.runtimeSplitComparison) {
+      const countSlots = offset => Math.max(0, Math.ceil((options.mixedSeconds * 1000 - offset) / writeInterval));
+      for (const name of ['checkout-quote', 'order-create', 'cart-edit', 'order-edit', 'payment', 'goods-return']) {
+        operations.set(name, countSlots(800));
+      }
+      for (const [name, offset] of [['project-status', 3200], ['pic', 5700], ['stock', 8200]]) {
+        operations.set(name, countSlots(offset));
+      }
+    }
     await Promise.all([
       ...(options.coverage === 'extended' ? [additional()] : []),
       cartPlan(0, second, group, 'cart'),
@@ -247,6 +309,7 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       sleep(Math.max(0, mixedEnd - Date.now()))
     ]);
     phases.mixed.scheduledEndAt = mixedEnd;
+    if (options.runtimeSplitComparison) report.scheduleRequired = Object.fromEntries(operations);
 
     phase('pre-write');
     await readBurst();
@@ -273,16 +336,16 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
     `, [sku, retailStock.sku]);
     const { rows: invoices } = await pool.query(`
       SELECT row->>'id' AS id, row->>'code' AS code, (row->>'paidAmount')::numeric AS paid
-      FROM app_state, jsonb_array_elements(data->'orders') row
-      WHERE id = 'main' AND row->>'id' = ANY($1::text[])
+      FROM ${table('orders', 'row')}
+      WHERE ${stateFilter} row->>'id' = ANY($1::text[])
     `, [[...counts.created.keys()]]);
     report.assertions.orders = { created: counts.created.size, paid: counts.payments, reconciled: invoices.length === counts.created.size &&
       invoices.every(row => Number(row.paid) === (counts.created.get(row.id) ?? 0)) };
     if (options.coverage === 'extended') {
       const { rows: receipts } = await pool.query(`
         SELECT entry->>'orderId' AS id, count(*) AS entries, sum((entry->>'amount')::numeric) AS total
-        FROM app_state, jsonb_array_elements(data->'cashReceipts') entry
-        WHERE id = 'main' AND entry->>'orderId' = ANY($1::text[])
+        FROM ${table('cashReceipts', 'entry')}
+        WHERE ${stateFilter} entry->>'orderId' = ANY($1::text[])
         GROUP BY entry->>'orderId'
       `, [[...counts.created.keys()]]);
       report.assertions.cash = receipts.length === counts.payments &&
@@ -290,8 +353,8 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       report.assertions.invoiceUnique = new Set(invoices.map(row => row.code)).size === invoices.length;
       const { rows: [wallet] } = await pool.query(`
         SELECT COALESCE(sum((entry->>'amount')::integer), 0) AS deposit
-        FROM app_state, jsonb_array_elements(data->'depositLedger') entry
-        WHERE id = 'main' AND entry->>'customerId' = $1 AND entry->>'note' = 'Deposit sintetis'
+        FROM ${table('depositLedger', 'entry')}
+        WHERE ${stateFilter} entry->>'customerId' = $1 AND entry->>'note' IN ('Deposit sintetis', 'Refund sintetis')
       `, [fixture.customer.id]);
       report.assertions.deposit = Number(wallet.deposit) === counts.deposit;
     }

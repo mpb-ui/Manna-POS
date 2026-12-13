@@ -1,0 +1,48 @@
+name: Phase 2A.4 isolated application resource sensitivity
+
+on:
+  push:
+    branches: ['perf/phase-2a4-split-storage-integration']
+    paths: ['.github/workflows/phase-2a4-resource.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  high-history:
+    name: ${{ matrix.orders }} orders / app ${{ matrix.memory }} MiB and ${{ matrix.cpu }} vCPU
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { orders: '10000', memory: '2048', cpu: '2', profile: '10k-2048-2' }
+          - { orders: '100000', memory: '2048', cpu: '2', profile: '100k-2048-2' }
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-runtime-only@127.0.0.1:55434/manna_perf_admin
+      RUNTIME_ORDERS: ${{ matrix.orders }}
+      RUNTIME_PG_PROFILE: wide
+      RUNTIME_SECONDS: '380'
+      RUNTIME_ACTIVE: '96'
+      RUNTIME_INTERVAL: '18'
+      RUNTIME_APP_MEMORY: ${{ matrix.memory }}
+      RUNTIME_APP_CPU: ${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - run: bash .github/workflows/run-split-runtime.sh split
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-resource-${{ matrix.profile }}
+          path: ${{ runner.temp }}/split-runtime
+          retention-days: 90

@@ -1,0 +1,21 @@
+{
+  "kind": "phase-2a4-isolated-compatibility",
+  "measuredAt": "2026-12-13T02:07:06.479Z",
+  "commit": "fd2b349f787d699b48ffc22d6313f9d1d63cb6bf",
+  "workingTreeChanged": true,
+  "node": "v26.15.0",
+  "os": "linux 6.18.64 x64",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCpus": 9,
+  "visibleMemoryBytes": 10451402752,
+  "cpuQuota": null,
+  "memoryLimit": null,
+  "result": {
+    "reference": "737e37de3d43af0f900a921d0a8160cd848422aa",
+    "orders": 1096,
+    "postgres": "18.7",
+    "currentDefaultRefused": true,
+    "legacyReleaseRefused": true,
+    "splitContinuedServing": true
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "commit": "3743c1440ec30e308fbaf6565548ba7fced7b33f",
+  "node": "26.15.0",
+  "postgres": "18.7",
+  "run": 49077042193,
+  "job": 150963316971,
+  "tests": 9,
+  "passed": 9,
+  "failed": 0,
+  "skipped": 0,
+  "parityScenarios": 44,
+  "parityDigest": "9bd7cc22f1767e2d505ad452e3440a11069294a9fd62e52443de7b65d025183e",
+  "cases": [
+    {
+      "name": "legacy and split HTTP parity for POS, Deposit, approval, inventory, reports and print documents",
+      "ms": 10167.94338,
+      "status": "passed"
+    },
+    {
+      "name": "split runtime fails closed and restores payments, inventory and revisions after injected rollback",
+      "ms": 3981.138239,
+      "status": "passed"
+    },
+    {
+      "name": "two split instances publish committed Project Management updates over SSE and deduplicate payments",
+      "ms": 2040.933718,
+      "status": "passed"
+    },
+    {
+      "name": "concurrent split checkout, settlement, edit, cancellation and customer merge preserve single commits",
+      "ms": 2539.879285,
+      "status": "passed"
+    },
+    {
+      "name": "split Stock Scan, sales, returns, production and repricing stay consistent across instances",
+      "ms": 2517.290647,
+      "status": "passed"
+    },
+    {
+      "name": "actual split worker loss before and after commit, lost acknowledgement and retry",
+      "ms": 4108.131554,
+      "status": "passed"
+    },
+    {
+      "name": "locked split mutation revalidates permissions and rolls back on database connection loss",
+      "ms": 1855.905388,
+      "status": "passed"
+    },
+    {
+      "name": "split payments remain atomic on lock timeout, deadlock, request timeout and client disconnect",
+      "ms": 6625.699396,
+      "status": "passed"
+    },
+    {
+      "name": "split HTTP payment state and project synchronization recover after a PostgreSQL service restart",
+      "ms": 2030.45547,
+      "status": "passed"
+    }
+  ]
+}

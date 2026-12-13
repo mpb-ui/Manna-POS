@@ -1,0 +1,42 @@
+{
+  "kind": "phase-2a4-isolated-recovery",
+  "measuredAt": "2026-12-13T01:33:47.201Z",
+  "commit": "880cbd3a271e2eb6eb2b327396dab0d32b627065",
+  "workingTreeChanged": true,
+  "node": "v26.15.0",
+  "os": "linux 6.18.64 x64",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCpus": 9,
+  "visibleMemoryBytes": 10451402752,
+  "cpuQuota": null,
+  "memoryLimit": null,
+  "result": {
+    "dataset": {
+      "orders": 50000,
+      "jobs": 96,
+      "materials": 100,
+      "products": 0,
+      "seed": 90127
+    },
+    "recordCounts": {
+      "orders": 50097,
+      "cashReceipts": 3,
+      "depositLedger": 2,
+      "customerOperations": 2,
+      "stockMovements": 49049,
+      "activities": 4,
+      "auditLogs": 2000,
+      "goodsReturns": 1,
+      "users": 21,
+      "products": 280,
+      "inventory": 178,
+      "customers": 7143
+    },
+    "bytes": 171653836,
+    "captureMs": 6306.852209999997,
+    "restoreMs": 19112.924639999997,
+    "actualCheckoutAndSettlement": true,
+    "digestMatch": true,
+    "cgroupLimitVerified": false
+  }
+}

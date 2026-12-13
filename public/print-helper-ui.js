@@ -11,7 +11,14 @@ export function createPrintHelperUI({api,identity,toast,launch=url=>{window.loca
     const message=text=>{d.querySelector('[data-print-message]').textContent=text;};
     const cleanup=()=>{clearTimeout(timer);d.remove();if(active===d)active=null;if(token===generation)busy=false;};
     d.addEventListener('close',cleanup,{once:true});d.querySelector('.detail-close').onclick=()=>d.close();
-    d.querySelector('[data-print-browser]').onclick=async()=>{const allowed=token===generation&&identity()===user;d.close();if(allowed)await browserPrint();};
+    d.querySelector('[data-print-browser]').onclick=async()=>{
+      const allowed=token===generation&&identity()===user;
+      d.close();
+      // The close event is queued. Release the dialog before browser printing
+      // can complete and a second document is requested.
+      cleanup();
+      if(allowed)await browserPrint();
+    };
     d.showModal();
     const invoke=()=>{
       if(!valid()||!job)return;
