@@ -113,7 +113,7 @@ async function environment() {
   };
 }
 
-async function openPort() {
+export async function openPort() {
   const listener = createServer();
   listener.listen(0, '127.0.0.1');
   await once(listener, 'listening');

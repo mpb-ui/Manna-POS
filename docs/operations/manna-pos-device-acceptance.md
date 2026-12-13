@@ -1,17 +1,13 @@
-# Manna POS physical acceptance
+# Manna POS physical smoke tests
 
-**Pending Owner-assisted testing.** Run on authorized synthetic staging. Record tester, time WITA, staging URL, candidate commit, Windows/browser revision, scanner and input mode, printer/driver and Print Helper version. Attach only synthetic invoice identifiers or print samples. Record each cashier station separately.
+**Pending Owner-assisted testing.** Use one designated Windows cashier PC, scanner, iWare J82BT 80 mm printer and installed Manna Print Helper on authorized synthetic staging. Record operator, time WITA, candidate and Helper versions. Save only synthetic invoice references and print samples.
 
-| # | Test | Expected result | Actual result, evidence and Pass/Fail |
-| --- | --- | --- | --- |
-| 1 | Login as cashier, open POS, select product, change quantity, finishing and variant | Preview and committed checkout agree | |
-| 2 | USB barcode scan, repeat scan and invalid barcode | Correct item appears automatically, repeat increments, invalid code adds nothing | |
-| 3 | Test Tunai and QRIS, DP and completion on separate synthetic orders | Totals, change, outstanding amounts and receipts agree | |
-| 4 | iWare J82BT over USB, 80 mm thermal, native ESC/POS font A/B and Auto Cutter | Alignment, legibility, barcode reading and cutter operate correctly | |
-| 5 | Print Nota, Tanda Terima and Work Order/SPK via installed Manna Print Helper | Correct business contents and layout. SPK excludes sales totals. | |
-| 6 | Reprint historical invoice and attempt duplicate print | Original ID and totals. No additional invoice or payment. | |
-| 7 | Try JasperReports and browser fallback and disconnect/reconnect printer | Failure visible, retry prints existing document, correct fallback contents | |
-| 8 | Warehouse repeated Stock Scan and invalid barcode | Intended quantities and movement ledger agree after commit | |
-| 9 | Reopen existing cashier tab during synthetic maintenance, try checkout | Public API denies without recording the transaction | |
+| Check | Expected evidence | Result |
+| --- | --- | --- |
+| Barcode POS and checkout | Scan one valid item twice and scan an invalid code. Correct item and quantity on the paid synthetic Nota. | |
+| Stock Scan | Scan a stocked item twice as a warehouse user. Delta and movement log match the chosen operation. | |
+| Native ESC/POS | Print Nota and Tanda Terima via Helper. Verify invoice and receipt totals, legibility, barcode and cutter on J82BT. | |
+| SPK and fallback | Print SPK via Helper and reprint one existing document with the supported JasperReports or browser fallback. Verify SPK has no sales totals and reprint creates no transaction. | |
+| Printer recovery | Disconnect and reconnect. Retry the existing print job and confirm a clear error and successful retry. | |
 
-**Owner confirmation** ____________________  **Date WITA** ____________________  **Open findings** ____________________
+**Owner acceptance** ____________________  **Date WITA** ____________________  **Blocking findings** ____________________

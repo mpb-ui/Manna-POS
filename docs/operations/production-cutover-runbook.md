@@ -1,6 +1,6 @@
 # Manna POS controlled offline cutover
 
-**Production decision is No-Go.** The current execution tools admit only attested synthetic sites. A separately approved production operator and verified managed deployment must exist before scheduling.
+**Production decision is No-Go.** The managed operator requires an explicit target, verified TLS and a dedicated bound authority. Verify its managed staging environment before scheduling. [Accelerated release and approval](phase-2a6-accelerated-release.md)
 
 ## Rehearsal
 

@@ -47,8 +47,10 @@ const cpuLimit = Number(options.cpu ?? '0.5');
 assert.ok([0.5, 1, 2].includes(cpuLimit), 'Use --cpu 0.5, 1 or 2.');
 const memoryLimit = memoryMiB * mib;
 const memoryFlag = memoryMiB + 'm';
-const appImage = options.image || 'node:26.15.0-bookworm-slim';
-assert.match(appImage, /^node:\d+\.\d+\.\d+-bookworm-slim$/);
+const releaseImage=options['release-image'];
+const appImage = releaseImage ?? options.image ?? 'node:26.15.0-bookworm-slim';
+assert.ok(!releaseImage || controlled, 'The release image requires the controlled split profile.');
+assert.match(appImage, releaseImage ? /^manna-phase2a6-candidate:[a-f0-9]{40}$/ : /^node:\d+\.\d+\.\d+-bookworm-slim$/);
 const probe = join(dirname(fileURLToPath(import.meta.url)), 'readiness-probe.js');
 const execute = promisify(execFile);
 const command = async (binary, argv) => (await execute(binary, argv, { maxBuffer: 8 * mib, timeout: 30_000 })).stdout;
@@ -281,19 +283,27 @@ async function observeDatabase(url, callback, { migration = false } = {}) {
 async function assess(url, dataset, release) {
   assertSynthetic(url);
   const sha = (await git('rev-parse', 'HEAD')).trim();
+  let imageId;
+  if (releaseImage) {
+    assert.equal(releaseImage,'manna-phase2a6-candidate:'+sha);
+    imageId=(await docker('image','inspect','--format','{{.Id}}',releaseImage)).trim();
+    const labeled=(await docker('image','inspect','--format','{{index .Config.Labels "org.opencontainers.image.revision"}}',releaseImage)).trim();
+    assert.equal(labeled,sha);
+  }
   const files = ['server.js', 'lib', 'public', 'package.json', 'package-lock.json'];
   await git('diff', '--quiet', 'HEAD', '--', ...files);
   assert.equal((await git('ls-files', '--others', '--exclude-standard', '--', ...files)).trim(), '');
   const database = release?.urls.split ?? url;
   const name = 'manna-readiness-' + randomBytes(6).toString('hex');
   const port = await openPort(), origin = 'http://127.0.0.1:' + port;
-  const report = { appCommit: sha, controlledRelease:!!release, storageMode: storage, image: appImage, dataset: dataset.config, counts: dataset.counts,
+  const report = { appCommit: sha, controlledRelease:!!release, storageMode: storage, image: appImage, imageId, dataset: dataset.config, counts: dataset.counts,
     postgres: dataset.postgres, fixtureBytes: dataset.jsonBytes, storage: dataset.storage,
     limits: { memoryMiB, cpu: cpuLimit }, schedule: duration,
     assertions: {}, events: [], phases: { startup: { startAt: Date.now() } } };
   await docker('run', '--detach', '--name', name, '--network', 'host', '--memory', memoryFlag,
     '--memory-swap', memoryFlag, '--cpus', String(cpuLimit), '--restart', 'no',
-    '--workdir', '/app', '--mount', 'type=bind,source=' + application + ',target=/app,readonly',
+    '--workdir', '/app',
+    ...(releaseImage ? ['--pull','never'] : ['--mount', 'type=bind,source=' + application + ',target=/app,readonly']),
     '--mount', 'type=bind,source=' + probe + ',target=/readiness-probe.mjs,readonly',
     '--env', 'TZ=Asia/Makassar', '--env', 'NODE_ENV=' + (runtimeSplitComparison ? 'test' : 'production'),
     '--env', 'MANNA_STORAGE_MODE=' + storage, '--env', 'MANNA_PERF_ISOLATED=1', '--env', 'PORT=' + port,
