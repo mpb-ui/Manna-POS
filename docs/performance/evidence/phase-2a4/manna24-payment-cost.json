@@ -1,0 +1,111 @@
+{
+  "kind": "phase-2a4-isolated-payment-cost",
+  "measuredAt": "2026-12-13T01:56:02.842Z",
+  "commit": "84253e9a9d639ea86abbd3d22c0c403ae0a3f8a5",
+  "workingTreeChanged": true,
+  "node": "v26.15.0",
+  "os": "linux 6.18.64 x64",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCpus": 9,
+  "visibleMemoryBytes": 10451402752,
+  "cpuQuota": null,
+  "memoryLimit": null,
+  "result": {
+    "legacy": {
+      "samples": [
+        {
+          "bytes": 8851176,
+          "elapsedMs": 2226.1141990000015,
+          "databaseMs": 2190.52,
+          "lockWaitMs": 0.247
+        },
+        {
+          "bytes": 8855968,
+          "elapsedMs": 2661.000441,
+          "databaseMs": 2599.48,
+          "lockWaitMs": 0.327
+        },
+        {
+          "bytes": 8870496,
+          "elapsedMs": 2305.502385,
+          "databaseMs": 2270.119,
+          "lockWaitMs": 0.294
+        },
+        {
+          "bytes": 8865376,
+          "elapsedMs": 2150.2207740000013,
+          "databaseMs": 2117.669,
+          "lockWaitMs": 0.347
+        },
+        {
+          "bytes": 8871672,
+          "elapsedMs": 2879.676335,
+          "databaseMs": 2841.912,
+          "lockWaitMs": 0.352
+        }
+      ],
+      "dataset": {
+        "orders": 10000,
+        "jobs": 96,
+        "materials": 100,
+        "products": 0,
+        "seed": 90127
+      },
+      "postgres": "18.7",
+      "storage": {
+        "mode": "legacy",
+        "databaseBytes": 17700543,
+        "coreStoredBytes": 8255720
+      },
+      "appCommit": "11ef96f16bd012f5eae8e42ff8e99f19e2e3bdcd"
+    },
+    "split": {
+      "samples": [
+        {
+          "bytes": 129480,
+          "elapsedMs": 124.13848899999721,
+          "databaseMs": 81.326,
+          "lockWaitMs": 0.214
+        },
+        {
+          "bytes": 97776,
+          "elapsedMs": 157.0785360000009,
+          "databaseMs": 112.603,
+          "lockWaitMs": 0.263
+        },
+        {
+          "bytes": 107840,
+          "elapsedMs": 130.05559899999935,
+          "databaseMs": 91.438,
+          "lockWaitMs": 0.249
+        },
+        {
+          "bytes": 97920,
+          "elapsedMs": 123.6879889999982,
+          "databaseMs": 77.687,
+          "lockWaitMs": 0.161
+        },
+        {
+          "bytes": 99616,
+          "elapsedMs": 134.83227900000202,
+          "databaseMs": 91.083,
+          "lockWaitMs": 0.234
+        }
+      ],
+      "dataset": {
+        "orders": 10000,
+        "jobs": 96,
+        "materials": 100,
+        "products": 0,
+        "seed": 90127
+      },
+      "postgres": "18.7",
+      "storage": {
+        "mode": "split",
+        "databaseBytes": 47781567,
+        "coreStoredBytes": 73503
+      },
+      "appCommit": "84253e9a9d639ea86abbd3d22c0c403ae0a3f8a5"
+    }
+  }
+}
