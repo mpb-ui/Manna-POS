@@ -60,7 +60,8 @@ def summarize(archive, layout):
     profile = data.get("summary", {})
     workload = profile.get("mixed", {})
     phases = data.get("phases", {})
-    cgroup = profile.get("windows", {}).get("mixedLate", {}).get("container", {}).get("current", {})
+    windows = profile.get("windows", {})
+    cgroup = windows.get("mixedLate", {}).get("container", {}).get("current", {})
     start = phases.get("mixed", {}).get("startAt")
     obs = data.get("observations", {})
     counters = [row for row in obs.get("database", []) if start and row["at"] >= start and "wal" in row]
@@ -99,6 +100,12 @@ def summarize(archive, layout):
                                                              .get("container", {}).get("current", {}).get("max")),
         "appPeakMiB": {k: mib(profile.get("peak", {}).get(k)) for k in ("container", "rss", "heap", "external", "arrayBuffers")},
         "appSteadyLateMiB": mib(cgroup.get("p50")), "appOOM": data.get("container"), "heapFatal": obs.get("heapFatal"),
+        "memoryWindowsMiB": {
+            name: {"containerMedian": mib(windows[name].get("container", {}).get("current", {}).get("p50")),
+                   "heapMedian": mib(windows[name].get("process", {}).get("heapUsed", {}).get("p50")),
+                   "externalMedian": mib(windows[name].get("process", {}).get("external", {}).get("p50"))}
+            for name in ("setup", "mixedEarly", "mixedLate", "recovery") if name in windows
+        },
         "appCgroupEvents": profile.get("kernelEvents"), "appCpuUsec": profile.get("cpuUsageUsec"),
         "appCpuThrottledPeriods": profile.get("cpuThrottled"),
         "limitVerified": profile.get("verifiedLimit"), "postgres": db, "assertions": data.get("assertions"),

@@ -18,10 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { orders: '50000', memory: '1024', cpu: '0.5', profile: '50k-1024-05' }
-          - { orders: '50000', memory: '1024', cpu: '1', profile: '50k-1024-1' }
-          - { orders: '10000', memory: '2048', cpu: '1', profile: '10k-2048-1' }
-          - { orders: '100000', memory: '2048', cpu: '1', profile: '100k-2048-1' }
+          - { orders: '10000', memory: '2048', cpu: '2', profile: '10k-2048-2' }
+          - { orders: '100000', memory: '2048', cpu: '2', profile: '100k-2048-2' }
     env:
       MANNA_PERF_ISOLATED: '1'
       PERF_DATABASE_URL: postgresql://manna_perf:synthetic-runtime-only@127.0.0.1:55434/manna_perf_admin

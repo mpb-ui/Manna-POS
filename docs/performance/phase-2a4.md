@@ -26,11 +26,13 @@ Checkout, pembayaran, Deposit, retur dan mutasi stok mengunci core sebelum memil
 
 ## Metode perbandingan HTTP
 
-Baseline dan kandidat memakai masing-masing database sintetis baru dengan seed `90127`, 96 job aktif pada workload pendek, 280 produk, 178 baris inventory dan customer fixture yang bertambah bersama histori. Runtime memakai Node 26.15.0, PostgreSQL 18.7, aplikasi 512 MiB/0,5 vCPU tanpa swap, login untuk kasir, Owner, staf produksi dan gudang. Profil PostgreSQL kecil 256 MiB/0,1 vCPU, menengah 1 GiB/0,5 vCPU dan lebar 4 GiB/1 vCPU memakai `shared_buffers` 32, 64 dan 128 MiB. Perubahan profil database mengukur gabungan RAM, CPU dan buffer. Angka ini bukan karakteristik tersertifikasi dari paket Render.
+Baseline dan kandidat memakai masing-masing database sintetis baru dengan seed `90127`, 96 job aktif pada workload pendek, 280 produk, 178 baris inventory dan customer fixture yang bertambah bersama histori. Runtime memakai Node 26.15.0, PostgreSQL 18.7, aplikasi 512 MiB/0,5 vCPU tanpa swap, login untuk kasir, Owner, staf produksi dan gudang. Profil PostgreSQL kecil 256 MiB/0,1 vCPU, menengah 1 GiB/0,5 vCPU dan lebar 4 GiB/1 vCPU memakai `shared_buffers` 32, 64 dan 128 MiB. Perubahan profil database mengukur gabungan RAM, CPU dan buffer. Angka tersebut berlaku pada lingkungan sintetis dengan batas yang terukur.
 
 Window 120 atau 380 detik diuji dengan jadwal yang sama pada ketiga profil sesuai matriks. Hasil mencakup cart parallel, edit draft, checkout banyak item, pelanggan baru, pembayaran kasir, PO, pajak, pembatalan, Deposit, retur, PIC, status produksi, stok, Master Data, laporan, lookup historis, dan backup. Stock Scan, check-in pickup dan print claim diuji lewat parity dan browser. p95 membutuhkan 20 sampel sukses dan p99 membutuhkan 100. Jumlah gagal dihitung terpisah dari slot tulis terlewat. Peak PostgreSQL mencakup setup dan operasi. Peak cgroup aplikasi mulai ketika container dibuat. RSS, heap, external dan ArrayBuffer bersifat diagnostik. Perbandingan throughput dibatasi jadwal yang ditentukan, sehingga angka yang sama berarti kedua mode mengikuti tingkat trafik yang sama.
 
-Kandidat yang diukur adalah `880cbd3a271e2eb6eb2b327396dab0d32b627065`. Log dan docs-only/test-only commits berikutnya dilacak di bagian verifikasi. Runner menulis data walaupun workload gagal. Status diambil dari report workload, slot, rekonsiliasi dan container, bukan dari ikon workflow. [Round 1](https://github.com/mpb-ui/Manna-POS/actions/runs/48993888367) · [Round 2](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808)
+Forced GC diagnostik berjalan setelah window workload dan recovery alaminya berakhir. Sampel steady memakai sepertiga akhir window mixed. Jadwal backup menggunakan tanggal sintetis berganti untuk mengulang capture dan verifikasi penuh. [Probe](../../scripts/performance/readiness-probe.js)
+
+Kandidat yang diukur adalah `880cbd3a271e2eb6eb2b327396dab0d32b627065`. Log dan docs-only/test-only commits berikutnya dilacak di bagian verifikasi. Runner menulis data walaupun workload gagal. Status diambil dari report workload, slot, rekonsiliasi dan container. [Round 1](https://github.com/mpb-ui/Manna-POS/actions/runs/48993888367) · [Round 2](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808)
 
 <!-- Runtime results -->
 
@@ -117,7 +119,18 @@ Profil 100.000 memakai PostgreSQL 4 GiB/1 vCPU, 96 job aktif dan jadwal mixed 12
 | 1 GiB / 0,5 | 155 / 0 / 0 | 916,6 / 734,1 | 2.534,8 | 1.484 / 1.692 | 17,03 | Workload selesai. Headroom dan p95 tidak memenuhi target |
 | 1 GiB / 1 | 155 / 0 / 0 | 985,9 / 809,3 | 2.361,3 | 302 / 378 | 7,90 | Workload selesai. Headroom tidak memenuhi target |
 
-Pada 100.000, jumlah customer naik bersama histori menjadi 14.286. Core tetap memuat profil customer yang digunakan untuk resolusi alias, sedangkan invoice dan ledger memakai record terindeks. Perubahan p95 lintas skala belum memisahkan pengaruh jumlah customer dan histori. Tahap lanjut menguji 50.000 pada dua CPU dan 10.000/100.000 dengan konfigurasi 2 GiB/1 vCPU yang sama. [Resource run](https://github.com/mpb-ui/Manna-POS/actions/runs/49054418740) · [Agregat](./evidence/phase-2a4/runtime-app-sensitivity.json)
+Pada 100.000, jumlah customer naik bersama histori menjadi 14.286. Core tetap memuat profil customer yang digunakan untuk resolusi alias. Invoice dan ledger memakai record terindeks. Perubahan p95 lintas skala mencakup pengaruh gabungan pertumbuhan customer dan histori. [Resource run](https://github.com/mpb-ui/Manna-POS/actions/runs/49054418740) · [Agregat](./evidence/phase-2a4/runtime-app-sensitivity.json)
+
+Matriks lanjutan memakai PostgreSQL 4 GiB/1 vCPU, window 380 detik dan 96 job aktif. Seluruh profil berikut menyelesaikan 474 request, tanpa slot terlewat, OOM, atau restart.
+
+| Histori | RAM/CPU aplikasi | App peak / akhir MiB | PG peak MiB | Cart / POS / PIC p95 ms | Report p50 ms | Bukti |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| 10.000 | 2 GiB / 1 | 303,1 / 243,7 | 756,0 | 40,5 / 97,9 / 101,1 | 860 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49055071636/artifacts/16650743972) |
+| 50.000 | 1 GiB / 0,5 | 561,1 / 413,3 | 1.845,9 | 822,4 / 496,9 / 684,3 | 11.224 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49055071636/artifacts/16650539464) |
+| 50.000 | 1 GiB / 1 | 576,4 / 431,3 | 1.754,7 | 51,3 / 251,3 / 224,9 | 3.204 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49055071636/artifacts/16650963507) |
+| 100.000 | 2 GiB / 1 | 1.030,8 / 694,5 | 2.547,3 | 199,5 / 901,0 / 3.216,7 | 8.821 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49055071636/artifacts/16651144347) |
+
+Pada resource 2 GiB/1 vCPU, p95 dari 10.000 ke 100.000 tumbuh 4,9× pada cart, 9,2× pada bootstrap, 6,3× pada create, 7,2× pada payment dan 31,8× pada PIC. Target pertumbuhan 2× terlewati. Pada 100.000, p95 create 761 ms, edit 665 ms, payment 796 ms, stok 1.112 ms dan status item 789 ms masih berada dalam target masing-masing. Uji 2 GiB dan 2 vCPU memeriksa apakah CPU tambahan menurunkan p95 bootstrap dan PIC. [Agregat lanjutan](./evidence/phase-2a4/runtime-app-extended.json)
 
 <!-- End sensitivity -->
 
@@ -125,7 +138,15 @@ Pada 100.000, jumlah customer naik bersama histori menjadi 14.286. Core tetap me
 
 ## Soak 25.000 histori
 
-Profil 512 MiB/0,5 vCPU dan PostgreSQL 4 GiB/1 vCPU memenuhi gate workload 120/380 detik, peak dan steady memory awal pada 10.000 dan 25.000. Runner menjalankan soak progresif 15 menit, satu jam dan tiga jam dengan 300 job aktif dan backup periodik. Hasil masih Pending. [Job soak](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/job/150888371326)
+Profil 512 MiB/0,5 vCPU dan PostgreSQL 4 GiB/1 vCPU memenuhi gate workload pendek, peak dan steady memory pada 10.000 dan 25.000. Soak memakai 300 job aktif, satu putaran tulis setiap 180 detik, jadwal baca tetap, dan backup periodik. Tiap durasi memakai fixture baru.
+
+| Durasi | Workload | App peak / median awal / median akhir MiB | PG peak MiB | Cart / bootstrap p95 ms | OOM / restart | Bukti |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| 15 menit | Success, 527/527, termasuk 2 backup | 348,7 / 258,9 / 265,5 | 790,7 | 50,6 / 196,7 | 0 / 0 | [Trace](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16650889410) |
+| Satu jam | Pending | — | — | — | — | [Job](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/job/150888371326) |
+| Tiga jam | Pending | — | — | — | — | [Job](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/job/150888371326) |
+
+Soak 15 menit mencatat median heap 29,1 → 29,4 MiB dan external 5,9 → 5,6 MiB. Cache quote melayani 284 dari 308 pembacaan sebagai hit. Rekonsiliasi invoice, pembayaran, Deposit, stok dan izin lulus. [Agregat soak](./evidence/phase-2a4/runtime-soak.json)
 
 <!-- End soak results -->
 
@@ -134,6 +155,8 @@ Profil 512 MiB/0,5 vCPU dan PostgreSQL 4 GiB/1 vCPU memenuhi gate workload 120/3
 Parity membandingkan 44 skenario HTTP pada fixture dan kontrak yang sama. Skenario yang lulus mencakup pricing dan stock reservation, cash/QRIS/transfer, Deposit, idempotency, invoice, cancellation, goods return, permission, laporan, barcode/Stock Scan, PIC/status dan payload tiga jenis cetak. Uji dua instance memeriksa payment replay, konflik perubahan PIC dan SSE setelah reconnect. Uji kegagalan memasukkan pemutusan koneksi, restart PostgreSQL, revocation saat lock, deadlock, lock timeout, client timeout/disconnect, kegagalan receipt, capture dan restore, terminasi sebelum dan sesudah COMMIT, serta kehilangan acknowledgement. [Parity and exclusions](./phase-2a4-parity.md)
 
 Backup sintetis 50.000 histori memulihkan 50.097 order, 49.049 mutasi stok dan relasi pembayaran ke tanda terima ke database terpisah, dengan saldo Deposit Rp18.000 terverifikasi setelah login. Capture 6,31 s, restore 19,11 s dan hash snapshot cocok. Payload record snapshot 171.653.836 byte. Pengujian lokal Node 26.15.0 dan PostgreSQL 18.7 ini tidak memiliki limit cgroup yang terverifikasi. Pada skala 1.000, pengujian juga membandingkan inventaris, registry barcode, revisions dan record berurutan. [Bukti recovery](./evidence/phase-2a4/manna24-recovery-final.json)
+
+Rehearsal 100.000 histori memulihkan 100.097 order, 98.106 mutasi stok dan 342.796.099 byte payload record. Capture 12,44 s dan restore 35,11 s. Login setelah restore mengonfirmasi saldo stok, pembayaran, tanda terima dan Deposit yang sama. Checksum snapshot juga cocok. Resource lokal tanpa batas cgroup terverifikasi berlaku untuk kedua rehearsal. [Bukti recovery 100.000](./evidence/phase-2a4/manna24-recovery-100k.json)
 
 Backup V1 tetap membatasi ekspor sebesar 100 MiB. Format recovery sintetis membaca batch terbatas, memverifikasi manifest, dan mengisi target kosong. Produksi memerlukan desain Backup V2, enkripsi dan key management, pengujian disk sementara, rehearsal cutover dan strategi reverse conversion. [Migration requirements](../architecture/split-storage-migration-readiness.md)
 
@@ -176,7 +199,7 @@ Rollback untuk kode yang memakai schema legacy dapat menggunakan revert commit s
 | Financial Integrity | Pass pada rekonsiliasi workload yang selesai dan fault tests |
 | Inventory Integrity | Pass pada rekonsiliasi workload yang selesai dan fault tests |
 | End-to-End Performance | Pending, dengan kegagalan terukur pada 100.000 di 512 MiB |
-| Synthetic Recovery | Pass hingga 50.000 histori sintetis |
+| Synthetic Recovery | Pass hingga 100.000 histori sintetis pada resource lokal |
 | Migration Engineering Readiness | No-Go sementara menunggu bukti soak dan batas kapasitas |
 | Production Migration | Not Authorized |
 | Production Deployment | Not Authorized |

@@ -370,6 +370,173 @@ test('two split instances publish committed Project Management updates over SSE 
   });
 });
 
+test('concurrent split checkout, settlement, edit, cancellation and customer merge preserve single commits', { skip, timeout: 90000 }, async () => {
+  await withRuntimeFixture({ orders: 1000, storage: 'split' }, (url, fixture) =>
+    withServer(url, { storage: 'split' }, first => withServer(url, { storage: 'split' }, async second => {
+      const [owner, firstCashier, secondCashier] = await Promise.all([
+        login(second.origin), login(first.origin, 'perf-00'), login(second.origin, 'perf-04')
+      ]);
+      const customer = fixture.customer;
+      const [firstOrder, secondOrder] = await Promise.all([firstCashier, secondCashier].map(cashier =>
+        create(cashier, customer, 'shared-checkout-key', basket(1))));
+      assert.notEqual(firstOrder.code, secondOrder.code);
+      assert.notEqual(firstOrder.id, secondOrder.id);
+      assert.equal(firstOrder.createdById, firstCashier.user.id);
+      assert.equal(secondOrder.createdById, secondCashier.user.id);
+
+      const walletPath = '/api/customers/' + customer.id;
+      const deposit = Math.min(firstOrder.total, secondOrder.total);
+      await response(owner, walletPath + '/deposit', 'POST', {
+        kind: 'OPENING', requestId: 'race-wallet-opening', amount: deposit, note: 'Saldo simulasi'
+      });
+      const spent = await Promise.all([[firstCashier, firstOrder], [secondCashier, secondOrder]].map(([cashier, order]) =>
+        cashier.request(paymentPath(order), 'POST', { method: 'TUNAI', amount: order.total - deposit,
+          customerId: customer.id, depositAmount: deposit, requestId: 'wallet-payment-' + order.id })));
+      assert.deepEqual(spent.map(result => result.status).sort(), [200, 400]);
+      const { customer: current, ledger } = await response(owner, walletPath);
+      assert.equal(current.depositBalance, 0);
+      assert.equal(ledger.rows.filter(row => row.amount === -deposit).length, 1);
+
+      const draft = await create(firstCashier, customer, 'edit-pay-race-order', basket(1));
+      const largerItem = { ...basket(1)[0], quantity: 4, itemId: draft.items[0].itemId };
+      const { items: [quote] } = await response(firstCashier, '/api/orders/check', 'POST', { items: [largerItem], includeItems: true });
+      const [edited, paid] = await Promise.all([
+        firstCashier.request('/api/orders/' + draft.id, 'PUT', {
+          customerId: customer.id, customerName: customer.name, phone: customer.phone, cartGuard: true,
+          items: [{ ...largerItem, previewTotal: quote.subtotal, unitPrice: quote.unitPrice, reviewKey: quote.reviewKey }]
+        }),
+        secondCashier.request(paymentPath(draft), 'POST', { amount: draft.total, method: 'TUNAI', requestId: 'edit-pay-race' })
+      ]);
+      assert.equal(paid.status, 200);
+      assert.ok([200, 400].includes(edited.status));
+      const editedFinal = await response(owner, orderPath(draft));
+      assert.equal(editedFinal.paidAmount, draft.total);
+      assert.equal(editedFinal.total, edited.status === 200 ? quote.subtotal : draft.total);
+      assert.equal((await response(owner, '/api/orders/' + draft.id + '/cash-receipts')).length, 1);
+
+      const toCancel = await create(firstCashier, customer, 'cancel-pay-race-order', basket(1));
+      const [payment, cancellation] = await Promise.all([
+        firstCashier.request(paymentPath(toCancel), 'POST', { amount: toCancel.total, method: 'TUNAI', requestId: 'cancel-pay-race' }),
+        owner.request('/api/orders/' + toCancel.id + '/cancel', 'POST', {
+          reason: 'Pembatalan simulasi', disposition: 'DEPOSIT', requestId: 'cancel-pay-race-cancel'
+        })
+      ]);
+      const cancelledFirst = cancellation.status === 200;
+      assert.equal(payment.status, cancelledFirst ? 400 : 200);
+      assert.equal(cancellation.status, cancelledFirst ? 200 : 403);
+      if (!cancelledFirst) assert.equal(cancellation.data.code, 'CANCELLATION_REQUEST_REQUIRED');
+      const cancelledFinal = await response(owner, orderPath(toCancel));
+      assert.equal(cancelledFinal.paidAmount, cancelledFirst ? 0 : toCancel.total);
+      assert.equal((await response(owner, '/api/orders/' + toCancel.id + '/cash-receipts')).length, cancelledFirst ? 0 : 1);
+
+      const linked = await create(firstCashier, { name: 'Simulasi Penggabungan Pelanggan', phone: '085311223900' },
+        'merge-pay-order', basket(1));
+      const sourcePath = '/api/customers/' + linked.customerId;
+      await response(owner, sourcePath + '/deposit', 'POST', {
+        kind: 'OPENING', requestId: 'merge-pay-opening', amount: 5000, note: 'Saldo simulasi penggabungan'
+      });
+      const preview = await response(owner, sourcePath + '/merge-preview', 'POST', { targetId: customer.id });
+      const merge = { targetId: customer.id, previewToken: preview.token, confirm: true,
+        requestId: 'merge-pay-race', reason: 'Profil simulasi telah diverifikasi' };
+      const [merged, debit] = await Promise.all([
+        owner.request(sourcePath + '/merge', 'POST', merge),
+        firstCashier.request(paymentPath(linked), 'POST', {
+          customerId: linked.customerId, amount: linked.total - 2000, depositAmount: 2000,
+          method: 'TUNAI', requestId: 'merge-pay-debit'
+        })
+      ]);
+      assert.equal(debit.status, 200);
+      if (merged.status === 409) {
+        const latest = await response(owner, sourcePath + '/merge-preview', 'POST', { targetId: customer.id });
+        await response(owner, sourcePath + '/merge', 'POST', { ...merge, previewToken: latest.token });
+      } else assert.equal(merged.status, 200);
+      const { customer: root, ledger: mergedLedger } = await response(owner, walletPath);
+      assert.equal(root.depositBalance, 3000);
+      assert.equal(mergedLedger.rows.filter(row => row.amount === -2000).length, 1);
+      assert.equal((await response(owner, orderPath(linked))).customerId, customer.id);
+      assert.equal((await response(owner, '/api/orders/' + linked.id + '/cash-receipts')).length, 1);
+    })));
+});
+
+test('split Stock Scan, sales, returns, production and repricing stay consistent across instances', { skip, timeout: 90000 }, async () => {
+  await withRuntimeFixture({ orders: 1000, storage: 'split' }, (url, fixture) =>
+    withServer(url, { storage: 'split' }, first => withServer(url, { storage: 'split' }, async second => {
+      const [owner, cashier] = await Promise.all([login(first.origin), login(second.origin, 'perf-00')]);
+      const master = await response(owner, '/api/bootstrap?view=master');
+      const production = { productId: 'poster-backlite-film', sizeVariantId: 'a3', quantity: 1 };
+      const inventory = async () => (await response(owner, '/api/stock-balances')).inventory;
+      const quantity = (rows, sku) => rows.find(row => row.sku === sku)?.quantity;
+      const before = await inventory();
+      const penSku = master.allProducts.find(row => row.id === retailId).retailStockSku;
+      const stock = (await response(owner, '/api/stock/scan/catalog')).materials.find(row => row.sku.startsWith('PERF-MAT-') && row.barcode);
+      const staff = (await response(owner, '/api/stock/scan/staff')).staff.find(row => row.role === 'OWNER');
+      const scanned = await response(owner, '/api/stock/scan/catalog/' + stock.barcode);
+      const order = await create(cashier, fixture.customer, 'stock-sales-race-order', [production, basket(1)[0]]);
+      const [, scan] = await Promise.all([
+        response(cashier, paymentPath(order), 'POST', { method: 'TUNAI', amount: order.total, requestId: 'stock-sales-race-payment' }),
+        response(owner, '/api/stock/scan/commit', 'POST', {
+          direction: 'OUT', staffBarcode: staff.barcode, requestId: '02af7ecd-ee1a-4dbb-9d11-630b2ff965bf',
+          items: [{ materialId: scanned.material.id ?? scanned.material.materialId, quantity: 2,
+            version: scanned.material.version, barcode: stock.barcode, reason: 'INTERNAL' }]
+        })
+      ]);
+      assert.equal(scan.movements[0].change, -2);
+      const afterSale = await inventory();
+      assert.equal(quantity(afterSale, stock.sku), quantity(before, stock.sku) - 2);
+      assert.equal(quantity(afterSale, penSku), quantity(before, penSku) - 3);
+
+      const retail = (await response(owner, orderPath(order))).items.find(item => item.itemId === order.items[1].itemId);
+      assert.equal(retail.status, 'SELESAI');
+      await response(owner, '/api/orders/' + order.id + '/items/' + retail.itemId + '/pickup', 'POST', {
+        source: 'STATUS_ORDER', pickedUpBy: 'Pengambil Simulasi', expectedStatusEnteredAt: retail.statusEnteredAt
+      });
+      await response(owner, itemPath(order) + '/design-pic', 'PATCH', { designPic: 'Operator Simulasi A' });
+      const [returned, moved] = await Promise.all([
+        response(cashier, '/api/orders/' + order.id + '/returns', 'POST', {
+          requestId: 'stock-production-return', reason: 'DEFECT', note: 'Retur simulasi',
+          defectReceived: true, replacementDelivered: true, lines: [{ itemId: order.items[1].itemId, quantity: 1 }]
+        }),
+        response(owner, itemPath(order) + '/project-status', 'PATCH', { expectedStatus: 'DESAIN', status: 'CETAK' })
+      ]);
+      assert.equal(returned.lines[0].quantity, 1);
+      assert.equal(moved.item.status, 'CETAK');
+      const completed = await response(owner, orderPath(order));
+      assert.equal(completed.items[0].status, 'CETAK');
+      assert.equal(completed.items[0].stockCommitted, true);
+      assert.equal(quantity(await inventory(), penSku), quantity(before, penSku) - 4);
+
+      const pending = await create(cashier, fixture.customer, 'payment-production-race', [production]);
+      const downPayment = Math.floor(pending.total / 2);
+      await response(cashier, paymentPath(pending), 'POST', { method: 'TUNAI', amount: downPayment, requestId: 'payment-production-dp' });
+      await response(owner, itemPath(pending) + '/design-pic', 'PATCH', { designPic: 'Operator Simulasi A' });
+      const transition = { expectedStatus: 'DESAIN', status: 'CETAK' };
+      const [payment, advance] = await Promise.all([
+        response(cashier, paymentPath(pending), 'POST', { method: 'TUNAI', amount: pending.total - downPayment, requestId: 'payment-production' }),
+        response(owner, itemPath(pending) + '/project-status', 'PATCH', transition)
+      ]);
+      assert.equal(payment.paidAmount, pending.total);
+      assert.equal(advance.item.status, 'CETAK');
+      const prepared = await response(owner, orderPath(pending));
+      assert.equal(prepared.items[0].status, 'CETAK');
+      assert.equal(prepared.items[0].stockCommitted, true);
+
+      const mug = master.allProducts.find(row => row.id === 'perf-mug');
+      const mugItems = [{ productId: mug.id, quantity: 3 }];
+      const { items: [prior] } = await response(cashier, '/api/orders/check', 'POST', { items: mugItems, includeItems: true });
+      const price = mug.price + 2000;
+      const [updated, firstCheckout] = await Promise.all([
+        owner.request('/api/products/' + mug.id, 'PUT', { ...mug, price, productEditorVersion: 1 },
+          { 'X-Manna-Record-Version': master.recordVersions['products/' + mug.id] }),
+        create(cashier, fixture.customer, 'checkout-price-race', mugItems)
+      ]);
+      assert.equal(updated.status, 200);
+      assert.ok([prior.subtotal, price * 3].includes(firstCheckout.total));
+      const secondCheckout = await create(cashier, fixture.customer, 'checkout-after-price-race', mugItems);
+      assert.equal(secondCheckout.total, price * 3);
+      assert.equal((await response(owner, orderPath(firstCheckout))).total, firstCheckout.total);
+    })));
+});
+
 
 test('actual split worker loss before and after commit, lost acknowledgement and retry', { skip, timeout: 120000 }, async () => {
   await withRuntimeFixture({ orders: 1000, storage: 'split' }, async (url, fixture) => {

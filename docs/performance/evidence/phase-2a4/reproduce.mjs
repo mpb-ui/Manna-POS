@@ -39,7 +39,7 @@ async function profile() {
 
 async function recovery() {
   return withRuntimeFixture({ ...options, storage: 'split' }, async (sourceUrl, fixture) => {
-    const paid = await withServer(sourceUrl, { storage: 'split' }, async ({ origin }) => {
+    const { paid, stock } = await withServer(sourceUrl, { storage: 'split' }, async ({ origin }) => {
       const owner = await login(origin);
       const { customer } = fixture;
       await check(owner, '/api/customers/' + customer.id + '/deposit', 'POST', {
@@ -49,10 +49,12 @@ async function recovery() {
         customerId: customer.id, customerName: customer.name, phone: customer.phone,
         requestId: 'recover-split-order', confirmed: true, items: basket(1)
       }, 201);
-      return check(owner, '/api/orders/' + draft.id + '/payments', 'POST', {
+      const paid = await check(owner, '/api/orders/' + draft.id + '/payments', 'POST', {
         customerId: customer.id, method: 'QRIS', depositAmount: 2000, amount: draft.total - 2000,
         requestId: 'recover-split-payment'
       });
+      const stock = (await check(owner, '/api/stock-balances')).inventory;
+      return { paid, stock };
     });
     const source = new pg.Pool({ connectionString: sourceUrl });
     const id = 'daily:2099-12-31';
@@ -85,10 +87,11 @@ async function recovery() {
           const receipts = await check(owner, '/api/orders/' + paid.id + '/cash-receipts');
           assert.equal(receipts.length, 1);
           assert.equal(receipts[0].allocatedAmount, paid.total - 2000);
+          assert.deepEqual((await check(owner, '/api/stock-balances')).inventory, stock);
         });
         return { dataset: fixture.config, recordCounts: snapshot.summary, bytes: snapshot.bytes,
           captureMs, restoreMs, actualCheckoutAndSettlement: true, digestMatch: Boolean(compareDigest),
-          cgroupLimitVerified: false };
+          inventoryMatches: true, cgroupLimitVerified: false };
       });
     } finally { await source.end(); }
   });

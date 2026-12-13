@@ -8,4 +8,6 @@ Additional tests verify rollback to the unchanged order, inventory and ledger wh
 
 The Linux browser test runs Nota, Tanda Terima and SPK fallback against both storage modes. A dedicated lifecycle test reproduces the previous round's modal cleanup race without changing assertions or wait budgets. Physical printer devices remain unverified.
 
+Concurrent API tests use two PostgreSQL-backed split instances. They check distinct invoice numbers for separate cashiers using the same request ID, contention for one Deposit balance, payment concurrent with edit, cancellation or customer merge, Stock Scan concurrent with settlement, returns concurrent with production stock commitment, settlement concurrent with production, and Master Data repricing during checkout. The checks reconcile saved invoice totals, cash receipts, ledger movements, balances and stock after the competing requests finish.
+
 See [the report](./phase-2a4.md) for exact commits, CI counts and remaining coverage.

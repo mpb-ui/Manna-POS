@@ -23,7 +23,7 @@ Board visibility, POS visibility, and stock reservation eligibility use separate
 | Interface | Split behavior |
 | --- | --- |
 | `Store.readPosSnapshot`, `readMasterSnapshot` and `readSplitBootstrap` | Select requested core fields, indexed active/reserving orders, and recent stock/audit rows as needed. Preserve visibility of a linked invoice for legacy stock movements. |
-| `Store.readProjectState`, `readProjectOrder` and `readOrderState` | Indexed board and complete target order; order-linked evidence or receipts only when required. Strip large unrelated fields from approval-history projections. |
+| `Store.readProjectState`, `readProjectOrder` and `readOrderState` | Indexed board and complete target order. Fetch linked evidence or receipts when required. Strip large unrelated fields from approval-history projections. |
 | `Store.readCustomerState` and `readRepeatCustomerState` | Resolve aliases with existing logic. Fetch targeted orders and ledger. Retain unlinked/Unicode candidates where necessary for identity or ambiguous phone matches. |
 | `Store.readOrderHistoryState` and `readStockMovementState` | Select candidates by date with a legacy date fallback. Existing JS validation, ordering and pagination remain authoritative. |
 | `Store.readReportState` | Read orders through the as-of cutoff in cursor batches. Retain full item snapshots for sales, discounts, cancellations and in-period PO documents. Older orders retain fields required for status, allocation, category, machine, receivable and receipt history. |
