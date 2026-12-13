@@ -25,7 +25,11 @@ async function profile() {
       const pool = new pg.Pool({ connectionString, max: 1 });
       try {
         const p = await pool.query('EXPLAIN (ANALYZE, BUFFERS, WAL, FORMAT JSON) ' + sql, [fixture.oldestId]);
+        const relations = await pool.query(`SELECT relname,
+          pg_table_size(oid) AS "tableBytes", pg_indexes_size(oid) AS "indexBytes"
+          FROM pg_class WHERE relname IN ('app_state', 'manna_runtime_records') ORDER BY relname`);
         result[storage] = { postgres: fixture.postgres, dataset: fixture.config, storage: fixture.storage,
+          relations: relations.rows,
           plan: p.rows[0]['QUERY PLAN'][0] };
       } finally { await pool.end(); }
     });
@@ -128,7 +132,27 @@ async function paymentCost() {
   return result;
 }
 
-const run = { profile, recovery, 'payment-cost': paymentCost }[options.mode];
-if (!run) throw new Error('Use --mode profile, recovery or payment-cost.');
-const result = await run();
+async function compatibility() {
+  const reference = '737e37de3d43af0f900a921d0a8160cd848422aa';
+  if (!options.reference || execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: options.reference, encoding: 'utf8'
+  }).trim() !== reference) throw new Error('Use --reference with the recorded legacy release checkout.');
+  return withRuntimeFixture({ ...options, storage: 'split' }, async (connectionString, fixture) => {
+    const unavailable = () => assert.fail('An incompatible application accepted split storage.');
+    await assert.rejects(withServer(connectionString, { storage: 'legacy' }, unavailable), /Storage mode does not match/);
+    await assert.rejects(withServer(connectionString, { storage: 'legacy', source: options.reference }, unavailable),
+      /split_core_has_no_record_arrays/);
+    await withServer(connectionString, { storage: 'split' }, async ({ origin }) => {
+      const owner = await login(origin);
+      const oldest = await check(owner, '/api/order-history/' + fixture.oldestId);
+      assert.equal(oldest.id, fixture.oldestId);
+    });
+    return { reference, orders: fixture.counts.orders, postgres: fixture.postgres,
+      currentDefaultRefused: true, legacyReleaseRefused: true, splitContinuedServing: true };
+  });
+}
+
+const modes = { profile, recovery, 'payment-cost': paymentCost, compatibility };
+if (!Object.hasOwn(modes, options.mode)) throw new Error('Use --mode profile, recovery, payment-cost or compatibility.');
+const result = await modes[options.mode]();
 await saveReport('phase-2a4-isolated-' + options.mode, options, { result });

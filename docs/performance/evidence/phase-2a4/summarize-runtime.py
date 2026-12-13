@@ -13,6 +13,7 @@ def timing(operations):
             "errorRate": row["errorRate"], "failureTypes": row["errors"],
             "latencyMs": row.get("measurements", {}).get("elapsedMs"),
             "responseBytes": row.get("measurements", {}).get("responseBytes"),
+            "queueMs": row.get("measurements", {}).get("queueMs"),
         }
         for name, row in operations.items()
     }
@@ -74,6 +75,10 @@ def summarize(archive, layout):
                        for before, after in zip(counters, counters[1:])]
         db["tempCounterReset"] = any(delta < 0 for delta in temp_deltas)
         db["observedTempBytes"] = sum(temp_deltas) if not db["tempCounterReset"] else None
+        for field, key in [("blks_read", "observedBlocksRead"), ("blks_hit", "observedBufferHits"),
+                           ("tup_updated", "observedRowsUpdated")]:
+            delta = int(counters[-1][field]) - int(counters[0][field])
+            db[key] = delta if delta >= 0 and not db["tempCounterReset"] else None
         if counters[0].get("cpuUsec") is not None and counters[-1].get("cpuUsec") is not None:
             db["observedCpuUsec"] = counters[-1]["cpuUsec"] - counters[0]["cpuUsec"]
     warm = {}

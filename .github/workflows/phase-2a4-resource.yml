@@ -11,24 +11,26 @@ permissions:
 
 jobs:
   high-history:
-    name: 100000 orders / app 1 GiB and ${{ matrix.cpu }} vCPU
+    name: ${{ matrix.orders }} orders / app ${{ matrix.memory }} MiB and ${{ matrix.cpu }} vCPU
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { cpu: '0.5', profile: memory }
-          - { cpu: '1', profile: memory-cpu }
+          - { orders: '50000', memory: '1024', cpu: '0.5', profile: '50k-1024-05' }
+          - { orders: '50000', memory: '1024', cpu: '1', profile: '50k-1024-1' }
+          - { orders: '10000', memory: '2048', cpu: '1', profile: '10k-2048-1' }
+          - { orders: '100000', memory: '2048', cpu: '1', profile: '100k-2048-1' }
     env:
       MANNA_PERF_ISOLATED: '1'
       PERF_DATABASE_URL: postgresql://manna_perf:synthetic-runtime-only@127.0.0.1:55434/manna_perf_admin
-      RUNTIME_ORDERS: '100000'
+      RUNTIME_ORDERS: ${{ matrix.orders }}
       RUNTIME_PG_PROFILE: wide
-      RUNTIME_SECONDS: '120'
+      RUNTIME_SECONDS: '380'
       RUNTIME_ACTIVE: '96'
       RUNTIME_INTERVAL: '18'
-      RUNTIME_APP_MEMORY: '1024'
+      RUNTIME_APP_MEMORY: ${{ matrix.memory }}
       RUNTIME_APP_CPU: ${{ matrix.cpu }}
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +45,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: split-http-100000-app-${{ matrix.profile }}
+          name: split-resource-${{ matrix.profile }}
           path: ${{ runner.temp }}/split-runtime
           retention-days: 90

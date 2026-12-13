@@ -27,7 +27,7 @@ Penyimpanan terpisah sudah dipasang di server Manna POS untuk pengujian sintetis
 
 ## Kapasitas dan keputusan sementara
 
-Fase ini menurunkan waktu kasir dan kebutuhan RAM pada aktivitas rutin yang diuji. Pada 25.000 histori, 474 operasi selesai dengan aplikasi 512 MiB dan PostgreSQL 4 GiB. Peak aplikasi 356,9 MiB dan peak database sekitar 1,18 GiB. Profil database 1 GiB mencapai batas. Di 100.000, aplikasi 512 MiB kehabisan memori saat laporan berjalan. Soak 25.000 dan pengujian RAM aplikasi 1 GiB masih berjalan.
+Fase ini menurunkan waktu kasir dan kebutuhan RAM pada aktivitas rutin yang diuji. Pada 25.000 histori, 474 operasi selesai dengan aplikasi 512 MiB dan PostgreSQL 4 GiB. Peak aplikasi 356,9 MiB dan peak database sekitar 1,18 GiB. Profil database 1 GiB mencapai batas. Pada 50.000, seluruh operasi pendek selesai di 512 MiB dengan headroom 16,2 MiB. Pada 100.000, aplikasi 512 MiB kehabisan memori saat laporan berjalan. Headroom kedua profil aplikasi 1 GiB berada di bawah target. Soak 25.000 dan pengujian profil yang lebih besar masih berjalan.
 
 **No-Go sementara untuk migration engineering.** Split storage adalah arah arsitektur yang didukung hasil sementara. Kapasitas produksi, printer fisik, dan rollback lintas format masih perlu bukti. Migrasi serta deployment production berstatus **Not Authorized**.
 

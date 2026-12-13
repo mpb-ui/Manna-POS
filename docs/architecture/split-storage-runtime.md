@@ -59,7 +59,7 @@ The bounded POS snapshot cache uses core row metadata and group revisions, inclu
 | Existing Legacy app | Legacy | Supported. |
 | Updated default | Legacy or memory development | Supported through existing adapter. |
 | Updated explicit split | Prepared synthetic PostgreSQL | Requires loopback URL, isolated flag, dedicated role/database, valid layout and fully normalized marker. |
-| Legacy runtime | Split | Refused by the new runtime marker check, or rejected by the split core constraint on old seed inserts. |
+| Recorded legacy release `737e37d` | Split | Split core constraint rejects its bootstrap seed insert in an isolated rehearsal. |
 | Split runtime | Production, legacy, unprepared or incompatible | Fails startup. |
 
 V1 reader/export keeps its size limit. Synthetic snapshots capture order, Deposit, receipts, stock, returns, permissions, security audit, barcode and revisions. Restore requires a fresh split target and preserves positions. Active sessions are re-established after recovery. Durable production key management, restartable archival, migration before-images, and notification delivery recovery need a separate rehearsal.

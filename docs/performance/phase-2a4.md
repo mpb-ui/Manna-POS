@@ -48,6 +48,7 @@ Sukses, gagal, dan terlewat dihitung di window mixed. Peak/late di bawah memakai
 | 20.000 · 1 GiB / 0,5 | Failed, app OOM, DB OOM · 19 / 90 / 43 | Success · 155 / 0 / 0 | 512,0 / — / 1.024,0 | 303,8 / 247,5 / 697,5 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16649538595) |
 | 25.000 · 1 GiB / 0,5 | Incomplete, DB OOM · — | Success · 474 / 0 / 0 | — / — / 1.024,0 | 348,9 / 276,9 / 1.024,0 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16650395565) |
 | 25.000 · 4 GiB / 1 | Failed, app OOM, DB OOM · 59 / 284 / 128 | Success · 474 / 0 / 0 | 511,9 / — / 4.096,0 | 356,9 / 279,6 / 1.203,6 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16649868524) |
+| 50.000 · 4 GiB / 1 | Failed, app OOM, DB OOM · 15 / 94 / 43 | Success · 155 / 0 / 0 | 447,4 / — / 4.096,0 | 495,8 / 454,5 / 1.548,2 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16650528692) |
 | 100.000 · 4 GiB / 1 | Incomplete · — | Failed, app OOM · 47 / 74 / 31 | — / — / 3.299,1 | 509,3 / — / 2.063,5 | [ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16650566873) |
 
 Kandidat PostgreSQL 256 MiB menyelesaikan 10.000 dengan peak database sama dengan batas hard. Cart p95 607,4 ms, bootstrap 993,5 ms, payment 2.089,4 ms, dan PIC 1.794,3 ms melampaui ambang. Profil database 1 GiB menuntaskan 25.000, dengan peak mencapai 1.024 MiB dan PIC p95 masih 1.475,6 ms.
@@ -92,6 +93,8 @@ Pada ronde pertama, split `d2336b7c86e82c5e548e319763898b76f8fc2dde` gagal pada 
 
 `EXPLAIN ANALYZE` satu lookup order ID pada database lokal dengan 10.000 histori menjelaskan perbedaan pekerjaan query. Ekspansi array lama memakai nested loop dan 107,196 ms. Split memakai indeks record ID dan 0,035 ms. Ini satu pengukuran query diagnostik pada fixture sintesis, tanpa cgroup aplikasi. [Plans](./evidence/phase-2a4/manna24-plans-final.json)
 
+Pengulangan diagnostik mencatat 94,707 ms dan 0,027 ms. Pada fixture tersebut, `manna_runtime_records` memakai 28,00 MiB tabel dan 8,59 MiB indeks. `app_state` legacy memakai 8,51 MiB tabel, dan core split 0,41 MiB tabel. Ukuran PostgreSQL tersebut mengukur relasi fisik, termasuk alokasi/TOAST sesuai fungsi `pg_table_size`. [Relasi dan plan](./evidence/phase-2a4/manna24-profile-costs.json)
+
 Pada 1.000 histori, delta WAL selama sampel mixed turun dari 69,1 ke 11,6 MiB, temp writes dari 651,6 ke 0 MiB, dan waiter yang terlihat dari 1 ke 0. Ukuran DB sesudah seed justru bertambah dari 9,62 ke 13,04 MiB, termasuk baris dan indeks. WAL adalah selisih LSN sepanjang window yang juga memuat snapshot, login dan aktivitas lain. Nilai ini tidak bisa digunakan sebagai WAL per transaksi individual. Ukuran fisik database mencakup tabel dan indeks fixture. Core JSONB terpisah tercatat 57.756 byte pada fixture yang sama. [Agregat runtime](./evidence/phase-2a4/runtime-round-2.json)
 
 Pengujian lima pembayaran tunai berurutan pada 10.000 histori mencatat median WAL sekitar 8,45 MiB pada legacy dan 0,095 MiB pada split. p50 HTTP masing-masing 2.306 dan 130 ms, dengan p50 `db_mutation` 2.270 dan 91 ms. LSN diambil sebelum dan sesudah tiap request dalam cluster khusus. Hasil mencakup pekerjaan yang terjadi di window request, termasuk aktivitas PostgreSQL yang kebetulan berjalan. Pengujian diagnostik ini tanpa batas container yang terverifikasi dan tidak digabungkan ke hasil mixed. [Sampel pembayaran](./evidence/phase-2a4/manna24-payment-cost.json)
@@ -99,6 +102,24 @@ Pengujian lima pembayaran tunai berurutan pada 10.000 histori mencatat median WA
 Shared lock masih membatasi write yang overlap. Metrik `lock_wait` mengukur SELECT pengunci, dan `locked_work` mengukur kerja setelah lock hingga COMMIT dikirim. Poll `pg_stat_activity` dapat melewatkan antrean singkat. Cache quote melakukan 24 hit dari 50 read dan 24 fill pada 1.000 dalam mixed. Cache bootstrap melakukan 20 fill pada 20 read karena jadwal memicu perubahan yang relevan. Perbaikan di workload ini tidak mengandalkan bootstrap selalu warm.
 
 Pada pengulangan 100.000, legacy ditolak PostgreSQL dengan `54000` saat penyiapan fixture. Split berhasil menerima traffic, lalu mencapai OOM 45,7 detik setelah mixed dimulai. Satu report sudah berjalan sekitar 25 detik saat HTTP terputus. Heap sampel terakhir sekitar 202 MiB, dan peak cgroup teramati 509,3 MiB sebelum kernel kill. PostgreSQL tetap di bawah limit dengan peak 2.063,5 MiB. Hal ini membatasi klaim kapasitas aplikasi 512 MiB, meskipun p50 beberapa transaksi awal lebih rendah dan database mempertahankan headroom. Selektivitas report mengurangi alokasi awal. Jumlah objek historis dan kerja rekap masih tumbuh dengan rentang yang dihitung. Uji sensitif app 1 GiB memakai PostgreSQL 4 GiB yang sama. [Trace 100.000](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16650566873)
+
+Pada 50.000, seluruh 155 operasi selesai dalam mixed 120 detik, dengan peak aplikasi 495,8 MiB, late median 454,5 MiB dan headroom peak 16,2 MiB. Cart p95 1.087 ms dan bootstrap p95 984 ms melampaui target. Report p50 12,39 s dan backup p50 5,51 s masing-masing hanya dua sampel. Hasil tersebut memverifikasi operasi dan integritas pada window itu, dengan kapasitas berkelanjutan yang belum terbukti. [Trace 50.000](https://github.com/mpb-ui/Manna-POS/actions/runs/49051506808/artifacts/16650528692)
+
+<!-- Resource sensitivity -->
+
+## Sensitivitas RAM dan CPU aplikasi
+
+Profil 100.000 memakai PostgreSQL 4 GiB/1 vCPU, 96 job aktif dan jadwal mixed 120 detik yang sama. Tambahan RAM memungkinkan kedua profil 1 GiB menyelesaikan workload. Tambahan CPU menurunkan tail latency. Keduanya melewati target aplikasi untuk peak 80% dan steady 70%.
+
+| RAM/CPU aplikasi | S/G/T | App peak / late (MiB) | PG peak (MiB) | Cart / POS bootstrap p95 (ms) | Report p50 (s) | Hasil |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 512 MiB / 0,5 | 47 / 74 / 31 | 509,3 / — | 2.063,5 | — / — | — | Failed, app OOM |
+| 1 GiB / 0,5 | 155 / 0 / 0 | 916,6 / 734,1 | 2.534,8 | 1.484 / 1.692 | 17,03 | Workload selesai. Headroom dan p95 tidak memenuhi target |
+| 1 GiB / 1 | 155 / 0 / 0 | 985,9 / 809,3 | 2.361,3 | 302 / 378 | 7,90 | Workload selesai. Headroom tidak memenuhi target |
+
+Pada 100.000, jumlah customer naik bersama histori menjadi 14.286. Core tetap memuat profil customer yang digunakan untuk resolusi alias, sedangkan invoice dan ledger memakai record terindeks. Perubahan p95 lintas skala belum memisahkan pengaruh jumlah customer dan histori. Tahap lanjut menguji 50.000 pada dua CPU dan 10.000/100.000 dengan konfigurasi 2 GiB/1 vCPU yang sama. [Resource run](https://github.com/mpb-ui/Manna-POS/actions/runs/49054418740) · [Agregat](./evidence/phase-2a4/runtime-app-sensitivity.json)
+
+<!-- End sensitivity -->
 
 <!-- Soak results -->
 
@@ -133,7 +154,7 @@ Versi harness parity sebelumnya membandingkan tanggal cetak yang dibuat pada men
 
 <!-- Opt-in validation -->
 
-Suite opt-in lokal dengan database terpisah per fixture sedang berjalan. Hasil resmi di atas telah diverifikasi pada checkout implementasi dan test yang tercantum.
+Suite opt-in lokal dengan Node 26.15, Chromium 158, PostgreSQL 18.7 dan database terpisah per URL fixture lulus 682 test, 0 failed, dan 1 skip. Satu skip adalah restart service Docker yang lulus di Actions. Suite tersebut menjalankan pengujian database dan browser yang dilewati oleh job Node standar, termasuk perbandingan laporan/CSV/cetak dan rehearsal rollback legacy ke checkout Phase 2A.2. [Hasil opt-in](./evidence/phase-2a4/ci-opt-in.json)
 
 <!-- End opt-in validation -->
 
@@ -141,7 +162,7 @@ Suite opt-in lokal dengan database terpisah per fixture sedang berjalan. Hasil r
 
 Report rentang luas, histori customer dengan banyak transaksi, daftar tanpa filter, dan peralihan periode inventaris masih membutuhkan bagian histori yang besar. Customer dan ledger tumbuh bersama data sintetis. Ukuran aktivitas, PO attachment dan blob di produksi belum diketahui, sehingga fixture tidak membuktikan efek R2. Layout split menjaga satu sumber tiap record, namun core lock dan write amplification backup memerlukan pemantauan pada skala lebih besar. Tidak ada estimasi poin kapasitas di luar workload terukur.
 
-Rollback untuk kode yang tetap memakai schema legacy dapat menggunakan revert commit sesuai rencana rilis, setelah memverifikasi schema dan backup. Biner legacy tidak dapat membaca layout split. Pemulihan setelah split menerima write memerlukan restore terverifikasi atau konversi balik yang menjaga seluruh commit; prosedur engineering tersebut belum disetujui. [Rollback gates](../architecture/split-storage-migration-readiness.md)
+Rollback untuk kode yang memakai schema legacy dapat menggunakan revert commit sesuai rencana rilis, setelah memverifikasi schema dan backup. Rehearsal dengan 1.096 order sintetis membuktikan aplikasi default terkini dan rilis tercatat `737e37d` sama-sama menolak layout split. Server split kemudian membuka kembali dan melayani nota lama. Pemulihan setelah split menerima write memerlukan restore terverifikasi atau konversi balik yang menjaga seluruh commit. [Uji kompatibilitas](./evidence/phase-2a4/manna24-compatibility.json) · [Rollback gates](../architecture/split-storage-migration-readiness.md)
 
 <!-- Decision -->
 
