@@ -1,0 +1,2862 @@
+{
+  "base": "57213d67f2c8192bf66363055e1dc80ef65773a1",
+  "runtimeAndHarnessCommit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+  "finalEvidenceRun": 49083898351,
+  "securityRun": 49083898356,
+  "postgresLimit": {
+    "bytes": 4294967296,
+    "vCPU": 1,
+    "sampleIntervalMs": 500
+  },
+  "applicationAndOperatorMemoryLimit": null,
+  "cases": {
+    "1000-offline": {
+      "artifact": 16663930692,
+      "measuredAt": "2026-12-13T07:51:05.328Z",
+      "node": "v26.15.0",
+      "commit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+      "fixture": {
+        "configuration": {
+          "orders": 1000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 1096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 143,
+          "movements": 973,
+          "audit": 1088,
+          "payments": 1197
+        },
+        "storage": {
+          "mode": "legacy",
+          "databaseBytes": 10139327,
+          "coreStoredBytes": 930925
+        },
+        "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+      },
+      "status": "Passed",
+      "steps": {
+        "preflight": {
+          "status": "Passed",
+          "ms": 289
+        },
+        "legacyReadiness": {
+          "status": "Passed",
+          "ms": 68
+        },
+        "install": {
+          "status": "Passed",
+          "ms": 311
+        },
+        "snapshot": {
+          "status": "Passed",
+          "ms": 397
+        },
+        "backfill": {
+          "status": "Passed",
+          "ms": 115
+        },
+        "replay": {
+          "status": "Passed",
+          "ms": 9
+        },
+        "fence": {
+          "status": "Passed",
+          "ms": 8
+        },
+        "finalReplay": {
+          "status": "Passed",
+          "ms": 8
+        },
+        "cutover": {
+          "status": "Passed",
+          "ms": 726
+        },
+        "openAuthority": {
+          "status": "Passed",
+          "ms": 78
+        },
+        "splitStartup": {
+          "status": "Passed",
+          "ms": 415
+        },
+        "splitSmoke": {
+          "status": "Passed",
+          "ms": 333
+        }
+      },
+      "postgresPeakSampleBytes": 203042816,
+      "postgresSampleCount": 11,
+      "postgresCPUUsec": 2706759,
+      "applicationPeakSampleRSSBytes": 202874880,
+      "operatorPeakSampleRSSBytes": 198717440,
+      "oom": false,
+      "containerRestarts": 0,
+      "memoryPeaksByPhaseBytes": {
+        "setup": {
+          "samples": 2,
+          "appRSS": 0,
+          "operatorRSS": 148779008,
+          "heapUsed": 26425112,
+          "external": 5390330
+        },
+        "preflight": {
+          "samples": 5,
+          "appRSS": 150753280,
+          "operatorRSS": 196489216,
+          "heapUsed": 40584000,
+          "external": 13289770
+        },
+        "install": {
+          "samples": 1,
+          "appRSS": 178872320,
+          "operatorRSS": 196751360,
+          "heapUsed": 41055440,
+          "external": 13302371
+        },
+        "snapshot": {
+          "samples": 2,
+          "appRSS": 178872320,
+          "operatorRSS": 196882432,
+          "heapUsed": 42017216,
+          "external": 13468565
+        },
+        "cutover": {
+          "samples": 3,
+          "appRSS": 0,
+          "operatorRSS": 198717440,
+          "heapUsed": 44703952,
+          "external": 13581661
+        },
+        "openAuthority": {
+          "samples": 3,
+          "appRSS": 129294336,
+          "operatorRSS": 194433024,
+          "heapUsed": 20190512,
+          "external": 6526203
+        },
+        "splitSmoke": {
+          "samples": 1,
+          "appRSS": 202874880,
+          "operatorRSS": 194564096,
+          "heapUsed": 16490840,
+          "external": 5008482
+        }
+      },
+      "downtime": {
+        "fenceRequestToDBOpenMs": 1665,
+        "fenceDrainedToDBOpenMs": 825,
+        "fenceRequestToFirstCompletedSplitCycleMs": 2528,
+        "lastLegacyAckToFirstCompletedSplitCycleMs": null
+      },
+      "requestsSummary": {
+        "legacy-readiness/historical-invoice": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 67.564,
+            "p50": 67.564,
+            "p95": null,
+            "p99": null,
+            "max": 67.564
+          }
+        },
+        "split/cart": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 163.642,
+            "p50": 163.642,
+            "p95": null,
+            "p99": null,
+            "max": 163.642
+          }
+        },
+        "split/bootstrap": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 181.133,
+            "p50": 181.133,
+            "p95": null,
+            "p99": null,
+            "max": 181.133
+          }
+        },
+        "split/create": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 61.986,
+            "p50": 61.986,
+            "p95": null,
+            "p99": null,
+            "max": 61.986
+          }
+        },
+        "split/payment": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 71.721,
+            "p50": 71.721,
+            "p95": null,
+            "p99": null,
+            "max": 71.721
+          }
+        }
+      },
+      "migrationIO": {
+        "walBytes": 15845480,
+        "temporaryBytes": 14697490,
+        "databaseGrowthBytes": 15507456,
+        "deadlocks": 0
+      },
+      "backfill": {
+        "batches": 7,
+        "processedRecords": 3221,
+        "processedBytes": 4391731
+      },
+      "replay": {
+        "transactions": 0,
+        "deltaEntries": 0
+      },
+      "before": {
+        "lsn": "0/21F2AA0",
+        "databaseBytes": "10139327",
+        "temporaryBytes": "0",
+        "temporaryFiles": "0",
+        "deadlocks": "0",
+        "databaseSessions": "3",
+        "appStateBytes": "1343488",
+        "appStateToastBytes": "1318912",
+        "localTempFreeBytes": 91734233088
+      },
+      "after": {
+        "lsn": "0/310F308",
+        "databaseBytes": "25646783",
+        "temporaryBytes": "14697490",
+        "temporaryFiles": "3",
+        "deadlocks": "0",
+        "databaseSessions": "23",
+        "appStateBytes": "2367488",
+        "appStateToastBytes": "2342912",
+        "localTempFreeBytes": 91701944320
+      }
+    },
+    "1000-online": {
+      "artifact": 16663541919,
+      "measuredAt": "2026-12-13T07:51:20.028Z",
+      "node": "v26.15.0",
+      "commit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+      "fixture": {
+        "configuration": {
+          "orders": 1000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 1096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 143,
+          "movements": 973,
+          "audit": 1088,
+          "payments": 1197
+        },
+        "storage": {
+          "mode": "legacy",
+          "databaseBytes": 10139327,
+          "coreStoredBytes": 930925
+        },
+        "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+      },
+      "status": "Passed",
+      "steps": {
+        "preflight": {
+          "status": "Passed",
+          "ms": 306
+        },
+        "legacy": {
+          "status": "Passed",
+          "ms": 1675
+        },
+        "install": {
+          "status": "Passed",
+          "ms": 325
+        },
+        "capture": {
+          "status": "Passed",
+          "ms": 2046
+        },
+        "snapshot": {
+          "status": "Passed",
+          "ms": 432
+        },
+        "backfill": {
+          "status": "Passed",
+          "ms": 2146
+        },
+        "replay": {
+          "status": "Passed",
+          "ms": 2151
+        },
+        "fence": {
+          "status": "Passed",
+          "ms": 9
+        },
+        "finalReplay": {
+          "status": "Passed",
+          "ms": 342
+        },
+        "cutover": {
+          "status": "Passed",
+          "ms": 685
+        },
+        "openAuthority": {
+          "status": "Passed",
+          "ms": 87
+        },
+        "splitStartup": {
+          "status": "Passed",
+          "ms": 418
+        },
+        "splitSmoke": {
+          "status": "Passed",
+          "ms": 359
+        }
+      },
+      "postgresPeakSampleBytes": 493838336,
+      "postgresSampleCount": 28,
+      "postgresCPUUsec": 9706658,
+      "applicationPeakSampleRSSBytes": 338386944,
+      "operatorPeakSampleRSSBytes": 199344128,
+      "oom": false,
+      "containerRestarts": 0,
+      "memoryPeaksByPhaseBytes": {
+        "setup": {
+          "samples": 3,
+          "appRSS": 0,
+          "operatorRSS": 156520448,
+          "heapUsed": 29382272,
+          "external": 10709224
+        },
+        "preflight": {
+          "samples": 5,
+          "appRSS": 152662016,
+          "operatorRSS": 198754304,
+          "heapUsed": 43413984,
+          "external": 15762784
+        },
+        "legacy": {
+          "samples": 7,
+          "appRSS": 269557760,
+          "operatorRSS": 198459392,
+          "heapUsed": 16058552,
+          "external": 5024948
+        },
+        "install": {
+          "samples": 1,
+          "appRSS": 269598720,
+          "operatorRSS": 198459392,
+          "heapUsed": 16328728,
+          "external": 5095419
+        },
+        "capture": {
+          "samples": 8,
+          "appRSS": 306434048,
+          "operatorRSS": 198721536,
+          "heapUsed": 26711448,
+          "external": 21335004
+        },
+        "snapshot": {
+          "samples": 2,
+          "appRSS": 303886336,
+          "operatorRSS": 198561792,
+          "heapUsed": 15250616,
+          "external": 5100880
+        },
+        "backfill": {
+          "samples": 8,
+          "appRSS": 336797696,
+          "operatorRSS": 199020544,
+          "heapUsed": 27127752,
+          "external": 21352662
+        },
+        "replay": {
+          "samples": 9,
+          "appRSS": 338386944,
+          "operatorRSS": 199151616,
+          "heapUsed": 20880952,
+          "external": 17306421
+        },
+        "finalReplay": {
+          "samples": 1,
+          "appRSS": 338386944,
+          "operatorRSS": 199151616,
+          "heapUsed": 15432624,
+          "external": 5025153
+        },
+        "cutover": {
+          "samples": 3,
+          "appRSS": 0,
+          "operatorRSS": 199344128,
+          "heapUsed": 16480192,
+          "external": 5109692
+        },
+        "openAuthority": {
+          "samples": 3,
+          "appRSS": 130478080,
+          "operatorRSS": 199344128,
+          "heapUsed": 20374384,
+          "external": 6713892
+        },
+        "splitSmoke": {
+          "samples": 1,
+          "appRSS": 209612800,
+          "operatorRSS": 192626688,
+          "heapUsed": 20918792,
+          "external": 18105660
+        }
+      },
+      "downtime": {
+        "fenceRequestToDBOpenMs": 1148,
+        "fenceDrainedToDBOpenMs": 1139,
+        "fenceRequestToFirstCompletedSplitCycleMs": 2048,
+        "lastLegacyAckToFirstCompletedSplitCycleMs": 2058
+      },
+      "requestsSummary": {
+        "legacy/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 167.713,
+            "p50": 167.713,
+            "p95": null,
+            "p99": null,
+            "max": 190.711
+          }
+        },
+        "legacy/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 182.714,
+            "p50": 182.714,
+            "p95": null,
+            "p99": null,
+            "max": 213.846
+          }
+        },
+        "legacy/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 290.303,
+            "p50": 290.303,
+            "p95": null,
+            "p99": null,
+            "max": 313.668
+          }
+        },
+        "legacy/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 314.067,
+            "p50": 314.067,
+            "p95": null,
+            "p99": null,
+            "max": 358.579
+          }
+        },
+        "capture/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 136.37,
+            "p50": 136.37,
+            "p95": null,
+            "p99": null,
+            "max": 145.912
+          }
+        },
+        "capture/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 137.908,
+            "p50": 137.908,
+            "p95": null,
+            "p99": null,
+            "max": 146.93
+          }
+        },
+        "capture/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 444.715,
+            "p50": 444.715,
+            "p95": null,
+            "p99": null,
+            "max": 523.873
+          }
+        },
+        "capture/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 383.983,
+            "p50": 383.983,
+            "p95": null,
+            "p99": null,
+            "max": 387.707
+          }
+        },
+        "backfill/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 128.486,
+            "p50": 128.486,
+            "p95": null,
+            "p99": null,
+            "max": 142.943
+          }
+        },
+        "backfill/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 129.692,
+            "p50": 129.692,
+            "p95": null,
+            "p99": null,
+            "max": 144.162
+          }
+        },
+        "backfill/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 450.977,
+            "p50": 450.977,
+            "p95": null,
+            "p99": null,
+            "max": 529.866
+          }
+        },
+        "backfill/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 414.513,
+            "p50": 414.513,
+            "p95": null,
+            "p99": null,
+            "max": 455.942
+          }
+        },
+        "replay/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 133.601,
+            "p50": 133.601,
+            "p95": null,
+            "p99": null,
+            "max": 172.448
+          }
+        },
+        "replay/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 134.302,
+            "p50": 134.302,
+            "p95": null,
+            "p99": null,
+            "max": 173.318
+          }
+        },
+        "replay/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 423.632,
+            "p50": 423.632,
+            "p95": null,
+            "p99": null,
+            "max": 553.321
+          }
+        },
+        "replay/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 419.73,
+            "p50": 419.73,
+            "p95": null,
+            "p99": null,
+            "max": 425.483
+          }
+        },
+        "split/cart": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 68.1,
+            "p50": 68.1,
+            "p95": null,
+            "p99": null,
+            "max": 68.1
+          }
+        },
+        "split/bootstrap": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 205.475,
+            "p50": 205.475,
+            "p95": null,
+            "p99": null,
+            "max": 205.475
+          }
+        },
+        "split/create": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 60.708,
+            "p50": 60.708,
+            "p95": null,
+            "p99": null,
+            "max": 60.708
+          }
+        },
+        "split/payment": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 73.826,
+            "p50": 73.826,
+            "p95": null,
+            "p99": null,
+            "max": 73.826
+          }
+        }
+      },
+      "migrationIO": {
+        "walBytes": 75929584,
+        "temporaryBytes": 441543058,
+        "databaseGrowthBytes": 69705728,
+        "deadlocks": 0
+      },
+      "stageResources": {
+        "legacy": {
+          "walBytes": 4110416,
+          "temporaryBytes": 38867085,
+          "databaseGrowthBytes": 3883008,
+          "deadlocks": 0
+        },
+        "capture": {
+          "walBytes": 12799736,
+          "temporaryBytes": 87140827,
+          "databaseGrowthBytes": 12353536,
+          "deadlocks": 0
+        },
+        "backfill": {
+          "walBytes": 16151152,
+          "temporaryBytes": 188997967,
+          "databaseGrowthBytes": 15605760,
+          "deadlocks": 0
+        },
+        "replay": {
+          "walBytes": 21493088,
+          "temporaryBytes": 63216265,
+          "databaseGrowthBytes": 19103744,
+          "deadlocks": 0
+        }
+      },
+      "backfill": {
+        "batches": 7,
+        "processedRecords": 3257,
+        "processedBytes": 4418849
+      },
+      "replay": {
+        "transactions": 8,
+        "deltaEntries": 17308
+      },
+      "before": {
+        "lsn": "0/21F2AC0",
+        "databaseBytes": "10139327",
+        "temporaryBytes": "0",
+        "temporaryFiles": "0",
+        "deadlocks": "0",
+        "databaseSessions": "3",
+        "appStateBytes": "1343488",
+        "appStateToastBytes": "1318912",
+        "localTempFreeBytes": 91734560768
+      },
+      "after": {
+        "lsn": "0/6A5C2B0",
+        "databaseBytes": "79845055",
+        "temporaryBytes": "441543058",
+        "temporaryFiles": "91",
+        "deadlocks": "0",
+        "databaseSessions": "31",
+        "appStateBytes": "18006016",
+        "appStateToastBytes": "17981440",
+        "localTempFreeBytes": 91597737984
+      }
+    },
+    "5000-online": {
+      "artifact": 16663397492,
+      "measuredAt": "2026-12-13T07:51:56.970Z",
+      "node": "v26.15.0",
+      "commit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+      "fixture": {
+        "configuration": {
+          "orders": 5000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 5096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 715,
+          "movements": 4898,
+          "audit": 5088,
+          "payments": 5564
+        },
+        "storage": {
+          "mode": "legacy",
+          "databaseBytes": 13522623,
+          "coreStoredBytes": 4192357
+        },
+        "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+      },
+      "status": "Passed",
+      "steps": {
+        "preflight": {
+          "status": "Passed",
+          "ms": 1611
+        },
+        "legacy": {
+          "status": "Passed",
+          "ms": 6661
+        },
+        "install": {
+          "status": "Passed",
+          "ms": 1592
+        },
+        "capture": {
+          "status": "Passed",
+          "ms": 9399
+        },
+        "snapshot": {
+          "status": "Passed",
+          "ms": 2305
+        },
+        "backfill": {
+          "status": "Passed",
+          "ms": 10403
+        },
+        "replay": {
+          "status": "Passed",
+          "ms": 10664
+        },
+        "fence": {
+          "status": "Passed",
+          "ms": 11
+        },
+        "finalReplay": {
+          "status": "Passed",
+          "ms": 1094
+        },
+        "cutover": {
+          "status": "Passed",
+          "ms": 3779
+        },
+        "openAuthority": {
+          "status": "Passed",
+          "ms": 265
+        },
+        "splitStartup": {
+          "status": "Passed",
+          "ms": 1076
+        },
+        "splitSmoke": {
+          "status": "Passed",
+          "ms": 1045
+        }
+      },
+      "postgresPeakSampleBytes": 1928265728,
+      "postgresSampleCount": 111,
+      "postgresCPUUsec": 47218699,
+      "applicationPeakSampleRSSBytes": 398225408,
+      "operatorPeakSampleRSSBytes": 392646656,
+      "oom": false,
+      "containerRestarts": 0,
+      "memoryPeaksByPhaseBytes": {
+        "setup": {
+          "samples": 5,
+          "appRSS": 0,
+          "operatorRSS": 385536000,
+          "heapUsed": 74259536,
+          "external": 40279068
+        },
+        "preflight": {
+          "samples": 17,
+          "appRSS": 196964352,
+          "operatorRSS": 392351744,
+          "heapUsed": 78705432,
+          "external": 40378437
+        },
+        "legacy": {
+          "samples": 26,
+          "appRSS": 345157632,
+          "operatorRSS": 392646656,
+          "heapUsed": 79119328,
+          "external": 53468113
+        },
+        "install": {
+          "samples": 7,
+          "appRSS": 308862976,
+          "operatorRSS": 392413184,
+          "heapUsed": 37314128,
+          "external": 21117474
+        },
+        "capture": {
+          "samples": 37,
+          "appRSS": 385085440,
+          "operatorRSS": 392544256,
+          "heapUsed": 37988976,
+          "external": 55770500
+        },
+        "snapshot": {
+          "samples": 9,
+          "appRSS": 322281472,
+          "operatorRSS": 364142592,
+          "heapUsed": 36061672,
+          "external": 53590268
+        },
+        "backfill": {
+          "samples": 42,
+          "appRSS": 398225408,
+          "operatorRSS": 364531712,
+          "heapUsed": 39555248,
+          "external": 56500160
+        },
+        "replay": {
+          "samples": 42,
+          "appRSS": 384827392,
+          "operatorRSS": 368721920,
+          "heapUsed": 36028512,
+          "external": 21121128
+        },
+        "finalReplay": {
+          "samples": 5,
+          "appRSS": 353103872,
+          "operatorRSS": 363573248,
+          "heapUsed": 36186000,
+          "external": 21110233
+        },
+        "cutover": {
+          "samples": 15,
+          "appRSS": 0,
+          "operatorRSS": 363704320,
+          "heapUsed": 36901312,
+          "external": 21127369
+        },
+        "openAuthority": {
+          "samples": 6,
+          "appRSS": 140288000,
+          "operatorRSS": 288342016,
+          "heapUsed": 17423448,
+          "external": 6395467
+        },
+        "splitSmoke": {
+          "samples": 5,
+          "appRSS": 286105600,
+          "operatorRSS": 338935808,
+          "heapUsed": 35833056,
+          "external": 20981029
+        }
+      },
+      "downtime": {
+        "fenceRequestToDBOpenMs": 5182,
+        "fenceDrainedToDBOpenMs": 5172,
+        "fenceRequestToFirstCompletedSplitCycleMs": 7454,
+        "lastLegacyAckToFirstCompletedSplitCycleMs": 7467
+      },
+      "requestsSummary": {
+        "legacy/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 209.372,
+            "p50": 209.372,
+            "p95": null,
+            "p99": null,
+            "max": 294.348
+          }
+        },
+        "legacy/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 868.832,
+            "p50": 868.832,
+            "p95": null,
+            "p99": null,
+            "max": 949.955
+          }
+        },
+        "legacy/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1108.074,
+            "p50": 1108.074,
+            "p95": null,
+            "p99": null,
+            "max": 1305.761
+          }
+        },
+        "legacy/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1208.483,
+            "p50": 1208.483,
+            "p95": null,
+            "p99": null,
+            "max": 1213.608
+          }
+        },
+        "capture/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 195.286,
+            "p50": 195.286,
+            "p95": null,
+            "p99": null,
+            "max": 794.704
+          }
+        },
+        "capture/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 832.446,
+            "p50": 832.446,
+            "p95": null,
+            "p99": null,
+            "max": 962.221
+          }
+        },
+        "capture/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1962.441,
+            "p50": 1962.441,
+            "p95": null,
+            "p99": null,
+            "max": 2176.005
+          }
+        },
+        "capture/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1702.399,
+            "p50": 1702.399,
+            "p95": null,
+            "p99": null,
+            "max": 1729.303
+          }
+        },
+        "backfill/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 286.043,
+            "p50": 286.043,
+            "p95": null,
+            "p99": null,
+            "max": 305.574
+          }
+        },
+        "backfill/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 940.763,
+            "p50": 940.763,
+            "p95": null,
+            "p99": null,
+            "max": 1010.739
+          }
+        },
+        "backfill/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1957.697,
+            "p50": 1957.697,
+            "p95": null,
+            "p99": null,
+            "max": 2166.424
+          }
+        },
+        "backfill/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1990.507,
+            "p50": 1990.507,
+            "p95": null,
+            "p99": null,
+            "max": 2303.631
+          }
+        },
+        "replay/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 202.667,
+            "p50": 202.667,
+            "p95": null,
+            "p99": null,
+            "max": 372.178
+          }
+        },
+        "replay/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 800.133,
+            "p50": 800.133,
+            "p95": null,
+            "p99": null,
+            "max": 1167.892
+          }
+        },
+        "replay/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 2160.768,
+            "p50": 2160.768,
+            "p95": null,
+            "p99": null,
+            "max": 2524.336
+          }
+        },
+        "replay/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1953.489,
+            "p50": 1953.489,
+            "p95": null,
+            "p99": null,
+            "max": 2026.777
+          }
+        },
+        "split/cart": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 112.463,
+            "p50": 112.463,
+            "p95": null,
+            "p99": null,
+            "max": 112.463
+          }
+        },
+        "split/bootstrap": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 835.254,
+            "p50": 835.254,
+            "p95": null,
+            "p99": null,
+            "max": 835.254
+          }
+        },
+        "split/create": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 87.603,
+            "p50": 87.603,
+            "p95": null,
+            "p99": null,
+            "max": 87.603
+          }
+        },
+        "split/payment": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 90.802,
+            "p50": 90.802,
+            "p95": null,
+            "p99": null,
+            "max": 90.802
+          }
+        }
+      },
+      "migrationIO": {
+        "walBytes": 310025736,
+        "temporaryBytes": 2906440326,
+        "databaseGrowthBytes": 260546560,
+        "deadlocks": 0
+      },
+      "stageResources": {
+        "legacy": {
+          "walBytes": 18089136,
+          "temporaryBytes": 271502933,
+          "databaseGrowthBytes": 17080320,
+          "deadlocks": 0
+        },
+        "capture": {
+          "walBytes": 51812144,
+          "temporaryBytes": 765912156,
+          "databaseGrowthBytes": 50372608,
+          "deadlocks": 0
+        },
+        "backfill": {
+          "walBytes": 68025880,
+          "temporaryBytes": 766363677,
+          "databaseGrowthBytes": 55967744,
+          "deadlocks": 0
+        },
+        "replay": {
+          "walBytes": 85813696,
+          "temporaryBytes": 766774216,
+          "databaseGrowthBytes": 61382656,
+          "deadlocks": 0
+        }
+      },
+      "backfill": {
+        "batches": 24,
+        "processedRecords": 12086,
+        "processedBytes": 18347437
+      },
+      "replay": {
+        "transactions": 8,
+        "deltaEntries": 56204
+      },
+      "before": {
+        "lsn": "0/2547040",
+        "databaseBytes": "13522623",
+        "temporaryBytes": "52388424",
+        "temporaryFiles": "3",
+        "deadlocks": "0",
+        "databaseSessions": "3",
+        "appStateBytes": "4726784",
+        "appStateToastBytes": "4702208",
+        "localTempFreeBytes": 91730907136
+      },
+      "after": {
+        "lsn": "0/14CF0E48",
+        "databaseBytes": "274069183",
+        "temporaryBytes": "2958828750",
+        "temporaryFiles": "159",
+        "deadlocks": "0",
+        "databaseSessions": "48",
+        "appStateBytes": "52092928",
+        "appStateToastBytes": "52068352",
+        "localTempFreeBytes": 91162566656
+      }
+    },
+    "10000-online": {
+      "artifact": 16663577222,
+      "measuredAt": "2026-12-13T07:53:00.329Z",
+      "node": "v26.15.0",
+      "commit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+      "fixture": {
+        "configuration": {
+          "orders": 10000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 10096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 1429,
+          "movements": 9803,
+          "audit": 10088,
+          "payments": 11025
+        },
+        "storage": {
+          "mode": "legacy",
+          "databaseBytes": 17733311,
+          "coreStoredBytes": 8255719
+        },
+        "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+      },
+      "status": "Passed",
+      "steps": {
+        "preflight": {
+          "status": "Passed",
+          "ms": 3571
+        },
+        "legacy": {
+          "status": "Passed",
+          "ms": 14905
+        },
+        "install": {
+          "status": "Passed",
+          "ms": 3468
+        },
+        "capture": {
+          "status": "Passed",
+          "ms": 22106
+        },
+        "snapshot": {
+          "status": "Passed",
+          "ms": 4862
+        },
+        "backfill": {
+          "status": "Passed",
+          "ms": 23219
+        },
+        "replay": {
+          "status": "Passed",
+          "ms": 25106
+        },
+        "fence": {
+          "status": "Passed",
+          "ms": 11
+        },
+        "finalReplay": {
+          "status": "Passed",
+          "ms": 2337
+        },
+        "cutover": {
+          "status": "Passed",
+          "ms": 7751
+        },
+        "openAuthority": {
+          "status": "Passed",
+          "ms": 461
+        },
+        "splitStartup": {
+          "status": "Passed",
+          "ms": 1562
+        },
+        "splitSmoke": {
+          "status": "Passed",
+          "ms": 1785
+        }
+      },
+      "postgresPeakSampleBytes": 2797535232,
+      "postgresSampleCount": 239,
+      "postgresCPUUsec": 106370881,
+      "applicationPeakSampleRSSBytes": 485826560,
+      "operatorPeakSampleRSSBytes": 657727488,
+      "oom": false,
+      "containerRestarts": 0,
+      "memoryPeaksByPhaseBytes": {
+        "setup": {
+          "samples": 8,
+          "appRSS": 0,
+          "operatorRSS": 657727488,
+          "heapUsed": 129921880,
+          "external": 73611157
+        },
+        "preflight": {
+          "samples": 33,
+          "appRSS": 214802432,
+          "operatorRSS": 627781632,
+          "heapUsed": 128994680,
+          "external": 39394030
+        },
+        "legacy": {
+          "samples": 59,
+          "appRSS": 477569024,
+          "operatorRSS": 627912704,
+          "heapUsed": 129460784,
+          "external": 101745787
+        },
+        "install": {
+          "samples": 14,
+          "appRSS": 366190592,
+          "operatorRSS": 556048384,
+          "heapUsed": 53805712,
+          "external": 35843845
+        },
+        "capture": {
+          "samples": 88,
+          "appRSS": 485826560,
+          "operatorRSS": 522027008,
+          "heapUsed": 53310032,
+          "external": 42872075
+        },
+        "snapshot": {
+          "samples": 20,
+          "appRSS": 183230464,
+          "operatorRSS": 414638080,
+          "heapUsed": 15538592,
+          "external": 5052722
+        },
+        "backfill": {
+          "samples": 92,
+          "appRSS": 475668480,
+          "operatorRSS": 522153984,
+          "heapUsed": 53503080,
+          "external": 41794194
+        },
+        "replay": {
+          "samples": 99,
+          "appRSS": 483901440,
+          "operatorRSS": 522149888,
+          "heapUsed": 53923056,
+          "external": 35843984
+        },
+        "finalReplay": {
+          "samples": 9,
+          "appRSS": 403222528,
+          "operatorRSS": 414842880,
+          "heapUsed": 15885968,
+          "external": 5098049
+        },
+        "cutover": {
+          "samples": 31,
+          "appRSS": 0,
+          "operatorRSS": 415498240,
+          "heapUsed": 15996504,
+          "external": 5148501
+        },
+        "openAuthority": {
+          "samples": 9,
+          "appRSS": 0,
+          "operatorRSS": 420085760,
+          "heapUsed": 18782800,
+          "external": 5663392
+        },
+        "splitSmoke": {
+          "samples": 7,
+          "appRSS": 337358848,
+          "operatorRSS": 538275840,
+          "heapUsed": 53839736,
+          "external": 35821238
+        }
+      },
+      "downtime": {
+        "fenceRequestToDBOpenMs": 10579,
+        "fenceDrainedToDBOpenMs": 10569,
+        "fenceRequestToFirstCompletedSplitCycleMs": 14086,
+        "lastLegacyAckToFirstCompletedSplitCycleMs": 14099
+      },
+      "requestsSummary": {
+        "legacy/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 571.166,
+            "p50": 571.166,
+            "p95": null,
+            "p99": null,
+            "max": 603.844
+          }
+        },
+        "legacy/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1807.488,
+            "p50": 1807.488,
+            "p95": null,
+            "p99": null,
+            "max": 1874.096
+          }
+        },
+        "legacy/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 2698.495,
+            "p50": 2698.495,
+            "p95": null,
+            "p99": null,
+            "max": 2996.575
+          }
+        },
+        "legacy/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 2460.423,
+            "p50": 2460.423,
+            "p95": null,
+            "p99": null,
+            "max": 3056.798
+          }
+        },
+        "capture/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 725.552,
+            "p50": 725.552,
+            "p95": null,
+            "p99": null,
+            "max": 1373.266
+          }
+        },
+        "capture/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1660.592,
+            "p50": 1660.592,
+            "p95": null,
+            "p99": null,
+            "max": 1968.043
+          }
+        },
+        "capture/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 4509.743,
+            "p50": 4509.743,
+            "p95": null,
+            "p99": null,
+            "max": 5066.245
+          }
+        },
+        "capture/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 4414.99,
+            "p50": 4414.99,
+            "p95": null,
+            "p99": null,
+            "max": 4450.681
+          }
+        },
+        "backfill/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1001.479,
+            "p50": 1001.479,
+            "p95": null,
+            "p99": null,
+            "max": 1515.038
+          }
+        },
+        "backfill/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1775.29,
+            "p50": 1775.29,
+            "p95": null,
+            "p99": null,
+            "max": 2453.85
+          }
+        },
+        "backfill/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 4438.704,
+            "p50": 4438.704,
+            "p95": null,
+            "p99": null,
+            "max": 5079.952
+          }
+        },
+        "backfill/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 4370.748,
+            "p50": 4370.748,
+            "p95": null,
+            "p99": null,
+            "max": 5064.12
+          }
+        },
+        "replay/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 648.346,
+            "p50": 648.346,
+            "p95": null,
+            "p99": null,
+            "max": 1947.294
+          }
+        },
+        "replay/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1890.801,
+            "p50": 1890.801,
+            "p95": null,
+            "p99": null,
+            "max": 2228.537
+          }
+        },
+        "replay/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 5006.546,
+            "p50": 5006.546,
+            "p95": null,
+            "p99": null,
+            "max": 6564.398
+          }
+        },
+        "replay/payment": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 4599.95,
+            "p50": 4599.95,
+            "p95": null,
+            "p99": null,
+            "max": 4780.378
+          }
+        },
+        "split/cart": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 82.54,
+            "p50": 82.54,
+            "p95": null,
+            "p99": null,
+            "max": 82.54
+          }
+        },
+        "split/bootstrap": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 1543.049,
+            "p50": 1543.049,
+            "p95": null,
+            "p99": null,
+            "max": 1543.049
+          }
+        },
+        "split/create": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 92.594,
+            "p50": 92.594,
+            "p95": null,
+            "p99": null,
+            "max": 92.594
+          }
+        },
+        "split/payment": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 119.945,
+            "p50": 119.945,
+            "p95": null,
+            "p99": null,
+            "max": 119.945
+          }
+        }
+      },
+      "migrationIO": {
+        "walBytes": 628550520,
+        "temporaryBytes": 5720155308,
+        "databaseGrowthBytes": 446390272,
+        "deadlocks": 0
+      },
+      "stageResources": {
+        "legacy": {
+          "walBytes": 35412152,
+          "temporaryBytes": 531815072,
+          "databaseGrowthBytes": 33431552,
+          "deadlocks": 0
+        },
+        "capture": {
+          "walBytes": 99532288,
+          "temporaryBytes": 1493690051,
+          "databaseGrowthBytes": 62906368,
+          "deadlocks": 0
+        },
+        "backfill": {
+          "walBytes": 124825160,
+          "temporaryBytes": 1494158396,
+          "databaseGrowthBytes": 113360896,
+          "deadlocks": 0
+        },
+        "replay": {
+          "walBytes": 165567000,
+          "temporaryBytes": 1511148047,
+          "databaseGrowthBytes": 141418496,
+          "deadlocks": 0
+        }
+      },
+      "backfill": {
+        "batches": 43,
+        "processedRecords": 21991,
+        "processedBytes": 35538404
+      },
+      "replay": {
+        "transactions": 8,
+        "deltaEntries": 95824
+      },
+      "before": {
+        "lsn": "0/296CB48",
+        "databaseBytes": "17733311",
+        "temporaryBytes": "103964778",
+        "temporaryFiles": "3",
+        "deadlocks": "0",
+        "databaseSessions": "3",
+        "appStateBytes": "8937472",
+        "appStateToastBytes": "8912896",
+        "localTempFreeBytes": 91726557184
+      },
+      "after": {
+        "lsn": "0/280DB6C0",
+        "databaseBytes": "464123583",
+        "temporaryBytes": "5824120086",
+        "temporaryFiles": "170",
+        "deadlocks": "0",
+        "databaseSessions": "72",
+        "appStateBytes": "100958208",
+        "appStateToastBytes": "100933632",
+        "localTempFreeBytes": 90636558336
+      }
+    },
+    "20000-online": {
+      "artifact": 16663213239,
+      "measuredAt": "2026-12-13T07:51:42.843Z",
+      "node": "v26.15.0",
+      "commit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+      "fixture": {
+        "configuration": {
+          "orders": 20000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 20096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 2858,
+          "movements": 19614,
+          "audit": 20088,
+          "payments": 21944
+        },
+        "storage": {
+          "mode": "legacy",
+          "databaseBytes": 26318527,
+          "coreStoredBytes": 16530116
+        },
+        "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+      },
+      "status": "Failed",
+      "steps": {
+        "preflight": {
+          "status": "Passed",
+          "ms": 5859
+        },
+        "legacy": {
+          "status": "Failed",
+          "ms": 22033,
+          "code": "ERR_ASSERTION"
+        }
+      },
+      "postgresPeakSampleBytes": 4292239360,
+      "postgresSampleCount": 83,
+      "postgresCPUUsec": 31701521,
+      "applicationPeakSampleRSSBytes": 597966848,
+      "operatorPeakSampleRSSBytes": 921206784,
+      "oom": true,
+      "containerRestarts": 0,
+      "memoryPeaksByPhaseBytes": {
+        "setup": {
+          "samples": 11,
+          "appRSS": 0,
+          "operatorRSS": 915443712,
+          "heapUsed": 228660768,
+          "external": 141156577
+        },
+        "preflight": {
+          "samples": 53,
+          "appRSS": 226164736,
+          "operatorRSS": 921206784,
+          "heapUsed": 236652400,
+          "external": 141075934
+        },
+        "legacy": {
+          "samples": 86,
+          "appRSS": 597966848,
+          "operatorRSS": 921206784,
+          "heapUsed": 237208880,
+          "external": 141097210
+        }
+      },
+      "failure": {
+        "phase": "legacy",
+        "code": "ERR_ASSERTION",
+        "name": "AssertionError",
+        "check": "payment status\n\n503 !== 200\n"
+      },
+      "requestsSummary": {
+        "legacy/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 910.682,
+            "p50": 910.682,
+            "p95": null,
+            "p99": null,
+            "max": 2226.374
+          }
+        },
+        "legacy/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 2607.231,
+            "p50": 2607.231,
+            "p95": null,
+            "p99": null,
+            "max": 2886.309
+          }
+        },
+        "legacy/create": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 4670.673,
+            "p50": 4670.673,
+            "p95": null,
+            "p99": null,
+            "max": 4895.746
+          }
+        },
+        "legacy/payment": {
+          "successes": 1,
+          "failures": 1,
+          "latencyMs": {
+            "n": 1,
+            "min": 4227.971,
+            "p50": 4227.971,
+            "p95": null,
+            "p99": null,
+            "max": 4227.971
+          }
+        }
+      },
+      "before": {
+        "lsn": "0/31DEC28",
+        "databaseBytes": "26318527",
+        "temporaryBytes": "218927284",
+        "temporaryFiles": "5",
+        "deadlocks": "0",
+        "databaseSessions": "3",
+        "appStateBytes": "17522688",
+        "appStateToastBytes": "17498112",
+        "localTempFreeBytes": 91701370880
+      }
+    },
+    "20000-offline": {
+      "artifact": 16663960556,
+      "measuredAt": "2026-12-13T07:51:44.012Z",
+      "node": "v26.15.0",
+      "commit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+      "fixture": {
+        "configuration": {
+          "orders": 20000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 20096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 2858,
+          "movements": 19614,
+          "audit": 20088,
+          "payments": 21944
+        },
+        "storage": {
+          "mode": "legacy",
+          "databaseBytes": 26318527,
+          "coreStoredBytes": 16530112
+        },
+        "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+      },
+      "status": "Passed",
+      "steps": {
+        "preflight": {
+          "status": "Passed",
+          "ms": 4501
+        },
+        "legacyReadiness": {
+          "status": "Passed",
+          "ms": 709
+        },
+        "install": {
+          "status": "Passed",
+          "ms": 4671
+        },
+        "snapshot": {
+          "status": "Passed",
+          "ms": 6836
+        },
+        "backfill": {
+          "status": "Passed",
+          "ms": 1980
+        },
+        "replay": {
+          "status": "Passed",
+          "ms": 7
+        },
+        "fence": {
+          "status": "Passed",
+          "ms": 6
+        },
+        "finalReplay": {
+          "status": "Passed",
+          "ms": 6
+        },
+        "cutover": {
+          "status": "Passed",
+          "ms": 9859
+        },
+        "openAuthority": {
+          "status": "Passed",
+          "ms": 535
+        },
+        "splitStartup": {
+          "status": "Passed",
+          "ms": 2047
+        },
+        "splitSmoke": {
+          "status": "Passed",
+          "ms": 1803
+        }
+      },
+      "postgresPeakSampleBytes": 1045086208,
+      "postgresSampleCount": 86,
+      "postgresCPUUsec": 34865166,
+      "applicationPeakSampleRSSBytes": 517419008,
+      "operatorPeakSampleRSSBytes": 1010479104,
+      "oom": false,
+      "containerRestarts": 0,
+      "memoryPeaksByPhaseBytes": {
+        "setup": {
+          "samples": 9,
+          "appRSS": 0,
+          "operatorRSS": 1002369024,
+          "heapUsed": 228620344,
+          "external": 141069921
+        },
+        "preflight": {
+          "samples": 41,
+          "appRSS": 245981184,
+          "operatorRSS": 1009561600,
+          "heapUsed": 235277912,
+          "external": 141140027
+        },
+        "legacyReadiness": {
+          "samples": 3,
+          "appRSS": 506163200,
+          "operatorRSS": 1009561600,
+          "heapUsed": 235428728,
+          "external": 141147583
+        },
+        "install": {
+          "samples": 18,
+          "appRSS": 506183680,
+          "operatorRSS": 1009692672,
+          "heapUsed": 236222640,
+          "external": 141194376
+        },
+        "snapshot": {
+          "samples": 28,
+          "appRSS": 506191872,
+          "operatorRSS": 1009692672,
+          "heapUsed": 237216064,
+          "external": 141322342
+        },
+        "backfill": {
+          "samples": 7,
+          "appRSS": 506191872,
+          "operatorRSS": 1010348032,
+          "heapUsed": 253139408,
+          "external": 142336194
+        },
+        "fence": {
+          "samples": 1,
+          "appRSS": 506191872,
+          "operatorRSS": 1010479104,
+          "heapUsed": 257198808,
+          "external": 142543719
+        },
+        "cutover": {
+          "samples": 39,
+          "appRSS": 0,
+          "operatorRSS": 1010479104,
+          "heapUsed": 257596488,
+          "external": 142615350
+        },
+        "openAuthority": {
+          "samples": 11,
+          "appRSS": 160256000,
+          "operatorRSS": 592617472,
+          "heapUsed": 20197432,
+          "external": 5618594
+        },
+        "splitSmoke": {
+          "samples": 7,
+          "appRSS": 517419008,
+          "operatorRSS": 835878912,
+          "heapUsed": 89563408,
+          "external": 65410799
+        }
+      },
+      "downtime": {
+        "fenceRequestToDBOpenMs": 23930,
+        "fenceDrainedToDBOpenMs": 10431,
+        "fenceRequestToFirstCompletedSplitCycleMs": 27883,
+        "lastLegacyAckToFirstCompletedSplitCycleMs": null
+      },
+      "requestsSummary": {
+        "legacy-readiness/historical-invoice": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 709.037,
+            "p50": 709.037,
+            "p95": null,
+            "p99": null,
+            "max": 709.037
+          }
+        },
+        "split/cart": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 70.564,
+            "p50": 70.564,
+            "p95": null,
+            "p99": null,
+            "max": 70.564
+          }
+        },
+        "split/bootstrap": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 1545.408,
+            "p50": 1545.408,
+            "p95": null,
+            "p99": null,
+            "max": 1545.408
+          }
+        },
+        "split/create": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 150.831,
+            "p50": 150.831,
+            "p95": null,
+            "p99": null,
+            "max": 150.831
+          }
+        },
+        "split/payment": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 87.025,
+            "p50": 87.025,
+            "p95": null,
+            "p99": null,
+            "max": 87.025
+          }
+        }
+      },
+      "migrationIO": {
+        "walBytes": 283783336,
+        "temporaryBytes": 1331603494,
+        "databaseGrowthBytes": 269697024,
+        "deadlocks": 0
+      },
+      "backfill": {
+        "batches": 117,
+        "processedRecords": 59862,
+        "processedBytes": 73610859
+      },
+      "replay": {
+        "transactions": 0,
+        "deltaEntries": 0
+      },
+      "before": {
+        "lsn": "0/31DEC40",
+        "databaseBytes": "26318527",
+        "temporaryBytes": "218927284",
+        "temporaryFiles": "5",
+        "deadlocks": "0",
+        "databaseSessions": "3",
+        "appStateBytes": "17522688",
+        "appStateToastBytes": "17498112",
+        "localTempFreeBytes": 91701329920
+      },
+      "after": {
+        "lsn": "0/14081CE8",
+        "databaseBytes": "296015551",
+        "temporaryBytes": "1550530778",
+        "temporaryFiles": "62",
+        "deadlocks": "0",
+        "databaseSessions": "133",
+        "appStateBytes": "34783232",
+        "appStateToastBytes": "34758656",
+        "localTempFreeBytes": 91141316608
+      }
+    },
+    "25000-online": {
+      "artifact": 16663143613,
+      "measuredAt": "2026-12-13T07:51:55.789Z",
+      "node": "v26.15.0",
+      "commit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+      "fixture": {
+        "configuration": {
+          "orders": 25000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 25096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 3572,
+          "movements": 24520,
+          "audit": 25088,
+          "payments": 27405
+        },
+        "storage": {
+          "mode": "legacy",
+          "databaseBytes": 30561983,
+          "coreStoredBytes": 20619745
+        },
+        "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+      },
+      "status": "Failed",
+      "steps": {
+        "preflight": {
+          "status": "Passed",
+          "ms": 8908
+        },
+        "legacy": {
+          "status": "Failed",
+          "ms": 26428,
+          "code": "ERR_ASSERTION"
+        }
+      },
+      "postgresPeakSampleBytes": 4294926336,
+      "postgresSampleCount": 110,
+      "postgresCPUUsec": 40874687,
+      "applicationPeakSampleRSSBytes": 704495616,
+      "operatorPeakSampleRSSBytes": 1143685120,
+      "oom": true,
+      "containerRestarts": 0,
+      "memoryPeaksByPhaseBytes": {
+        "setup": {
+          "samples": 16,
+          "appRSS": 0,
+          "operatorRSS": 1135915008,
+          "heapUsed": 281490136,
+          "external": 174918310
+        },
+        "preflight": {
+          "samples": 79,
+          "appRSS": 247910400,
+          "operatorRSS": 1143685120,
+          "heapUsed": 292548040,
+          "external": 174804993
+        },
+        "legacy": {
+          "samples": 103,
+          "appRSS": 704495616,
+          "operatorRSS": 1143685120,
+          "heapUsed": 292763584,
+          "external": 174815909
+        }
+      },
+      "failure": {
+        "phase": "legacy",
+        "code": "ERR_ASSERTION",
+        "name": "AssertionError",
+        "check": "create status\n\n503 !== 201\n"
+      },
+      "requestsSummary": {
+        "legacy/cart": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 1440.943,
+            "p50": 1440.943,
+            "p95": null,
+            "p99": null,
+            "max": 3720.345
+          }
+        },
+        "legacy/bootstrap": {
+          "successes": 2,
+          "failures": 0,
+          "latencyMs": {
+            "n": 2,
+            "min": 4364.953,
+            "p50": 4364.953,
+            "p95": null,
+            "p99": null,
+            "max": 4712.841
+          }
+        },
+        "legacy/create": {
+          "successes": 1,
+          "failures": 1,
+          "latencyMs": {
+            "n": 1,
+            "min": 6654.418,
+            "p50": 6654.418,
+            "p95": null,
+            "p99": null,
+            "max": 6654.418
+          }
+        },
+        "legacy/payment": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 5945.722,
+            "p50": 5945.722,
+            "p95": null,
+            "p99": null,
+            "max": 5945.722
+          }
+        }
+      },
+      "before": {
+        "lsn": "0/360B7E0",
+        "databaseBytes": "30561983",
+        "temporaryBytes": "273499285",
+        "temporaryFiles": "5",
+        "deadlocks": "0",
+        "databaseSessions": "3",
+        "appStateBytes": "21766144",
+        "appStateToastBytes": "21741568",
+        "localTempFreeBytes": 91697049600
+      }
+    },
+    "25000-offline": {
+      "artifact": 16662968801,
+      "measuredAt": "2026-12-13T07:51:51.071Z",
+      "node": "v26.15.0",
+      "commit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+      "fixture": {
+        "configuration": {
+          "orders": 25000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 25096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 3572,
+          "movements": 24520,
+          "audit": 25088,
+          "payments": 27405
+        },
+        "storage": {
+          "mode": "legacy",
+          "databaseBytes": 30561983,
+          "coreStoredBytes": 20619745
+        },
+        "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+      },
+      "status": "Passed",
+      "steps": {
+        "preflight": {
+          "status": "Passed",
+          "ms": 5479
+        },
+        "legacyReadiness": {
+          "status": "Passed",
+          "ms": 846
+        },
+        "install": {
+          "status": "Passed",
+          "ms": 5543
+        },
+        "snapshot": {
+          "status": "Passed",
+          "ms": 8308
+        },
+        "backfill": {
+          "status": "Passed",
+          "ms": 2382
+        },
+        "replay": {
+          "status": "Passed",
+          "ms": 7
+        },
+        "fence": {
+          "status": "Passed",
+          "ms": 6
+        },
+        "finalReplay": {
+          "status": "Passed",
+          "ms": 6
+        },
+        "cutover": {
+          "status": "Passed",
+          "ms": 12270
+        },
+        "openAuthority": {
+          "status": "Passed",
+          "ms": 619
+        },
+        "splitStartup": {
+          "status": "Passed",
+          "ms": 2605
+        },
+        "splitSmoke": {
+          "status": "Passed",
+          "ms": 2152
+        }
+      },
+      "postgresPeakSampleBytes": 1338163200,
+      "postgresSampleCount": 104,
+      "postgresCPUUsec": 42010924,
+      "applicationPeakSampleRSSBytes": 610234368,
+      "operatorPeakSampleRSSBytes": 1096667136,
+      "oom": false,
+      "containerRestarts": 0,
+      "memoryPeaksByPhaseBytes": {
+        "setup": {
+          "samples": 10,
+          "appRSS": 0,
+          "operatorRSS": 1090768896,
+          "heapUsed": 281463112,
+          "external": 174852774
+        },
+        "preflight": {
+          "samples": 49,
+          "appRSS": 253186048,
+          "operatorRSS": 1096404992,
+          "heapUsed": 288969784,
+          "external": 174798933
+        },
+        "legacyReadiness": {
+          "samples": 4,
+          "appRSS": 610234368,
+          "operatorRSS": 1096536064,
+          "heapUsed": 289133560,
+          "external": 174808004
+        },
+        "install": {
+          "samples": 22,
+          "appRSS": 568672256,
+          "operatorRSS": 1096536064,
+          "heapUsed": 289944040,
+          "external": 174929795
+        },
+        "snapshot": {
+          "samples": 33,
+          "appRSS": 568696832,
+          "operatorRSS": 1096667136,
+          "heapUsed": 290913928,
+          "external": 175054539
+        },
+        "backfill": {
+          "samples": 9,
+          "appRSS": 568696832,
+          "operatorRSS": 556597248,
+          "heapUsed": 20804704,
+          "external": 5253091
+        },
+        "finalReplay": {
+          "samples": 1,
+          "appRSS": 568696832,
+          "operatorRSS": 557121536,
+          "heapUsed": 22239304,
+          "external": 5261815
+        },
+        "cutover": {
+          "samples": 49,
+          "appRSS": 0,
+          "operatorRSS": 557514752,
+          "heapUsed": 22426864,
+          "external": 5265030
+        },
+        "openAuthority": {
+          "samples": 13,
+          "appRSS": 0,
+          "operatorRSS": 558399488,
+          "heapUsed": 19460112,
+          "external": 5148495
+        },
+        "splitSmoke": {
+          "samples": 8,
+          "appRSS": 583442432,
+          "operatorRSS": 858066944,
+          "heapUsed": 107788832,
+          "external": 80178925
+        }
+      },
+      "downtime": {
+        "fenceRequestToDBOpenMs": 29176,
+        "fenceDrainedToDBOpenMs": 12930,
+        "fenceRequestToFirstCompletedSplitCycleMs": 34036,
+        "lastLegacyAckToFirstCompletedSplitCycleMs": null
+      },
+      "requestsSummary": {
+        "legacy-readiness/historical-invoice": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 845.587,
+            "p50": 845.587,
+            "p95": null,
+            "p99": null,
+            "max": 845.587
+          }
+        },
+        "split/cart": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 116.587,
+            "p50": 116.587,
+            "p95": null,
+            "p99": null,
+            "max": 116.587
+          }
+        },
+        "split/bootstrap": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 1878.957,
+            "p50": 1878.957,
+            "p95": null,
+            "p99": null,
+            "max": 1878.957
+          }
+        },
+        "split/create": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 172.652,
+            "p50": 172.652,
+            "p95": null,
+            "p99": null,
+            "max": 172.652
+          }
+        },
+        "split/payment": {
+          "successes": 1,
+          "failures": 0,
+          "latencyMs": {
+            "n": 1,
+            "min": 79.081,
+            "p50": 79.081,
+            "p95": null,
+            "p99": null,
+            "max": 79.081
+          }
+        }
+      },
+      "migrationIO": {
+        "walBytes": 354457816,
+        "temporaryBytes": 1662890314,
+        "databaseGrowthBytes": 338395136,
+        "deadlocks": 0
+      },
+      "backfill": {
+        "batches": 147,
+        "processedRecords": 74768,
+        "processedBytes": 91852036
+      },
+      "replay": {
+        "transactions": 0,
+        "deltaEntries": 0
+      },
+      "before": {
+        "lsn": "0/360B7B0",
+        "databaseBytes": "30561983",
+        "temporaryBytes": "273499285",
+        "temporaryFiles": "5",
+        "deadlocks": "0",
+        "databaseSessions": "3",
+        "appStateBytes": "21766144",
+        "appStateToastBytes": "21741568",
+        "localTempFreeBytes": 91697131520
+      },
+      "after": {
+        "lsn": "0/18815088",
+        "databaseBytes": "368957119",
+        "temporaryBytes": "1936389599",
+        "temporaryFiles": "62",
+        "deadlocks": "0",
+        "databaseSessions": "163",
+        "appStateBytes": "43171840",
+        "appStateToastBytes": "43147264",
+        "localTempFreeBytes": 91000627200
+      }
+    },
+    "50000-recovery": {
+      "artifact": 16663094610,
+      "measuredAt": "2026-12-13T07:52:23.157Z",
+      "node": "v26.15.0",
+      "commit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+      "fixture": {
+        "configuration": {
+          "orders": 50000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 50096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 7143,
+          "movements": 49048,
+          "audit": 50088,
+          "payments": 54703
+        },
+        "storage": {
+          "mode": "split",
+          "databaseBytes": 206976703,
+          "coreStoredBytes": 143024
+        },
+        "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+      },
+      "status": "Passed",
+      "steps": {
+        "backup": {
+          "status": "Passed",
+          "ms": 15693
+        },
+        "restore": {
+          "status": "Passed",
+          "ms": 26157
+        },
+        "runtimeRecovery": {
+          "status": "Passed",
+          "ms": 15061
+        }
+      },
+      "postgresPeakSampleBytes": 1699729408,
+      "postgresSampleCount": 157,
+      "postgresCPUUsec": 57072046,
+      "applicationPeakSampleRSSBytes": 1046716416,
+      "operatorPeakSampleRSSBytes": 1798979584,
+      "oom": false,
+      "containerRestarts": 0,
+      "memoryPeaksByPhaseBytes": {
+        "setup": {
+          "samples": 51,
+          "appRSS": 0,
+          "operatorRSS": 1575710720,
+          "heapUsed": 248304680,
+          "external": 76435696
+        },
+        "backup": {
+          "samples": 65,
+          "appRSS": 0,
+          "operatorRSS": 1561255936,
+          "heapUsed": 230674584,
+          "external": 50255476
+        },
+        "restore": {
+          "samples": 105,
+          "appRSS": 0,
+          "operatorRSS": 1385283584,
+          "heapUsed": 57770480,
+          "external": 51911681
+        },
+        "runtimeRecovery": {
+          "samples": 57,
+          "appRSS": 1046716416,
+          "operatorRSS": 1798979584,
+          "heapUsed": 198335816,
+          "external": 154146976
+        }
+      },
+      "requestsSummary": {},
+      "restoreIO": {
+        "walBytes": 222068712,
+        "temporaryBytes": 308066867,
+        "databaseGrowthBytes": 194576384,
+        "deadlocks": 0
+      },
+      "before": {
+        "lsn": "0/F60B810",
+        "databaseBytes": "207181503",
+        "temporaryBytes": "0",
+        "temporaryFiles": "0",
+        "deadlocks": "0",
+        "databaseSessions": "3",
+        "appStateBytes": "720896",
+        "appStateToastBytes": "696320",
+        "localTempFreeBytes": 91313287168
+      },
+      "targetAfter": {
+        "lsn": "0/1D0ACB70",
+        "databaseBytes": "204191423",
+        "temporaryBytes": "308066867",
+        "temporaryFiles": "33",
+        "deadlocks": "0",
+        "databaseSessions": "4",
+        "appStateBytes": "630784",
+        "appStateToastBytes": "606208",
+        "localTempFreeBytes": 90667708416
+      },
+      "archive": {
+        "logicalBytes": 187556945,
+        "size": 205466902,
+        "segments": 196,
+        "rows": 149296
+      },
+      "destinationVerified": true
+    },
+    "100000-recovery": {
+      "artifact": 16662674673,
+      "measuredAt": "2026-12-13T07:53:32.173Z",
+      "node": "v26.15.0",
+      "commit": "03aab6b63f852c31540d8f1511d28c3ac7488901",
+      "fixture": {
+        "configuration": {
+          "orders": 100000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 100096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 14286,
+          "movements": 98105,
+          "audit": 100088,
+          "payments": 109300
+        },
+        "storage": {
+          "mode": "split",
+          "databaseBytes": 403650239,
+          "coreStoredBytes": 229971
+        },
+        "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+      },
+      "status": "Passed",
+      "steps": {
+        "backup": {
+          "status": "Passed",
+          "ms": 27797
+        },
+        "restore": {
+          "status": "Passed",
+          "ms": 52627
+        },
+        "runtimeRecovery": {
+          "status": "Passed",
+          "ms": 27487
+        }
+      },
+      "postgresPeakSampleBytes": 3228545024,
+      "postgresSampleCount": 288,
+      "postgresCPUUsec": 103103431,
+      "applicationPeakSampleRSSBytes": 2136809472,
+      "operatorPeakSampleRSSBytes": 2417184768,
+      "oom": false,
+      "containerRestarts": 0,
+      "memoryPeaksByPhaseBytes": {
+        "setup": {
+          "samples": 94,
+          "appRSS": 0,
+          "operatorRSS": 1975042048,
+          "heapUsed": 447752176,
+          "external": 72837921
+        },
+        "backup": {
+          "samples": 113,
+          "appRSS": 0,
+          "operatorRSS": 1975435264,
+          "heapUsed": 430926816,
+          "external": 77086870
+        },
+        "restore": {
+          "samples": 210,
+          "appRSS": 0,
+          "operatorRSS": 1540153344,
+          "heapUsed": 60373040,
+          "external": 54016452
+        },
+        "runtimeRecovery": {
+          "samples": 104,
+          "appRSS": 2136809472,
+          "operatorRSS": 2417184768,
+          "heapUsed": 379121664,
+          "external": 323551848
+        }
+      },
+      "requestsSummary": {},
+      "restoreIO": {
+        "walBytes": 729970336,
+        "temporaryBytes": 623157159,
+        "databaseGrowthBytes": 390586368,
+        "deadlocks": 0
+      },
+      "before": {
+        "lsn": "0/1CAEE688",
+        "databaseBytes": "403691199",
+        "temporaryBytes": "0",
+        "temporaryFiles": "0",
+        "deadlocks": "0",
+        "databaseSessions": "3",
+        "appStateBytes": "655360",
+        "appStateToastBytes": "630784",
+        "localTempFreeBytes": 90898747392
+      },
+      "targetAfter": {
+        "lsn": "0/48900F70",
+        "databaseBytes": "400291519",
+        "temporaryBytes": "623157159",
+        "temporaryFiles": "65",
+        "deadlocks": "0",
+        "databaseSessions": "4",
+        "appStateBytes": "434176",
+        "appStateToastBytes": "409600",
+        "localTempFreeBytes": 89503592448
+      },
+      "archive": {
+        "logicalBytes": 370036140,
+        "size": 405859913,
+        "segments": 387,
+        "rows": 298353
+      },
+      "destinationVerified": true
+    }
+  },
+  "correctness": {
+    "artifact": 16663486432,
+    "passed": 18,
+    "failed": 0,
+    "skipped": 0,
+    "runtimeParityScenarios": 44
+  },
+  "localRepositorySuite": {
+    "passed": 606,
+    "failed": 0,
+    "skipped": 59,
+    "namedSkips": [
+      "Chromium POS rolls changed digits, retargets rapid cart changes and preserves checkout",
+      "Chromium menguji pengajuan, badge, lock produksi, approval dan hasil di tiga sesi",
+      "pengaturan menangani tiga kondisi izin dan tampilan counter 99+ di Chromium",
+      "Approval identitas PostgreSQL menyimpan Rp100.000 sekali dan rollback pengaitan saat gagal",
+      "approval PostgreSQL atomik dan indeks pulih setelah server baru",
+      "Review pembatalan responsif, mempertahankan pilihan, dan retry transaksi hanya mengkredit sekali",
+      "perangkat dan outbox PostgreSQL bertahan restart dengan retry terbatas, pencabutan dan deduplikasi",
+      "Owner dan Kasir meninjau perubahan harga tanpa menghapus keranjang, mengulang polling, atau menimpa draft",
+      "List dan Kanban menyinkronkan Antrian Design serta Layout tanpa reload",
+      "Chromium mengelola bahan DTF di Master Data dan memisahkan dua produk di POS",
+      "POS and server agree on package tiers, mixed XXL and separate products in desktop and mobile Chromium",
+      "Harga grosir Finishing mengikuti tingkat tersimpan dan memakai tampilan harga Produk",
+      "Master Data mengurutkan tiga tipe, pratinjau langsung, dan katalog Kasir mengikuti refresh",
+      "katalog legacy menampilkan kedua record dan menyimpan kode dari versi saat form dibuka",
+      "klik ganda Status Order membuka Detail yang sama tanpa mengganti pilihan dan filter",
+      "Chromium menuntaskan Testing Mode, Stock Scan saldo aktual, dan Go-Live",
+      "POS LF menampilkan roll, rotasi, area dan harga yang sama dengan kalkulasi server",
+      "Lebar 80 px pada Sumber Bahan dan spinner native tetap mendukung bahan desimal",
+      "pickup from List, Kanban and Status Order uses one per-item flow on desktop and mobile",
+      "Validasi pembayaran melalui form native di Chromium",
+      "Chromium Barcode POS: registrasi saat OFF, HID global, repricing, dialog, dan cetak A4/A3+",
+      "Informasi Produk covers POS configurations, scrolling, cart and catalog refresh",
+      "Sidebar dan Searchbar sesuai Figma pada tujuh viewport dan mempertahankan navigasi, barcode, dan akses kategori",
+      "POS anchors the committed cart row and retains one successful scan highlight through rapid work and checkout",
+      "POS menyamakan Laminating HVS dan AP150 dari Master Data, serta menandai tarif grosir yang berlaku",
+      "Outdoor dan Large Format menjaga pilihan kaidah khusus, jumlah manual, dan hasil ukuran",
+      "Edit Pesanan memulihkan beberapa Laminating lama dan menjaga snapshot cetak hingga pengguna memilih pengganti",
+      "Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual",
+      "dimensi, tipografi, dan interaksi seluruh kartu POS konsisten pada enam viewport",
+      "Informasi Produk dan POS mengikuti pilihan Design di desktop, mobile, dan sesi kasir lain",
+      "Urutan Produk Terlaris tampil lintas sesi, pulih setelah promo WITA dan mempertahankan keranjang",
+      "Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa kehilangan Ringkasan Pesanan",
+      "urutan A3 mengatur dropdown dan Sering Dipilih dengan anggota dan varian yang sama",
+      "dua kartu dengan ID legacy yang sama tetap terlihat dan pengurutan ambigu ditolak",
+      "Chromium menyimpan perubahan nama Varian Bahan dan membacanya kembali di Edit Produk serta POS",
+      "Chromium memisahkan katalog A3 dan menyediakan finishing Bontak berdasarkan kategori",
+      "Chromium menampilkan harga setiap pilihan produk satu tingkat dan mempertahankan harga Produk Satuan",
+      "Grosir jumlah tetap satu baris dan mempertahankan angka ribuan serta perhitungan POS",
+      "Salin rentang grosir mempertahankan jumlah dan harga terpisah untuk varian dan kombinasi",
+      "Grosir m\u00b2 dan meter lari menjaga presisi desimal dan draft saat dasar berganti",
+      "Project Management synchronizes three browser sessions with focused edits, recovery and per-item pickup",
+      "Laporan memakai workspace responsif, label Pajak sebaris, dan header tetap sejajar saat scroll",
+      "pilihan, pembatalan, DP, PO, filter, pagination dan izin Laporan terjaga",
+      "baseline dan kandidat memiliki payload finansial, CSV, dan konten Print yang identik",
+      "label eceran mendukung preset, ukuran desimal, validasi batch dan cetak skala fisik",
+      "POS roll prices, sticky footer, cart edit and draft review agree with the API on desktop and mobile",
+      "migration snapshot and journal resume after an isolated PostgreSQL restart # Requires the isolated PostgreSQL Docker service",
+      "split HTTP payment state and project synchronization recover after a PostgreSQL service restart # Requires the isolated PostgreSQL service in the split runtime workflow",
+      "POS Sticker A3+ memakai media tetap di desktop dan mobile serta memulihkan edit keranjang dan draft",
+      "247 SKU terurut, filter dan scroll bertahan saat saldo serta pengaturan stok disimpan",
+      "saldo awal mempertahankan pencarian, kategori, anchor terdekat, dan akses per akun",
+      "sinkronisasi dua tab mengabaikan respons lama dan menunda refresh selama form opname terbuka",
+      "refresh gagal setelah simpan dapat dimuat ulang tanpa mengirim ulang mutasi",
+      "header mengikuti scroll vertikal dan horizontal pada laptop serta mobile",
+      "Mutasi Stok memuat hasil dan mempertahankan ketiga filter tanpa menimpa Daftar Bahan",
+      "Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, and print",
+      "Stock Scan langsung aktif dan memindahkan daftar yang sama setelah enam SKU",
+      "Stock Scan menyelesaikan antrean HID tanpa menggandakan pembacaan atau mengubah stok sebelum konfirmasi",
+      "Chromium global toast, native dialog layering and transaction feedback"
+    ]
+  }
+}

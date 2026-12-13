@@ -10,6 +10,7 @@ import { SplitMigration } from '../lib/split-migration.js';
 import { attestFixture, requireRehearsal } from '../lib/migration-data.js';
 import { backupV2, restoreV2 } from '../lib/split-recovery.js';
 import { encryptBackup } from '../lib/backups.js';
+import { barcodeBackupSelect } from '../lib/pos-barcode-store.js';
 import { Store } from '../lib/store.js';
 import { basket } from '../scripts/performance/generate-fixtures.js';
 import { withRuntimeFixture } from '../scripts/performance/split-fixture.js';
@@ -219,8 +220,25 @@ test('Backup V2 restores verified large records, invalidates sessions and holds 
   try {
     await withRuntimeFixture({orders:40,storage:'split',rehearsal:'migration'},async (source,fixture) => {
       const device = randomUUID(), pending = randomUUID(), live = randomUUID();
+      let persistedInventory, paid;
+      await withServer(source,{storage:'split'},async ({origin})=>{
+        const admin = await login(origin);
+        const deposit = await admin.request('/api/customers/'+fixture.customer.id+'/deposit','POST',{
+          kind:'OPENING',amount:20000,note:'Synthetic recovery deposit',requestId:'phase25-backup-deposit'
+        });
+        assert.equal(deposit.status,200);
+        paid = await payment(admin,await order(admin,fixture,'phase25-backup-order'),'phase25-backup-payment');
+        const stock = await admin.request('/api/stock-balances');
+        assert.equal(stock.status,200);
+        persistedInventory = stock.data.inventory;
+      });
       await sql(source,`UPDATE app_state SET data=jsonb_set(data,'{phase25SyntheticMedia}',to_jsonb(repeat('buatan',680000)))
         WHERE id='main'`);
+      await sql(source,`UPDATE manna_runtime_records SET payload=payload||jsonb_build_object('payments',
+        COALESCE(payload->'payments','[]') || jsonb_build_array(jsonb_build_object(
+          'id','synthetic-po','type','PO','amount',0,'poAttachment',
+          jsonb_build_object('name','synthetic.pdf','dataUrl','data:application/pdf;base64,'||repeat('QUJD',640000))
+        ))) WHERE section='orders' AND record_id=$1`,[fixture.latestId]);
       await sql(source,`UPDATE pos_security SET data=jsonb_set(data,'{sessions}',jsonb_build_object($1::text,'{}'::jsonb))
         WHERE id='main'`,[live]);
       await sql(source,`INSERT INTO notification_push_devices(id,endpoint,keys,user_id,session_id,device_name,platform)
@@ -257,6 +275,7 @@ test('Backup V2 restores verified large records, invalidates sessions and holds 
         assert.equal((await sql(target,'SELECT count(*)::int AS n FROM manna_runtime_records')).rows[0].n,0);
         const result = await restoreV2(target,archive.directory,key);
         assert.ok(result.destinationVerified);
+        assert.equal(result.summary.semantic.depositNet,'20000');
         await assert.rejects(() => sql(target,"UPDATE app_state SET data=data WHERE id='main'"),{code:'55000'});
         assert.deepEqual(result.policy,{sessions:1,devices:1,pendingNotifications:1});
         assert.ok((await restoreV2(target,archive.directory,key)).previouslyRestored);
@@ -265,9 +284,22 @@ test('Backup V2 restores verified large records, invalidates sessions and holds 
         assert.equal((await sql(target,"SELECT data->'sessions' AS sessions FROM pos_security")).rows[0].sessions[live],undefined);
         const body = await sql(target,`SELECT octet_length(data->>'phase25SyntheticMedia') AS bytes FROM app_state WHERE id='main'`);
         assert.equal(body.rows[0].bytes,4080000);
+        const {rows:[attachment]} = await sql(target,`SELECT octet_length(
+          payload->'payments'->-1->'poAttachment'->>'dataUrl') AS bytes
+          FROM manna_runtime_records WHERE section='orders' AND record_id=$1`,[fixture.latestId]);
+        assert.equal(attachment.bytes,2560000+'data:application/pdf;base64,'.length);
         await withServer(target,{ storage:'split',compatibleSplit:true,source:process.env.MANNA_PHASE25_REFERENCE_SOURCE },async ({origin}) => {
           const admin = await login(origin);
           assert.equal((await admin.request('/api/order-history/'+fixture.oldestId)).status,200);
+          const paymentRow = await admin.request('/api/orders/'+paid.id+'/cash-receipts');
+          assert.equal(paymentRow.status,200);
+          assert.equal(paymentRow.data.length,1);
+          assert.equal(paymentRow.data[0].amount,paid.total);
+          const stock = await admin.request('/api/stock-balances');
+          assert.equal(stock.status,200);
+          assert.deepEqual(stock.data.inventory,persistedInventory);
+          const operator = await login(origin,'perf-01');
+          assert.equal((await operator.request('/api/security/backups')).status,403);
         });
       });
     });
@@ -279,7 +311,8 @@ test('legacy Backup V1 restores through the existing CLI and then migrates to sp
   const passphrase = randomBytes(24).toString('hex');
   try {
     await withRuntimeFixture({orders:15,rehearsal:'migration'},async (source,fixture) => {
-      const {rows:[{data}]} = await sql(source,"SELECT data FROM app_state WHERE id='main'");
+      const {rows:[{data}]} = await sql(source,barcodeBackupSelect);
+      assert.ok(data.posBarcodeRegistry.length);
       const file = directory+'/test-v1.json';
       await writeFile(file,JSON.stringify(await encryptBackup(data,passphrase)),{mode:0o600});
       await withDatabase(async destination => {
@@ -291,11 +324,15 @@ test('legacy Backup V1 restores through the existing CLI and then migrates to sp
           const admin = await login(origin);
           assert.equal((await admin.request('/api/order-history/'+fixture.oldestId)).status,200);
         });
+        const {rows:restoredMappings} = await sql(destination,`SELECT code,product_id AS "productId",target_key AS "targetKey",kind
+          FROM pos_product_barcodes ORDER BY code`);
+        assert.deepEqual(restoredMappings,data.posBarcodeRegistry);
         await connection(destination,client=>attestFixture(client,'migration'));
         const m = new SplitMigration(destination);
         await ready(m,true);
         await m.cutover();
         await m.reopen();
+        assert.equal((await sql(destination,'SELECT count(*)::int AS n FROM pos_product_barcodes')).rows[0].n,restoredMappings.length);
         await withServer(destination,{storage:'split'},async ({origin}) => {
           const admin = await login(origin);
           assert.equal((await admin.request('/api/order-history/'+fixture.oldestId)).status,200);
