@@ -67,6 +67,15 @@ const timer=setInterval(()=>{
 },350);
 timer.unref();
 
+let pgPid;
+async function recordPeaks(step) {
+  if (!capped) return;
+  pgPid ??= Number(await docker('inspect','--format','{{.State.Pid}}',postgres));
+  const [database,operator]=await Promise.all([releaseCgroup(pgPid),releaseCgroup(process.pid)]);
+  (report.highWaterMarks??=[]).push({step,database:database.peakBytes,operator:operator.peakBytes});
+  Object.assign(report.profile,{database,operator});
+}
+
 async function measure(name,work) {
   phase=name;
   const at=performance.now();
@@ -77,6 +86,8 @@ async function measure(name,work) {
   } catch(error) {
     report.timings.push({name,ms:Math.round(performance.now()-at),status:'Failed',code:error.code??error.name});
     throw error;
+  } finally {
+    await recordPeaks(name);
   }
 }
 
@@ -228,15 +239,15 @@ try {
     }finally{await recovered.close();}
   });
   if(capped) {
-    const pid=Number(await docker('inspect','--format','{{.State.Pid}}',postgres));
-    const [database,operator]=await Promise.all([releaseCgroup(pid),releaseCgroup(process.pid)]);
+    await recordPeaks('final');
+    const {database,operator}=report.profile;
     verifyReleaseCgroup(database,4096);
     verifyReleaseCgroup(operator,2048);
     assert.ok(report.appCgroups?.every(group=>![database.at,operator.at].includes(group.at)));
     assert.notEqual(database.at,operator.at);
+    report.profile={applicationEnforced:true,postgresEnforced:true,operatorEnforced:true,database,operator};
     assert.ok([database,operator].every(group=>group.peakBytes<=.8*group.memoryBytes),'The bounded migration exceeded its memory margin.');
     assert.ok(report.physical.some(sample=>sample.pgDisk>0),'PostgreSQL footprint was not sampled.');
-    report.profile={applicationEnforced:true,postgresEnforced:true,operatorEnforced:true,database,operator};
   }
   report.state='Passed';
 } catch(error) {
