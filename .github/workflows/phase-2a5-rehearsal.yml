@@ -74,6 +74,8 @@ jobs:
           - { type: migration, orders: 10000, mode: online }
           - { type: migration, orders: 20000, mode: online }
           - { type: migration, orders: 25000, mode: online }
+          - { type: migration, orders: 20000, mode: offline }
+          - { type: migration, orders: 25000, mode: offline }
           - { type: recovery, orders: 50000, mode: split-native }
           - { type: recovery, orders: 100000, mode: split-native }
     services:
@@ -115,7 +117,8 @@ jobs:
           sudo bash -c '
             path=$(cut -d: -f3 "/proc/$1/cgroup")
             while read -r current < "/sys/fs/cgroup$path/memory.current"; do
-              printf "%s %s\n" "$(date +%s%3N)" "$current"
+              read -r _ cpu_usec < "/sys/fs/cgroup$path/cpu.stat"
+              printf "%s %s %s\n" "$(date +%s%3N)" "$current" "$cpu_usec"
               sleep .5
             done
           ' bash "$pg_pid" > "$result/postgres-memory.txt" &

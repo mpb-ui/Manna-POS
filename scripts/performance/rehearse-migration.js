@@ -147,9 +147,17 @@ async function migrate(url,fixture) {
   await withServer(url,{source:options.source,profiling:false},async server => {
     serverPid=server.pid;
     const awaitedSession = await login(server.origin);
-    const baselineResources = await stats(url);
-    baselineLast = await timed('legacy',()=>workload('legacy',awaitedSession,fixture));
-    report.stageResources = { legacy:deltaStats(baselineResources,await stats(url)) };
+    if (offline) {
+      baselineLast = { id:fixture.oldestId };
+      await timed('legacyReadiness',async()=>{
+        const hit = request('legacy-readiness',awaitedSession);
+        await hit('historical-invoice','/api/order-history/'+baselineLast.id,'GET');
+      });
+    } else {
+      const baselineResources = await stats(url);
+      baselineLast = await timed('legacy',()=>workload('legacy',awaitedSession,fixture));
+      report.stageResources = { legacy:deltaStats(baselineResources,await stats(url)) };
+    }
     async function online(name,work) {
       await timed(name,async () => {
         const before=await stats(url);
@@ -178,7 +186,9 @@ async function migrate(url,fixture) {
   switchedAt=performance.now();
   report.storage = await m.status();
   report.after = await stats(url);
+  const startup = performance.now();
   await withServer(url,{storage:'split',profiling:false},async server => {
+    report.steps.splitStartup = { status:'Passed',ms:Math.round(performance.now()-startup) };
     serverPid=server.pid;
     const session = await login(server.origin);
     await timed('splitSmoke',async()=>{
@@ -188,7 +198,8 @@ async function migrate(url,fixture) {
       report.downtime = { fenceRequestToDBOpenMs:Math.round(switchedAt-cutoff),
         fenceDrainedToDBOpenMs:Math.round(switchedAt-closedAt),
         fenceRequestToFirstCompletedSplitCycleMs:Math.round(performance.now()-cutoff),
-        lastLegacyAckToFirstCompletedSplitCycleMs:Math.round(performance.now()-lastLegacyAck) };
+        lastLegacyAckToFirstCompletedSplitCycleMs:lastLegacyAck === undefined ? null
+          : Math.round(performance.now()-lastLegacyAck) };
     });
   });
   serverPid=null;
