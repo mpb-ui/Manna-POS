@@ -138,6 +138,7 @@ export async function withServer(databaseUrl, options, work) {
     env: {
       PATH: process.env.PATH, TZ: 'Asia/Makassar', NODE_ENV: 'test',
       MANNA_PERF_ISOLATED: '1', MANNA_STORAGE_MODE: options.storage || 'legacy',
+      ...(options.compatibleSplit ? { PGAPPNAME: 'manna-split-v1' } : {}),
       ...(options.commitFault ? { MANNA_TEST_COMMIT_FAULT: options.commitFault } : {}),
       APP_ORIGIN: origin, PORT: String(port), DATABASE_URL: databaseUrl,
       SESSION_SECRET: randomBytes(32).toString('hex'),
