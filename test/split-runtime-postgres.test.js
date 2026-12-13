@@ -78,6 +78,18 @@ async function waitingBackend(pool, query) {
   throw new Error('Expected an application transaction waiting for a database lock.');
 }
 
+function recoveryPool(url) {
+  const pool = new pg.Pool({ connectionString: url });
+  const disconnected = [];
+  pool.on('connect', client => disconnected.push(new Promise(resolve => client.once('end', resolve))));
+  return { pool, close: async () => {
+    await pool.end();
+    // The pool can resolve before its client sockets close. Wait for them
+    // before the fixture drops the database with FORCE.
+    await Promise.all(disconnected);
+  } };
+}
+
 async function withProjectStream(origin, client, work) {
   const abort = new AbortController();
   try {
@@ -248,7 +260,7 @@ test('split runtime fails closed and restores payments, inventory and revisions 
     try { await assert.rejects(denied.init(), /Storage mode does not match/); }
     finally { await denied.pool.end(); }
     assert.throws(() => new Store(databaseUrl, { MANNA_STORAGE_MODE: 'split', NODE_ENV: 'production', MANNA_PERF_ISOLATED: '1' }));
-    const source = new pg.Pool({ connectionString: databaseUrl });
+    const { pool: source, close: closeSource } = recoveryPool(databaseUrl);
     try {
       const order = await withServer(databaseUrl, { storage: 'split' }, async ({ origin }) => {
         const owner = await login(origin);
@@ -283,7 +295,7 @@ test('split runtime fails closed and restores payments, inventory and revisions 
       const snapshot = await captureSplitBackup(source, id);
       assert.equal(snapshot.summary.orders, fixture.counts.orders + 1);
       await withRuntimeFixture({ orders: 0, jobs: 0, storage: 'split', emptyRecoveryTarget: true }, async destinationUrl => {
-        const destination = new pg.Pool({ connectionString: destinationUrl });
+        const { pool: destination, close: closeDestination } = recoveryPool(destinationUrl);
         try {
           await destination.query(`CREATE FUNCTION synthetic_fail_restore() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN IF NEW.section = 'cashReceipts' THEN RAISE EXCEPTION 'synthetic restore failure'; END IF;
@@ -307,7 +319,7 @@ test('split runtime fails closed and restores payments, inventory and revisions 
             const [a, b] = await Promise.all([source.query(query), destination.query(query)]);
             assert.deepEqual(b.rows, a.rows);
           }
-        } finally { await destination.end(); }
+        } finally { await closeDestination(); }
         await withServer(destinationUrl, { storage: 'split' }, async ({ origin }) => {
           const owner = await login(origin);
           const detail = await response(owner, orderPath(order));
@@ -316,7 +328,7 @@ test('split runtime fails closed and restores payments, inventory and revisions 
           assert.equal(detail.payments[0].cashReceiptId, order.payments[0].cashReceiptId);
         });
       });
-    } finally { await source.end(); }
+    } finally { await closeSource(); }
   });
 });
 
