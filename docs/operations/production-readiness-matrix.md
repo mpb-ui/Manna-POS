@@ -1,0 +1,35 @@
+# Phase 2A.6 production readiness matrix
+
+Decision **No-Go for production**. A local pass describes the stated evidence only. Candidate execution evidence uses the local source commit in the [technical report](../performance/phase-2a6.md). Parent benchmark evidence remains pinned to PR #135. No live deployment or database change was performed.
+
+| Gate | Acceptance criteria | Evidence and environment | Status | Severity | Remaining action and role |
+| --- | --- | --- | --- | --- | --- |
+| Production aggregate metadata | Bounded verified order and storage profile | Render API read-only. PostgreSQL allowlist rejected the probe | Incomplete | Blocker | Owner approves metadata-only execution; operator measures load and totals |
+| Production capacity model | Current-equivalent and growth profiles proven | 1,096/10,096/25,096 synthetic profiles. No current-equivalent proof | Incomplete | Blocker | Engineering builds fixture from real aggregate counts |
+| Application sizing | Steady ≤70%, peak ≤80%, no OOM | App RSS locally; no enforced independent limit | Incomplete | Blocker | Engineering runs separate app cgroup |
+| PostgreSQL sizing | Peak ≤80%, no OOM, adequate throughput | PR #135 4 GiB PG successes offline, 20k/25k online legacy OOM | Incomplete | Blocker | Engineering repeats controlled workload under hard limits |
+| Peak disk occupancy | Verified simultaneous allocation and reserve on target | 892 MiB synthetic PostgreSQL directory sampled including retained WAL, no hard disk constraint | Incomplete | Blocker | Operator measures actual disk and target headroom |
+| Operator sizing | Distinct verified hard resource limit | Local peak operator RSS about 1,374 MiB | Incomplete | Blocker | Benchmark separate operator cgroup |
+| Deployable runtime | Exact controlled release validated on managed staging | Local PostgreSQL 18.7 and Node 26.15.0 startup, managed TLS and role setup unverified | Incomplete | Blocker | Deliver immutable CI artifact and prove staging |
+| Secure storage activation | Verified role, identity, supported layout and closed incomplete target | Controlled local fixture passes invalid identity/layout/start and privilege tests | Incomplete for managed staging | Blocker | Verify least-privilege roles and TLS in managed staging |
+| Writer fencing | Wait for in-flight writers, deny stale writers and policy changes | Synthetic two public instances, operator advisory fence, independent roles | Pass locally | Blocker for managed validation | Exercise actual staging route and background drain |
+| Maintenance boundary | Deny public/authenticated/direct requests; private Owner control | Actual isolated HTTP, duplicate instance checks and protected DB writes | Pass locally | Blocker for managed validation | Verify staging proxy and service discovery |
+| Offline migration | Full approved current-equivalent sequence under verified caps | 25,096 rehearsal 65.05 s with pre-fence writes omitted; payment tested end to end at 10,096 | Incomplete | Blocker | Repeat on nominated capped profile with full workflow |
+| Financial reconciliation | Zero discrepancies across exact business values | Canonical verification, real synthetic checkout, receipts, Deposit and no duplicate IDs | Pass locally | Blocker for managed validation | Revalidate exact release artifact |
+| Inventory reconciliation | Zero stock discrepancies | 10,096 order mixed stock and return assertions | Pass locally | Blocker for managed validation | Revalidate under full-shift workload |
+| Permission integrity | No auth/role bypass or unauthorized data | Existing access assertions and controlled user/role checks | Pass locally | Blocker for managed validation | Repeat with nominated production compatibility artifact |
+| Post-cutover rollback | Immutable fallback preserves later commits and backup behavior | Initial trial verified same split data. Trial predates guarded daily-backup fix | Incomplete | Blocker | Tag and test exact fallback with controls and backups |
+| Backup V1 compatibility | Existing guard, readable verified V1 and restore | Synthetic fenced point and original legacy/then-split restore test | Pass locally | Blocker for managed validation | Use approved archive retention |
+| Backup V2 restore | Complete independently verified destination | Source fixture removed, fresh split database, transaction receipt verified | Pass locally | Blocker for external validation | Validate independent object storage and restore with approved credentials |
+| Independent durable recovery | Storage independent of database and runner | Encrypted archive directory local only. SDK installation rejected by approval review | Incomplete | Blocker | Owner confirms PR #135 review and S3 trial scope |
+| Key management | Secure custody, rotation, old and rejected keys | Local key-rotation test and documented plan | Incomplete | Blocker | Owner approves and verifies actual key custody/access test |
+| Post-snapshot gap | Verify alternate replay or explicitly accept measured RPO | One synthetic committed order and payment absent after archive restore | Incomplete | Blocker | Validate PITR/replay and set separate recovery objectives |
+| Continuous 10-hour soak | Continuous representative actual operations with separate limits | 36-second mixed workload only. No authorized 10-hour capped runner verified | Incomplete | Blocker | Schedule one continuous run on authorized existing or separately approved runner |
+| Full regression | Required exact-head automated/browser CI | Local suite and targeted tests. Proposed GitHub workflow unexecuted | Incomplete | Blocker | Approve PR opening, run Actions and browser checks |
+| Physical device acceptance | Cashier Windows, ESC/POS and fallback, scanner sign-off | Owner-assisted test checklist prepared | Incomplete | Blocker | Owner and staff test authorized synthetic staging |
+| Release integration | Confirm actual integration and artifact before deployment | PRs #130–#135 open, main verified common ancestor of local candidate in clean merge-tree simulation. Deploy integration untested | Incomplete | Blocker | Owner selects integration plan, engineering proves it in isolation |
+| Auto Deploy safety | Verified plan to avoid schema/binary mismatch | Live Auto Deploy observed. Release sequence drafted | Incomplete | Blocker | Owner separately approves and tests deployment controls |
+| Production runbook | Deterministic, fully proven managed execution | Safe synthetic commands and production checkpoints drafted | Incomplete | Blocker | Validate managed operator and actual environment |
+| Owner approval | Separate approvals verified | No permission for production execution. No GitHub review recorded on PR #135 | Pending | Blocker | Owner confirms prior review and future actions individually |
+
+[Migration runbook](production-cutover-runbook.md) · [Disaster recovery](disaster-recovery-plan.md) · [Infrastructure sizing](production-infrastructure-sizing.md) · [Physical acceptance](manna-pos-device-acceptance.md)

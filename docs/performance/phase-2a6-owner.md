@@ -1,0 +1,40 @@
+# Phase 2A.6 — Ringkasan Owner Manna Print
+
+**Rekomendasi No-Go untuk produksi.** Pada data sintetis 25.096 order, migrasi offline sampai order dan pembayaran pertama di split storage tercatat **65,05 detik**. Restore Backup V2 dari arsip lokal lulus setelah database sumber dihapus. Arsip yang diuji tidak memuat satu order dan pembayarannya yang masuk setelah snapshot. Waktu dan batas ini penting untuk menentukan jadwal, paket Render, dan cara pemulihan data.
+
+| Pertanyaan | Jawaban |
+| --- | --- |
+| 1. Berapa jumlah order di Manna POS? | Belum terverifikasi. Akses read-only dari konektor terblokir allowlist PostgreSQL. Perkiraan 20.000 transaksi adalah histori bisnis Manna Print. |
+| 2. Berapa besar database produksi? | Disk yang disediakan 1 GB. Ukuran data, ruang kosong dan porsi file terlampir belum diketahui. |
+| 3. Apakah split storage siap digunakan? | Runtime dan pemindahan data lulus di lingkungan sintetis. Validasi Render staging dan gerbang rilis produksi masih terbuka. |
+| 4. Apakah histori lama tetap tersedia? | Nota lama dapat dibaca setelah simulasi cutover dan restore. Data produksi sendiri belum diuji. |
+| 5. Apakah harga, pembayaran, Deposit dan stok tetap identik? | Nilai transaksi yang diuji cocok. Pengujian juga mencocokkan tanda terima, saldo Deposit, stok dan izin pengguna. |
+| 6. Apakah aplikasi responsif selama 10 jam? | Belum terbukti. Uji campuran 36 detik menyelesaikan 54 permintaan tanpa gagal atau terlewat. |
+| 7. Apakah seluruh resource punya headroom? | Belum terukur pada limit terpisah untuk aplikasi, PostgreSQL dan operator. |
+| 8. Apakah web 512 MiB cukup? | Belum terbukti. RSS aplikasi sintetis pada rehearsal 25.096 order mencapai sekitar 551 MiB. |
+| 9. PostgreSQL mana yang direkomendasikan? | Uji berikutnya dimulai dari 1 vCPU / 4 GiB. Paket akhir mengikuti bukti data dan beban aktual. |
+| 10. Berapa disk yang direkomendasikan? | 5 GB untuk skenario uji, ditambah kapasitas pemulihan yang dihitung terpisah. Puncak folder PostgreSQL pada uji lokal sekitar 892 MiB, termasuk WAL. |
+| 11. Perlu temporary upgrade? | Belum diputuskan. Ukur profil operator dan restore dahulu. Render mendukung perubahan compute, sementara disk yang dinaikkan tetap bertambah. |
+| 12. Berapa estimasi biaya bulanan? | Skenario uji aplikasi 2 GiB, PostgreSQL 4 GiB dan disk 5 GB berjumlah US$81,50 per bulan untuk compute dan disk. |
+| 13. Berapa tambahan biaya? | Tambahan US$68,20 per bulan dibanding estimasi list price saat ini US$13,30, di luar workspace dan biaya lain. |
+| 14. Berapa waktu migrasi yang terukur? | 25,92 detik pada 10.096 order dengan transaksi legacy sebelum penutupan, dan 65,05 detik pada 25.096 order dengan histori legacy yang sudah ada. |
+| 15. Berapa waktu perlu disiapkan? | Cadangkan 30–60 menit setelah 18.00 WITA atau hari Minggu. Ini waktu persiapan untuk verifikasi dan rollback, termasuk jika pemeriksaan melambat. |
+| 16. Apakah kasir berhenti melayani? | Penulisan order, pembayaran dan perubahan stok dihentikan sementara selama cutover offline. Tim perlu jadwal dan arahan operasional yang disetujui. |
+| 17. Apakah transaksi sebelum cutover konsisten? | Pada rehearsal, transaksi yang sudah dikonfirmasi tetap tersedia setelah switch dan lolos rekonsiliasi. Produksi masih membutuhkan uji tersendiri. |
+| 18. Apakah rollback aman setelah transaksi baru? | Rehearsal mempertahankan transaksi dengan runtime split yang kompatibel dan database split yang sama. Jangan pilih binary produksi legacy setelah cutover. |
+| 19. Release mana untuk fallback? | Trial 6727b85 dapat membaca transaksi setelah pergantian. Commit tersebut mendahului perbaikan backup terjadwal. Fallback produksi harus berasal dari build tetap yang juga lulus tes backup dan rollback. |
+| 20. Apakah Backup V2 sudah independen? | Arsip lokal berhasil dipulihkan setelah database sintetis hilang. Storage di luar failure domain runner dan R2 belum diuji. |
+| 21. Apakah Backup V1 lama tetap bisa pulih? | Ya di pengujian sintetis. Format lama dan batas dekompresinya dipertahankan. |
+| 22. Berapa waktu pemulihan? | Restore lokal 25.096 order **12,99 detik**, di luar pengambilan arsip dari storage eksternal, penyediaan server dan persetujuan. |
+| 23. Berapa recovery gap? | Uji archive-only menyisakan satu order dan satu pembayaran setelah snapshot. Belum ada bukti replay independen atau penerimaan gap produksi. |
+| 24. Apakah PITR tersedia? | Dokumentasi Render mencantumkan fitur untuk PostgreSQL berbayar. Window pada akun dan kemampuan restore aktual belum diperiksa. |
+| 25. Apakah printer fisik sudah diuji? | Belum. Checklist mencakup iWare J82BT 80 mm, native ESC/POS, dan fallback. |
+| 26. Apakah scanner sudah diuji? | Workflow sintetis ada. Perangkat scanner fisik masih memerlukan uji Owner dan staf. |
+| 27. Apakah Manna Print Helper diuji di perangkat nyata? | Belum pada fase ini. Nota, Tanda Terima dan SPK tercakup dalam checklist staging. |
+| 28. Apakah seluruh PR siap diintegrasikan? | PR #130–#135 diverifikasi masih terbuka. Review otomatis memblokir pembukaan PR Phase 2A.6 sampai konfirmasi review Owner. |
+| 29. Apa risiko terbesar? | Kapasitas produksi belum diketahui, recovery transaksi setelah snapshot belum teruji, dan aplikasi belum membuktikan stabilitas satu shift dengan limit yang dipilih. |
+| 30. Apakah migrasi boleh disetujui sekarang? | **Belum.** Lengkapi pengukuran dan uji produksi-terwakili, bukti recovery independen, CI final dan penerimaan perangkat sebelum keputusan Owner. |
+
+Keputusan terpisah yang masih diperlukan meliputi upgrade, staging, storage backup, kunci, RPO/RTO, penerimaan perangkat, strategi penggabungan PR, konfigurasi deployment, jadwal maintenance, migrasi database produksi dan deployment produksi.
+
+[Laporan teknis](phase-2a6.md) · [Matriks kesiapan](../operations/production-readiness-matrix.md) · [Estimasi biaya](../operations/production-infrastructure-sizing.md)

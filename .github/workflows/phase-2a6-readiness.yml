@@ -1,0 +1,112 @@
+name: Phase 2A.6 isolated release validation
+on:
+  pull_request:
+    branches: [perf/phase-2a5-migration-recovery-engineering]
+
+permissions:
+  contents: read
+
+env:
+  MANNA_PERF_ISOLATED: '1'
+  MANNA_MIGRATION_REHEARSAL: '1'
+  # The workflow uses a disposable PostgreSQL container, never a managed database.
+  PERF_DATABASE_URL: postgresql://manna_perf:synthetic-phase26-only@127.0.0.1:55438/manna_perf_admin
+
+jobs:
+  correctness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-phase26-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55438:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    env:
+      MANNA_TEST_PG_SERVICE_ID: ${{ job.services.postgres.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Validate release correctness
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-evidence"
+          node --test --test-concurrency=1 test/release-control-postgres.test.js \
+            test/backup-v2-key-rotation.test.js test/split-migration-postgres.test.js test/split-runtime-postgres.test.js \
+            | tee "$RUNNER_TEMP/release-evidence/correctness.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-2a6-correctness
+          path: ${{ runner.temp }}/release-evidence
+
+  constrained:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        sample:
+          - {orders: 1000, app: 512, cpu: '0.5', postgres: 1024, pgcpu: '0.5'}
+          - {orders: 10000, app: 1024, cpu: '1', postgres: 2048, pgcpu: '1'}
+          - {orders: 25000, app: 2048, cpu: '1', postgres: 4096, pgcpu: '1'}
+    name: ${{ matrix.sample.orders }} histories / app ${{ matrix.sample.app }} MiB / PG ${{ matrix.sample.postgres }} MiB
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Test with three independent process limits
+        shell: bash
+        env:
+          ORDERS: ${{ matrix.sample.orders }}
+          APP_MEMORY: ${{ matrix.sample.app }}
+          APP_CPU: ${{ matrix.sample.cpu }}
+          PG_MEMORY: ${{ matrix.sample.postgres }}
+          PG_CPU: ${{ matrix.sample.pgcpu }}
+        run: |
+          report="$RUNNER_TEMP/release-evidence"
+          mkdir -p "$report"
+          docker pull node:26.15.0-bookworm-slim
+          postgres=$(docker run -d --cpus "$PG_CPU" --memory "${PG_MEMORY}m" --memory-swap "${PG_MEMORY}m" \
+            -e POSTGRES_USER=manna_perf -e POSTGRES_PASSWORD=synthetic-phase26-only -e POSTGRES_DB=manna_perf_admin \
+            -p 127.0.0.1:55438:5432 postgres:18 -c max_connections=40)
+          finish() {
+            docker inspect --format='oom={{.State.OOMKilled}} restarts={{.RestartCount}}' "$postgres" > "$report/postgres.txt"
+            docker rm -fv "$postgres" >/dev/null
+          }
+          trap finish EXIT
+          for attempt in $(seq 1 60); do
+            if docker exec "$postgres" pg_isready -U manna_perf -d manna_perf_admin -h 127.0.0.1 >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --working-directory="$GITHUB_WORKSPACE" \
+            -p SupplementaryGroups=docker -p MemoryAccounting=yes -p MemoryMax=2G -p MemorySwapMax=0 -p CPUQuota=100% \
+            --setenv=PATH="$PATH" --setenv=MANNA_PERF_ISOLATED=1 --setenv=MANNA_MIGRATION_REHEARSAL=1 \
+            --setenv=PERF_DATABASE_URL="$PERF_DATABASE_URL" --setenv=PERF_POSTGRES_CONTAINER="$postgres" \
+            "$(command -v node)" scripts/performance/benchmark-readiness.js --runtime-comparison yes --controlled-release yes \
+            --storage split --orders "$ORDERS" --jobs 96 --coverage extended --seconds 180 --idle 5 --recovery 8 \
+            --memory-mib "$APP_MEMORY" --cpu "$APP_CPU" --pg-memory-mib "$PG_MEMORY" --pg-cpu "$PG_CPU" \
+            --operator-memory-mib 2048 --operator-cpu 1 --output "$report/runtime.json" | tee "$report/runner.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-2a6-capacity-${{ matrix.sample.orders }}-app${{ matrix.sample.app }}-pg${{ matrix.sample.postgres }}
+          path: ${{ runner.temp }}/release-evidence

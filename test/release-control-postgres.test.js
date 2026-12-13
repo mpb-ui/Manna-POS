@@ -124,6 +124,16 @@ test('isolated controlled legacy to split cutover fences public browser, stale r
             kind:'OPENING',amount:25000,note:'Synthetic release recovery proof',requestId:'release-opening'
           });
           assert.equal(deposit.status,200);
+          const backup=await one.request('/api/security/backups/check','POST',{});
+          assert.equal(backup.status,200,backup.data?.error);
+          assert.equal(backup.data.verified,true);
+          await use(release.urls.split,async snapshot=>{
+            await snapshot.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+            await snapshot.query('SELECT count(*) FROM manna_runtime_backups');
+            await setReleaseAdmission(url,'closed');
+            await assert.rejects(()=>snapshot.query('UPDATE manna_runtime_backups SET digest=digest'),{code:'40001'});
+            await snapshot.query('ROLLBACK');
+          });
           await m.fenceRecovery();
           assert.equal((await one.request('/api/order-history/'+purchases[0].id)).status,503);
           await m.reopen();

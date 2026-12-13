@@ -1,0 +1,27 @@
+# Manna POS disaster recovery
+
+| Incident | Target | Evidence |
+| --- | --- | --- |
+| Same-database migration or application incident | Preserve every acknowledged commit across authority switch or compatible binary restart | Isolated controller and fallback rehearsal |
+| Full database loss with Backup V2 | Recover through the authenticated archive snapshot | Fresh synthetic database restored after deleting source fixture. One order and its payment after the snapshot were absent. |
+| Managed PostgreSQL point-in-time recovery | Recover to an independently inspected, acknowledged point | Eligible provider functionality. Account window, access, lag and actual restore unverified. |
+
+Proposed site-disaster RPO and RTO are each 60 minutes, subject to Owner approval and measurement. Archive-only recovery includes the snapshot interval, publication time and failed backups. Keep the zero-loss goal for same-database maintenance separate. The Owner has made no acceptance decision about a nonzero disaster-recovery gap.
+
+## Archive and keys
+
+A Backup V2 manifest should become visible independently only after every encrypted segment is durably stored and verified. The local run used a separate archive directory, restored after losing access to the source database and verified the result. The source and archive share the runner failure domain. External object storage and actual managed PITR remain incomplete. PR #89 uses the S3 SDK and bucket-scoped staging configuration for PO and promotional media. It conditionally writes immutable keys and verifies metadata and SHA-256 on retrieval. Its tenant media keyspace, private credential scope and cleanup rules do not implement segmented Backup V2 publication or restore. This phase requires a separate authorized archive location and credential scope.
+
+Keep V1 readable using its original guard. Retain old archive keys under the matching retention policy. Future production key generation should use 32 random bytes in an approved secret manager, a nonsecret versioned ID, independent recoverable custody and distinct backup-writer and restore-reader access. Before rotating, verify a new archive and an old archive with its retained key. Document lost-key escalation, recover another eligible snapshot and revalidate after compromise. Test local incorrect, missing, rotated and retained keys and reject corrupt or incomplete archives. No production keys have been created or changed.
+
+## Recovery sequence
+
+1. Fence writers and establish the last independently confirmed acknowledged transaction, ownership and recovery point.
+2. Authenticate the candidate archive and keys or identify an approved managed recovery timestamp. Compute the expected gap and keep the original cluster isolated.
+3. Restore onto a separate target. Verify counts, IDs, canonical financial, Deposit, inventory, barcodes, permissions and revisions. Rebind the controlled release to the new database identity and use separate roles. Archive recovery expires previous sessions and holds pending notifications for review.
+4. Recover later transactions only from an independently verifiable and idempotent ordered source. If no source exists, publish the measured gap and hold the authority decision for the Owner.
+5. Privately test old and new invoices, receipts, roles and runtime operations. Reopen only on approved reconciliation and authority.
+
+Paid Render PostgreSQL offers PITR to a new instance. Its docs list three days on Hobby, seven days on Pro or higher and no recoverable selection within the most recent ten minutes. Verify the actual workspace and measured recovery before relying on those bounds. [Render recovery documentation](https://render.com/docs/postgresql-backups.md)
+
+Daily verified independently published archives plus pre-/post-migration points are the starting proposal. Add higher frequency only after cost, CPU, I/O, restore duration and the agreed RPO justify it. Keep production archive activation, keys, PITR tests and retention as separate approvals.
