@@ -129,8 +129,8 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       }, data => assert.equal(data.movement.change, 1), due);
       if (result) counts.manualStock++;
     };
-    const readBurst = async () => {
-      for (let i = 0; i < 6; i++) {
+    const readBurst = async (samples = 6) => {
+      for (let i = 0; i < samples; i++) {
         await hit('cart', cashier, cart, 'POST', quote(group), checkQuote);
         await hit('bootstrap', navigator, pos, 'GET', undefined, checkBootstrap);
         await hit('catalog', second, catalog);
@@ -146,7 +146,7 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
     }
 
     phase('warm');
-    await readBurst();
+    await readBurst(options.runtimeSplitComparison ? 24 : 6);
     phase('idle');
     await sleep(options.idleSeconds * 1000);
 
@@ -196,6 +196,13 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
         counts.payments++;
         counts.retailUsed += editItems[0].quantity;
         counts.created.set(draft.id, edited.total);
+        if (options.runtimeSplitComparison) {
+          const returned = await hit('goods-return', cashier, '/api/orders/' + draft.id + '/returns', 'POST', {
+            requestId: id + '-return', reason: 'DEFECT', note: 'Retur sintetis', defectReceived: true,
+            replacementDelivered: true, lines: [{ itemId: draft.items[0].itemId, quantity: 1 }]
+          }, data => assert.equal(data.lines[0].quantity, 1));
+          if (returned) counts.retailUsed++;
+        }
       }
     };
     const writePlan = async (offset, name, work) => {
@@ -242,11 +249,49 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
           assert.equal(data.movement.amount, 10000);
           counts.deposit = (counts.deposit || 0) + 10000;
         });
+        if (options.runtimeSplitComparison) {
+          for (const name of ['new-customer-review', 'order-create-po', 'payment-po', 'payment-tax', 'cancellation-request', 'cancellation-decision', 'deposit-refund']) scheduled(name);
+          const requestId = 'readiness-business-' + index;
+          const line = { productId: 'poster-backlite-film', sizeVariantId: 'a3', quantity: 1, finishing: [] };
+          const label = createHash('sha256').update(requestId).digest('hex').slice(0, 14);
+          const customerName = 'Klien Simulasi PO ' + label, phone = '085996' + String(index).padStart(6, '0');
+          const candidates = await hit('new-customer-review', cashier, '/api/customers/suggestions?strong=yes&name='
+            + encodeURIComponent(customerName) + '&phone=' + encodeURIComponent(phone));
+          const order = candidates && await hit('order-create-po', cashier, '/api/orders', 'POST', {
+            customerName, phone, newCustomerConfirmedIds: candidates.rows.map(row => row.id),
+            items: [line, { productId: mug.id, quantity: 3 }], taxRateBps: 250, confirmed: true, requestId
+          });
+          if (order) {
+            const paymentUrl = '/api/orders/' + order.id + '/payments';
+            await hit('payment-po', cashier, paymentUrl, 'POST', { type: 'PO', poNumber: 'SIM-PO-' + index, requestId: requestId + '-po' },
+              data => assert.equal(data.paidAmount, 0));
+            await hit('payment-tax', cashier, paymentUrl, 'POST', {
+              method: 'TRANSFER', amount: order.total - 2500, taxWithheld: 2500, requestId: requestId + '-settle'
+            }, data => assert.equal(data.paidAmount, order.total));
+            const cancellation = await hit('cancellation-request', cashier, '/api/orders/' + order.id + '/cancellation-requests',
+              'POST', { requestId: requestId + '-cancel', reasonCategory: 'CUSTOMER_CANCELLED', reason: 'Pembatalan sintetis' });
+            if (cancellation) await hit('cancellation-decision', owner, '/api/cancellations/' + cancellation.id + '/decision', 'POST', {
+              decision: 'APPROVED', confirmed: true, expectedDeposit: order.total - 2500
+            }, data => assert.equal(data.status, 'APPROVED'));
+          }
+          await hit('deposit-refund', owner, customerPath + '/deposit', 'POST', {
+            kind: 'REFUND', amount: 2500, method: 'TRANSFER', note: 'Refund sintetis', requestId: requestId + '-refund'
+          }, data => {
+            assert.equal(data.movement.amount, -2500);
+            counts.deposit -= 2500;
+          });
+        }
         await hit('backup', owner, '/api/security/backups/check', 'POST', {}, data => assert.equal(data.verified, true));
       }
     };
-    if (options.runtimeSplitComparison) for (const name of ['checkout-quote', 'order-create', 'cart-edit', 'order-edit', 'payment', 'project-status', 'pic', 'stock']) {
-      for (let index = 0; index < cycles; index++) scheduled(name);
+    if (options.runtimeSplitComparison) {
+      const countSlots = offset => Math.max(0, Math.ceil((options.mixedSeconds * 1000 - offset) / writeInterval));
+      for (const name of ['checkout-quote', 'order-create', 'cart-edit', 'order-edit', 'payment', 'goods-return']) {
+        operations.set(name, countSlots(800));
+      }
+      for (const [name, offset] of [['project-status', 3200], ['pic', 5700], ['stock', 8200]]) {
+        operations.set(name, countSlots(offset));
+      }
     }
     await Promise.all([
       ...(options.coverage === 'extended' ? [additional()] : []),
@@ -309,7 +354,7 @@ export async function runReadinessWorkload(origin, url, fixture, options, report
       const { rows: [wallet] } = await pool.query(`
         SELECT COALESCE(sum((entry->>'amount')::integer), 0) AS deposit
         FROM ${table('depositLedger', 'entry')}
-        WHERE ${stateFilter} entry->>'customerId' = $1 AND entry->>'note' = 'Deposit sintetis'
+        WHERE ${stateFilter} entry->>'customerId' = $1 AND entry->>'note' IN ('Deposit sintetis', 'Refund sintetis')
       `, [fixture.customer.id]);
       report.assertions.deposit = Number(wallet.deposit) === counts.deposit;
     }

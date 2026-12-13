@@ -7,12 +7,11 @@ const executablePath = process.env.TEST_STOCK_SCAN_CHROME;
 const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const money = amount => rupiah.format(amount).replace(/\s/g, "");
 
-test("Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual", {
-  skip: !executablePath, timeout: 60_000
-}, async t => {
+async function exercise(t, base) {
   const { chromium } = await import(process.env.TEST_STOCK_SCAN_PLAYWRIGHT || "playwright");
-  const base = await startStockTestServer(t);
   const owner = await stockTestLogin(base);
+  const { pics } = await owner.ok("/api/bootstrap?view=master");
+  if (!pics.some(pic => pic.name === "Gema")) await owner.ok("/api/pics", "POST", { name: "Gema", color: "yellow" });
   await owner.ok("/api/inventory/BHN-BLF", "PATCH", { change: 25, reason: "Stok uji cetak" });
   const customer = await owner.ok("/api/customers", "POST", {
     name: "Pelanggan Cetak Uji", phone: "081255550127", requestId: "customer-print-receipt"
@@ -173,6 +172,28 @@ test("Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual", {
     assert.match(workOrder.text, /WORK ORDER/);
   });
 
+  await t.test("fallback browser merilis dialog Helper sebelum pekerjaan cetak berikutnya", async () => {
+    const result = await page.evaluate(async () => {
+      const { createPrintHelperUI } = await import('/print-helper-ui.js');
+      let openCount = 0, dialogRemoved;
+      const helper = createPrintHelperUI({
+        api: async () => ({ id: String(++openCount), downloadUrl: '#', launchUrl: '#' }),
+        identity: () => 'browser-test', launch: () => {}, toast: () => {}
+      });
+      const next = { orderId: 'work-order-synthetic', kind: 'work-order', browserPrint: () => {} };
+      let retry;
+      await helper.open({ orderId: 'invoice-synthetic', kind: 'invoice', browserPrint() {
+        dialogRemoved = !document.querySelector('.print-helper-dialog');
+        retry = helper.open(next);
+      } });
+      document.querySelector('.print-helper-dialog [data-print-browser]').click();
+      await retry;
+      helper.reset();
+      return { dialogRemoved, openCount };
+    });
+    assert.deepEqual(result, { dialogRemoved: true, openCount: 2 });
+  });
+
   await t.test("pesanan dibatalkan mempertahankan aturan cetak", async () => {
     await select(cancelled);
     assert.equal(await receiptButton.isDisabled(), true);
@@ -181,4 +202,15 @@ test("Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual", {
     assert.ok(invoice.text.includes(cancelled.code));
     assert.match(invoice.text, /PESANAN DIBATALKAN/);
   });
+}
+
+test("Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual", {
+  skip: !executablePath, timeout: 60_000
+}, async t => {
+  if (process.env.TEST_SPLIT_PRINT_BROWSER === '1') {
+    const { withRuntimeFixture } = await import('../scripts/performance/split-fixture.js');
+    const { withServer } = await import('../scripts/performance/support.js');
+    await withRuntimeFixture({ orders: 0, jobs: 0, storage: 'split' }, url =>
+      withServer(url, { storage: 'split' }, ({ origin }) => exercise(t, origin)));
+  } else await exercise(t, await startStockTestServer(t));
 });

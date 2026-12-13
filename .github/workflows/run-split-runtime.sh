@@ -11,7 +11,7 @@ modes=(split)
 if [[ "$1" == pair ]]; then modes=(legacy split); fi
 docker pull node:26.15.0-bookworm-slim
 for storage in "${modes[@]}"; do
-  output="$RUNNER_TEMP/split-runtime/$storage"
+  output="${RUNTIME_OUTPUT_ROOT:-$RUNNER_TEMP/split-runtime}/$storage"
   mkdir -p "$output"
   source_dir="$GITHUB_WORKSPACE"
   if [[ "$storage" == legacy ]]; then source_dir="$RUNNER_TEMP/phase-2a2"; fi
@@ -28,6 +28,7 @@ for storage in "${modes[@]}"; do
   NODE_OPTIONS=--max-old-space-size=4608 node scripts/performance/benchmark-readiness.js \
     --runtime-comparison yes --storage "$storage" --source "$source_dir" --orders "$RUNTIME_ORDERS" \
     --jobs "$RUNTIME_ACTIVE" --seconds "$RUNTIME_SECONDS" --write-interval "$RUNTIME_INTERVAL" \
+    --memory-mib "${RUNTIME_APP_MEMORY:-512}" --cpu "${RUNTIME_APP_CPU:-0.5}" \
     --coverage extended --master-samples 20 --idle 5 --recovery 8 --output "$output/runtime.json" \
     2>&1 | tee "$output/runner.log" || true
   docker inspect --format 'oom={{.State.OOMKilled}} restart={{.RestartCount}} memory={{.HostConfig.Memory}} cpu={{.HostConfig.NanoCpus}}' \

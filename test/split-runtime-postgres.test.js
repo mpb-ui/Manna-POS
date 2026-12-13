@@ -93,6 +93,8 @@ async function exercise(storage) {
       await check('basket', cashier, '/api/orders/check', 'POST', { items: basket(5), includeItems: true, includeRevision: true });
       await check('forbidden-cart', printer, '/api/orders/check', 'POST', { items: basket(1) }, 403);
       await check('historical-invoice', owner, '/api/order-history/' + fixture.oldestId);
+      await check('repeat-customer-history', cashier, '/api/repeat-order?customerName=' + encodeURIComponent(client.name)
+        + '&phone=' + encodeURIComponent(client.phone));
       await check('repeat-old-invoice', cashier, '/api/orders/' + fixture.oldestId + '/repeat', 'POST', {});
       const production = { productId: 'poster-backlite-film', sizeVariantId: 'a3', quantity: 1, finishing: [] };
       const draft = await create(cashier, client, 'parity-create', [production, basket(1)[0]]);
@@ -168,6 +170,10 @@ async function exercise(storage) {
       await check('customer-history', owner, '/api/customers/' + client.id);
       const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Makassar' }).format(new Date());
       await check('report', owner, '/api/reports?from=' + day + '&to=' + day);
+      await check('report-historical-period', owner, '/api/reports?from=2026-12-01&to=2026-12-07');
+      await check('report-historical-machine-filter', owner, '/api/reports?from=2026-12-01&to=2026-12-07&machineId=mach-mug');
+      await check('report-historical-no-money', printer, '/api/reports?from=2026-12-01&to=2026-12-07', 'GET', undefined,
+        printer.user.permissions.includes('reports.view') ? 200 : 403);
       await check('history-by-date', owner, '/api/order-history?from=' + day + '&to=' + day + '&q=' + paid.code);
       await check('stock-balances', owner, '/api/stock-balances');
       await check('revision', owner, '/api/data-revisions?view=pos&notifications=yes');
@@ -276,6 +282,39 @@ test('two split instances publish committed Project Management updates and dedup
         assert.equal(work?.designPic, 'Operator Simulasi A');
       } finally { controller.abort(); }
     }));
+  });
+});
+
+
+test('actual split worker loss before and after commit, lost acknowledgement and retry', { skip, timeout: 120000 }, async () => {
+  await withRuntimeFixture({ orders: 1000, storage: 'split' }, async (url, fixture) => {
+    for (const fault of ['before', 'after', 'ack']) {
+      let original;
+      const body = { method: 'TUNAI', requestId: 'fault-payment-' + fault };
+      await withServer(url, { storage: 'split',
+        probe: new URL('../scripts/performance/split-commit-probe.js', import.meta.url).href, commitFault: fault
+      }, async ({ origin }) => {
+        const client = await login(origin);
+        original = await create(client, fixture.customer, 'fault-create-' + fault, basket(1));
+        body.amount = original.total;
+        const reply = await client.request(paymentPath(original), 'POST', body).catch(() => null);
+        if (fault === 'ack') assert.equal(reply?.status, 503);
+        else assert.equal(reply, null);
+      });
+      await withServer(url, { storage: 'split' }, async ({ origin }) => {
+        const client = await login(origin);
+        const before = await response(client, orderPath(original));
+        assert.equal(before.paidAmount, fault === 'before' ? 0 : body.amount);
+        const paid = await response(client, paymentPath(original), 'POST', body);
+        const replay = await response(client, paymentPath(original), 'POST', body);
+        assert.equal(paid.payments.length, 1);
+        assert.equal(replay.payments[0].id, paid.payments[0].id);
+        assert.equal(replay.paidAmount, body.amount);
+        const receipts = await response(client, '/api/orders/' + original.id + '/cash-receipts');
+        assert.equal(receipts.length, 1);
+        assert.equal(receipts[0].id, paid.payments[0].cashReceiptId);
+      });
+    }
   });
 });
 

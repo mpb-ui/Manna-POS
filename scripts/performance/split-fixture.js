@@ -38,6 +38,9 @@ export async function withRuntimeFixture(options, work) {
       }
       const revisions = newDataRevisions(state);
       const client = await store.pool.connect();
+      let connectionError;
+      const connectionFailed = error => { connectionError ??= error; };
+      client.on('error', connectionFailed);
       try {
         await client.query('BEGIN');
         const { rows: [original] } = await client.query(`SELECT jsonb_array_length(data->'orders') AS orders
@@ -69,9 +72,15 @@ export async function withRuntimeFixture(options, work) {
         }
         await client.query('COMMIT');
       } catch (error) {
-        await client.query('ROLLBACK');
+        if (!connectionError) {
+          try { await client.query('ROLLBACK'); }
+          catch (rollbackError) { connectionError = rollbackError; }
+        }
         throw error;
-      } finally { client.release(); }
+      } finally {
+        client.removeListener('error', connectionFailed);
+        client.release(Boolean(connectionError));
+      }
       const { rows: [row] } = await store.pool.query(`SELECT current_setting('server_version') AS version,
         pg_database_size(current_database()) AS "databaseBytes", pg_column_size(data) AS "coreStoredBytes"
         FROM app_state WHERE id = 'main'`);

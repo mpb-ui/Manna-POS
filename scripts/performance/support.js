@@ -134,10 +134,11 @@ export async function withServer(databaseUrl, options, work) {
   const origin = 'http://127.0.0.1:' + port;
   const child = fork('server.js', [], {
     cwd: options.source || root,
-    execArgv: ['--import', probe],
+    execArgv: ['--import', probe, ...(options.probe ? ['--import', options.probe] : [])],
     env: {
       PATH: process.env.PATH, TZ: 'Asia/Makassar', NODE_ENV: 'test',
       MANNA_PERF_ISOLATED: '1', MANNA_STORAGE_MODE: options.storage || 'legacy',
+      ...(options.commitFault ? { MANNA_TEST_COMMIT_FAULT: options.commitFault } : {}),
       APP_ORIGIN: origin, PORT: String(port), DATABASE_URL: databaseUrl,
       SESSION_SECRET: randomBytes(32).toString('hex'),
       PERFORMANCE_PROFILING: String(options.profiling !== false),

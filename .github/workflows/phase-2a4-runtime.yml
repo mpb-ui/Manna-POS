@@ -10,6 +10,7 @@ on:
       - 'test/**'
       - '.github/workflows/phase-2a4-runtime.yml'
       - '.github/workflows/run-split-runtime.sh'
+      - '.github/workflows/run-split-soak.sh'
   workflow_dispatch:
 
 permissions:
@@ -94,9 +95,48 @@ jobs:
           path: ${{ runner.temp }}/split-runtime
           retention-days: 90
 
+  capacity-gate:
+    needs: constrained
+    runs-on: ubuntu-latest
+    outputs:
+      profile: ${{ steps.gate.outputs.profile }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: split-http-*
+          path: results
+      - id: gate
+        name: Check workload completion and application and database headroom
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          def eligible(scale, profile):
+              folder = Path(f'results/split-http-{scale}-{profile}/split')
+              try:
+                  result = json.loads((folder / 'runtime.json').read_text())
+                  postgres = (folder / 'postgres.txt').read_text().splitlines()
+                  summary = result['summary']
+                  return (result['status'] == 'Success' and summary['verifiedLimit']
+                          and summary['peak']['container'] <= 512 * 1048576 * .8
+                          and summary['windows']['mixedLate']['container']['current']['p50'] <= 512 * 1048576 * .7
+                          and postgres[0].startswith('oom=false restart=0')
+                          and int(postgres[1]) <= {'mid': 1024, 'wide': 4096}[profile] * 1048576 * .8)
+              except (OSError, ValueError, KeyError, IndexError, TypeError):
+                  return False
+
+          profile = next((p for p in ('mid', 'wide') if all(eligible(n, p) for n in (10000, 25000))), '')
+          print(f"Validated scale and memory profile: {profile or 'Incomplete'}")
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f'profile={profile}\n')
+          PY
+
   more-history:
     name: HTTP ${{ matrix.orders }} / PG wide
-    needs: constrained
+    needs: capacity-gate
+    if: ${{ needs.capacity-gate.outputs.profile != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -134,3 +174,49 @@ jobs:
           path: ${{ runner.temp }}/split-runtime
           retention-days: 90
 
+
+  progressive-soak:
+    needs: capacity-gate
+    if: ${{ needs.capacity-gate.outputs.profile != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 295
+    env:
+      MANNA_PERF_ISOLATED: '1'
+      PERF_DATABASE_URL: postgresql://manna_perf:synthetic-runtime-only@127.0.0.1:55434/manna_perf_admin
+      RUNTIME_ORDERS: '25000'
+      RUNTIME_PG_PROFILE: ${{ needs.capacity-gate.outputs.profile }}
+      RUNTIME_ACTIVE: '300'
+      RUNTIME_INTERVAL: '180'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Run 15-minute continuous workload
+        run: bash .github/workflows/run-split-soak.sh 900
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-soak-900
+          path: ${{ runner.temp }}/split-soak/900
+          retention-days: 90
+      - name: Run one-hour continuous workload
+        run: bash .github/workflows/run-split-soak.sh 3600
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-soak-3600
+          path: ${{ runner.temp }}/split-soak/3600
+          retention-days: 90
+      - name: Run three-hour continuous workload
+        run: bash .github/workflows/run-split-soak.sh 10800
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-soak-10800
+          path: ${{ runner.temp }}/split-soak/10800
+          retention-days: 90
