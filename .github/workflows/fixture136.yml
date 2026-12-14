@@ -1,0 +1,22 @@
+name: Synthetic shift fixture only
+on:
+  push:
+    branches: [validation/136-device-only]
+    paths: ['.github/workflows/fixture136.yml','docs/operations/soak-fixture*.mjs']
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MANNA_PERF_ISOLATED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+      - run: npm ci --ignore-scripts --no-audit
+      - run: node --import ./docs/operations/soak-fixture.mjs docs/operations/soak-fixture-check.mjs
