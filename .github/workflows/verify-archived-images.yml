@@ -2,13 +2,13 @@ name: Verify archived release in GHCR
 on:
   push:
     branches: [validation/136-registry-2b17067]
-    paths: [.github/workflows/verify-archived-images.yml]
 permissions:
   actions: read
   contents: read
   packages: write
 jobs:
   publish:
+    concurrency: validate-136-registry
     if: github.repository == 'mpb-ui/Manna-POS'
     runs-on: ubuntu-latest
     timeout-minutes: 15
