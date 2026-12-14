@@ -1,40 +1,41 @@
-# Phase 2A.6 — Ringkasan Owner Manna Print
+# Manna POS · Validasi akhir Phase 2A.6
+14 Desember 2026 · WITA · [PR #136](https://github.com/mpb-ui/Manna-POS/pull/136)
 
-**Rekomendasi No-Go untuk produksi.** Pada data sintetis 25.096 order, migrasi offline sampai order dan pembayaran pertama di split storage tercatat **65,05 detik**. Restore Backup V2 dari arsip lokal lulus setelah database sumber dihapus. Arsip yang diuji tidak memuat satu order dan pembayarannya yang masuk setelah snapshot. Waktu dan batas ini penting untuk menentukan jadwal, paket Render, dan cara pemulihan data.
+**NO-GO untuk produksi. UAT perangkat dapat dimulai.** Kandidat aplikasi tetap `a3f08f8`. Commit sesudahnya menambahkan bukti, perlengkapan staging dan instruksi pengujian. Tidak ada perubahan main, Auto Deploy, skema, data atau paket produksi.
 
-| Pertanyaan | Jawaban |
+## Keputusan per pemeriksaan
+
+| Pemeriksaan | Status dan bukti |
 | --- | --- |
-| 1. Berapa jumlah order di Manna POS? | Belum terverifikasi. Akses read-only dari konektor terblokir allowlist PostgreSQL. Perkiraan 20.000 transaksi adalah histori bisnis Manna Print. |
-| 2. Berapa besar database produksi? | Render menampilkan 14% terpakai dari disk 1 GB. Ukuran dokumen JSON, ukuran tiap tabel dan porsi lampiran belum terukur. |
-| 3. Apakah split storage siap digunakan? | Runtime dan pemindahan data lulus di lingkungan sintetis. Validasi Render staging dan gerbang rilis produksi masih terbuka. |
-| 4. Apakah histori lama tetap tersedia? | Nota lama dapat dibaca setelah simulasi cutover dan restore. Data produksi sendiri belum diuji. |
-| 5. Apakah harga, pembayaran, Deposit dan stok tetap identik? | Nilai transaksi yang diuji cocok. Pengujian juga mencocokkan tanda terima, saldo Deposit, stok dan izin pengguna. |
-| 6. Apakah aplikasi responsif selama 10 jam? | Belum terbukti. Uji campuran 36 detik menyelesaikan 54 permintaan tanpa gagal atau terlewat. |
-| 7. Apakah seluruh resource punya headroom? | Terukur selama 180 detik. Profil 25.096 order lulus pada aplikasi 2 GiB dan PostgreSQL 4 GiB. Profil PostgreSQL 256 MiB gagal ambang headroom. |
-| 8. Apakah web 512 MiB cukup? | Web 512 MiB lolos pada 1.096 order dengan PostgreSQL 1 GiB. Pada konfigurasi produksi saat ini, PostgreSQL 256 MiB mencapai 96,3% walau seluruh request selesai. Kapasitas satu shift belum terverifikasi. |
-| 9. PostgreSQL mana yang direkomendasikan? | Gunakan 1 vCPU / 4 GiB untuk uji satu shift. Profil tersebut sudah lulus uji pendek 25.096 order. Paket akhir mengikuti bukti data dan beban aktual. |
-| 10. Berapa disk yang direkomendasikan? | 5 GB untuk skenario uji, ditambah kapasitas pemulihan yang dihitung terpisah. Uji cgroup 25.096 order mencatat puncak PGDATA 1.192,55 MiB, termasuk WAL. |
-| 11. Perlu temporary upgrade? | Belum diputuskan. Ukur profil operator dan restore dahulu. Render mendukung perubahan compute, sementara disk yang dinaikkan tetap bertambah. |
-| 12. Berapa estimasi biaya bulanan? | Skenario uji aplikasi 2 GiB, PostgreSQL 4 GiB dan disk 5 GB berjumlah US$81,50 per bulan untuk compute dan disk. |
-| 13. Berapa tambahan biaya? | Tambahan US$68,20 per bulan dibanding estimasi list price saat ini US$13,30, di luar workspace dan biaya lain. |
-| 14. Berapa waktu migrasi yang terukur? | 25,92 detik pada 10.096 order dengan transaksi legacy sebelum penutupan, dan 65,05 detik pada 25.096 order dengan histori legacy yang sudah ada. |
-| 15. Berapa waktu perlu disiapkan? | Cadangkan 30–60 menit setelah 18.00 WITA atau hari Minggu. Ini waktu persiapan untuk verifikasi dan rollback, termasuk jika pemeriksaan melambat. |
-| 16. Apakah kasir berhenti melayani? | Penulisan order, pembayaran dan perubahan stok dihentikan sementara selama cutover offline. Tim perlu jadwal dan arahan operasional yang disetujui. |
-| 17. Apakah transaksi sebelum cutover konsisten? | Pada rehearsal, transaksi yang sudah dikonfirmasi tetap tersedia setelah switch dan lolos rekonsiliasi. Produksi masih membutuhkan uji tersendiri. |
-| 18. Apakah rollback aman setelah transaksi baru? | Rehearsal mempertahankan transaksi dengan runtime split yang kompatibel dan database split yang sama. Jangan pilih binary produksi legacy setelah cutover. |
-| 19. Release mana untuk fallback? | Commit 5aeafcb sudah diuji pada database split yang sama dan mencakup perbaikan backup terjadwal. Staging masih harus memvalidasi artefak rilis yang akan dipasang. |
-| 20. Apakah Backup V2 sudah independen? | Emulator S3 lulus restore tanpa database sumber dan tanpa arsip lokal awal. Akses S3 terisolasi dan restore dari bucket R2 staging masih harus diverifikasi. |
-| 21. Apakah Backup V1 lama tetap bisa pulih? | Ya di pengujian sintetis. Format lama dan batas dekompresinya dipertahankan. |
-| 22. Berapa waktu pemulihan? | Restore lokal 25.096 order **12,99 detik**, di luar pengambilan arsip dari storage eksternal, penyediaan server dan persetujuan. |
-| 23. Berapa recovery gap? | Archive-only menyisakan satu order dan pembayarannya setelah snapshot. Replay WAL lokal memulihkan keduanya sampai titik yang diminta. RPO dan RTO Render belum terukur. |
-| 24. Apakah PITR tersedia? | Recovery Render pada database produksi menampilkan jendela PITR 3 hari. Waktu restore dan keberhasilan pemulihan pada staging masih harus diukur. |
-| 25. Apakah printer fisik sudah diuji? | Belum. Checklist mencakup iWare J82BT 80 mm, native ESC/POS, dan fallback. |
-| 26. Apakah scanner sudah diuji? | Workflow sintetis ada. Perangkat scanner fisik masih memerlukan uji Owner dan staf. |
-| 27. Apakah Manna Print Helper diuji di perangkat nyata? | Belum pada fase ini. Nota, Tanda Terima dan SPK tercakup dalam checklist staging. |
-| 28. Apakah seluruh PR siap diintegrasikan? | PR #136 sudah terbuka sebagai draft bertumpuk di atas #135. Integrasi produksi menunggu hasil seluruh gerbang dan persetujuan terpisah. |
-| 29. Apa risiko terbesar? | Jumlah data aktual, headroom selama satu shift, dan waktu recovery pada layanan staging belum terukur. |
-| 30. Apakah migrasi boleh disetujui sekarang? | **Belum.** Lengkapi pengukuran dan uji produksi-terwakili, bukti recovery independen, CI final dan penerimaan perangkat sebelum keputusan Owner. |
+| Agregat produksi | **PASS**. [Kueri internal](evidence/phase-2a6/production-aggregates.json) pukul 08.53.31 mengembalikan read-only aktif. Database 33.691.327 byte, tabel app_state 6.144.000 byte, nilai JSONB utama 1.342.408 byte. |
+| Migrasi dan fallback terisolasi | **PASS**. [Pengujian terkendali](evidence/phase-2a6/a3f08f8/README.md) mencakup 25.096 pesanan, 96 pekerjaan, pembayaran legacy, 50,506 detik sampai pembayaran pertama setelah penutupan, dan tiga pesanan terbaca dari build fallback. PostgreSQL 2.559,61 MiB, operator 1.077,28 MiB. Disk tersampel 900,68 MiB tanpa kuota disk keras. |
+| Regresi kandidat | **PASS**. [617 lulus, 0 gagal, 57 dilewati](https://github.com/mpb-ui/Manna-POS/actions/runs/49157661682). Hasil historis tetap terpisah. |
+| TLS dan cutover Render | **BLOCKED**. Sertifikat privat ditolak dengan DEPTH_ZERO_SELF_SIGNED_CERT. Verifikator berhenti sebelum SQL. Akses eksternal tertutup. Perlu endpoint dengan rantai dan nama host tepercaya, role operator terbatas serta tiga role runtime. Belum ada cutover atau fallback pada konfigurasi terkelola. |
+| PITR Render | **BLOCKED pada rekonsiliasi**. [Log pemulihan](evidence/phase-2a6/render-pitr.json) menunjukkan PostgreSQL menerima koneksi setelah 38,988 detik sejak permintaan. Commit terakhir sesuai waktu penanda kedua. Kelompok pesanan, pembayaran dan stok harus diperiksa sebelum menerima hasil. Waktu ini belum membuktikan RTO operasional. |
+| Backup V2 dan R2 | **PASS terbatas**. Restore lokal 9,060 detik. [Restore R2 sebelumnya](evidence/phase-2a6/r2-staging-rehearsal.json) 19,075 detik untuk 76 record. Kedua objek terbaca kembali dan SHA-256 cocok pada 14 Desember. Akses publik R2 nonaktif. Satu pesanan dan pembayaran setelah snapshot berada di luar arsip. |
+| Kunci dan pemulihan terkelola | **BLOCKED**. Rotasi sintetis lulus pada kandidat, termasuk kunci lama, salah dan hilang. Belum ada bukti pemisahan penjaga kunci, pengambilan ulang versi lama dari penyimpanan rahasia atau hak S3 terpisah pada operator hosted. RPO dan RTO maksimum 60 menit belum terbukti. |
+| Uji satu shift | **BLOCKED, belum dimulai**. [Validasi data](https://github.com/mpb-ui/Manna-POS/actions/runs/49188781106) lulus. Belum ada host Linux terisolasi dengan Docker, systemd, cgroup v2 dan akses 10 jam terus-menerus. [Batas job GitHub-hosted](https://docs.github.com/en/actions/reference/limits) enam jam. |
+| UAT perangkat | **Staging siap, penerimaan menunggu tim**. Login, pencarian barcode dan saldo awal terverifikasi. [54 tes Helper](https://github.com/mpb-ui/Manna-POS/actions/runs/49187196292) lulus. Pengujian fisik hanya membuktikan alur perangkat di staging legacy. |
+| Rilis produksi | **BLOCKED**. [Manifest](../operations/phase-2a6-release.json) menyimpan digest indeks OCI lokal. Digest registry untuk deployment, pembuktian maintenance, hasil managed dan persetujuan eksekusi belum tersedia. |
 
-Keputusan terpisah yang masih diperlukan meliputi upgrade, staging, storage backup, kunci, RPO/RTO, penerimaan perangkat, strategi penggabungan PR, konfigurasi deployment, jadwal maintenance, migrasi database produksi dan deployment produksi.
+## Kesesuaian data
 
-[Laporan teknis](phase-2a6.md) · [Matriks kesiapan](../operations/production-readiness-matrix.md) · [Estimasi biaya](../operations/production-infrastructure-sizing.md) · [Paket persetujuan Owner](../operations/phase-2a6-owner-approval.md)
+| Metrik | Produksi | Simulasi offline yang lulus | Data yang disiapkan untuk satu shift |
+| --- | ---: | ---: | ---: |
+| Pesanan | 90 | 25.096 | 25.096 |
+| Pesanan aktif / pekerjaan uji | 65 | 96 | 96 |
+| Produk | 361 | 280 | 460 |
+| Bahan | 180 | 100 | 230 |
+| Inventori | 293 | 178 | 488 |
+| Pelanggan | 53 | 3.572 | 3.572 |
+| Mutasi stok | 422 | 24.520 | 24.520 |
+
+Pesanan aktif mengikuti aturan direktori pelanggan. Jumlah pekerjaan sintetis merupakan parameter beban. Angka 90 merupakan isi aplikasi pada saat kueri. Estimasi histori bisnis 20.000 transaksi belum terwakili oleh database aktif. Profil simulasi lama kurang mewakili ukuran katalog. Uji baru mempertahankan 96 order aktif dengan 84 baris per order di dua tahap produksi untuk menyediakan cukup item unik. Beban ini memperberat antrian dan tidak mengukur distribusi item riil.
+
+## Biaya dan tindak lanjut
+
+[Render Billing](https://dashboard.render.com/billing) menampilkan USD 0,37 untuk sumber dan USD 0,02 untuk salinan setelah keduanya dijeda. Dua web service dan database UAT tercatat USD 0,00. **Subtotal teramati USD 0,39**. Tagihan final dan alokasi biaya GitHub Actions serta R2 belum terpisah. Jangan menganggap selisih terhadap batas USD 20 sebagai saldo pasti. Estimasi produksi tetap USD 81,50 per bulan sebelum pajak, workspace dan pemakaian tambahan. Operator sementara dihitung terpisah.
+
+Sumber, salinan dan layanan verifikasi dijeda. Pertahankan UAT hingga tim selesai. Setelah rekonsiliasi dan arsip bukti, hapus hanya resource sementara yang terdaftar. Pertahankan bucket yang sudah ada, bukti pemulihan dan semua resource produksi.
+
+[Checklist perangkat](../operations/manna-pos-device-acceptance.md) · [Tindakan Owner](../operations/phase-2a6-owner-approval.md) · [Cutover dan rollback](../operations/production-cutover-runbook.md)

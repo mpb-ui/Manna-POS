@@ -1,5 +1,7 @@
 # Backup V2 object storage rehearsal
 
+**14 December 2026 · NO-GO.** The [current decision and blockers](../performance/phase-2a6-owner.md) and [release manifest](phase-2a6-release.json) supersede earlier checkpoints. The [staging object API restore](../performance/evidence/phase-2a6/r2-staging-rehearsal.json) passed and both object digests matched again. Verify scoped S3 access and independent key custody before activation.
+
 Run against a disposable PostgreSQL cluster and a local S3 emulator first. The operator loads the AWS S3 SDK on demand. The web runtime and scheduled daily backups keep their existing paths. The object store holds the existing Archive V2 format under the archive ID. It receives the AES-GCM segments and HMAC-authenticated manifest. Segment objects are at most 1 MiB plus the authentication tag. The manifest has a separate 24 MiB format cap. Restore stages encrypted files on a private scratch mount, so reserve space for a complete archive alongside the restore database.
 
 ## Publish and restore

@@ -1,5 +1,7 @@
 # Split storage release and rollback
 
+**14 December 2026 · NO-GO.** The [current decision and blockers](../performance/phase-2a6-owner.md) and [release manifest](phase-2a6-release.json) supersede earlier checkpoints. The immutable candidate a3f08f8 and fallback 5aeafcb passed the capped local test. Follow the [current rollback sequence](production-cutover-runbook.md). The table below is historical.
+
 | Verified branch or reference | Commit |
 | --- | --- |
 | Live and main | 737e37de3d43af0f900a921d0a8160cd848422aa |
@@ -25,6 +27,6 @@ Propose a consolidated review build that contains the verified stack, then a con
 
 Build with npm ci and Node 26.15.0 on a clean checkout, record the exact commit, package-lock digest, image/environment and artifact checksum. Production controls require MANNA_RELEASE_PROFILE=controlled, a provisioned database identity, authenticated dedicated DB role and selected MANNA_STORAGE_MODE. Keep legacy the default. The controlled profile verifies the managed endpoint TLS certificate, role privileges, actual layout and recorded reconciliation. Private validation binds loopback and requires Owner authentication. Deployability on Render needs a managed TLS and least-privilege test.
 
-For a pre-cutover failure, maintain legacy authority and resume only a known checkpoint. During cutover, rely on verified atomic SQL rollback and retain the final recovery point. Before split writes, exact reverse to legacy is allowed only when the no-write guarantee is proven. After any possible split commit, keep the split database and use the tested split-compatible fallback behind maintenance. Reconcile acknowledged orders and payments before reopening. A Render binary rollback never reverts the database. The current legacy-only production binary is ineligible as a post-cutover fallback.
+For a pre-cutover failure, maintain legacy authority and resume only a known checkpoint. During cutover, rely on verified atomic SQL rollback and retain the final recovery point. At CUTOVER_COMPLETE before reopen, only a fenced zero-write target may reverse to legacy. After reopen or any possible split commit, keep the split database and use the tested split-compatible fallback behind maintenance. Reconcile acknowledged orders and payments before reopening. A Render binary rollback never reverts the database. The current legacy-only production binary is ineligible as a post-cutover fallback.
 
 [Production cutover](production-cutover-runbook.md) · [Disaster recovery](disaster-recovery-plan.md)

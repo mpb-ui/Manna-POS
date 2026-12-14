@@ -1,5 +1,7 @@
 # Production infrastructure sizing
 
+**14 December 2026 · NO-GO.** The [current decision and blockers](../performance/phase-2a6-owner.md) and [release manifest](phase-2a6-release.json) supersede earlier checkpoints. Use only the 2 GiB app, 4 GiB PostgreSQL, 5 GB disk and 2 GiB operator profile. [Measured production counts](../performance/evidence/phase-2a6/production-aggregates.json) supersede estimates. The other scenarios below are historical and require no rerun.
+
 Short synthetic tests have validated separate resource limits. Production-equivalent and full-shift validation remain open. Use these published prices and resource profiles for budgeting as of 13 December 2026 WITA.
 
 | Scenario | Web | PostgreSQL 18 | Disk | Monthly | Annual | Delta per month |

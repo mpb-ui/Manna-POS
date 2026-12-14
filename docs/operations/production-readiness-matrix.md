@@ -1,6 +1,19 @@
 # Phase 2A.6 production readiness matrix
 
-Decision **No-Go for production**. A local pass describes the stated evidence only. Candidate execution evidence uses the local source commit in the [technical report](../performance/phase-2a6.md). Parent benchmark evidence remains pinned to PR #135. No live deployment or database change was performed.
+**14 December 2026 · NO-GO.** The [current decision and blockers](../performance/phase-2a6-owner.md) and [release manifest](phase-2a6-release.json) supersede earlier checkpoints. The table below records historical acceptance criteria. Use the following snapshot for current gate status.
+
+| Gate | Current result |
+| --- | --- |
+| Aggregate sizing | PASS, internal read-only counts and stored byte sizes |
+| Capped migration, reconciliation, fallback, regression | PASS in isolation at a3f08f8 |
+| Managed end-to-end cutover and rollback | BLOCKED by TLS, operator privileges and deployment proof |
+| Independent R2 restore and synthetic key rotation | PASS for recorded fixture. Hosted credential isolation and custody BLOCKED |
+| Managed PITR | Replay complete. BLOCKED at verified SQL reconciliation and service RPO/RTO |
+| Continuous soak | BLOCKED by runner availability. Input preflight passed |
+| Device UAT | Ready on synthetic legacy. Physical acceptance pending |
+| Production release | BLOCKED by remaining gates and separate execution approval |
+
+## Earlier assessment and acceptance criteria
 
 | Gate | Acceptance criteria | Evidence and environment | Status | Severity | Remaining action and role |
 | --- | --- | --- | --- | --- | --- |

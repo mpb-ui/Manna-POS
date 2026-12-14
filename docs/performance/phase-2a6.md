@@ -1,5 +1,7 @@
 # Phase 2A.6 — production readiness and controlled offline release
 
+**14 December 2026.** Use the [current validation report](phase-2a6-owner.md) and [candidate manifest](../operations/phase-2a6-release.json). The technical history below records earlier builds and failed gates.
+
 **Decision: No-Go for production.** The controlled application release, transaction fencing, authority switch and archive-only recovery passed in isolated PostgreSQL. Production readiness requires verified production scale, separate hard resource limits, external verified recovery, actual managed deployment and physical device checks, and a continuous 10-hour soak.
 
 ## Verified baseline and scope
