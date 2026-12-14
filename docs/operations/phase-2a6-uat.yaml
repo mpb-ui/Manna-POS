@@ -9,9 +9,7 @@ services:
     branch: perf/phase-2a6-final-production-readiness
     autoDeployTrigger: 'off'
     buildCommand: npm ci --omit=dev
-    startCommand: >-
-      node -e 'const u=new URL(process.env.DATABASE_URL);
-      if(!/^dpg-[a-z0-9-]+$/.test(u.hostname)||!/^\/manna136uat(_[a-z0-9]+)?$/.test(u.pathname)||!/^\d{12}$/.test(process.env.APP_PIN)) process.exit(1)' && node server.js
+    startCommand: node docs/operations/uat136.mjs
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
