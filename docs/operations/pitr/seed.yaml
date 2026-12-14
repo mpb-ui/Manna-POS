@@ -8,15 +8,13 @@ services:
     branch: perf/phase-2a6-final-production-readiness
     autoDeployTrigger: 'off'
     buildCommand: npm ci --omit=dev
-    startCommand: node docs/operations/pitr/check.mjs
+    startCommand: node docs/operations/pitr/verify.mjs
     envVars:
       - key: NODE_VERSION
         value: 26.15.0
       - key: MODE
-        value: seed
-      - key: DR_HOST
-        value: dpg-dcffmp5g1s2s73aen8cg-a
+        value: verify
       - key: DR_DB
         fromDatabase:
-          name: manna136drill
+          name: manna136drill-copy
           property: connectionString
