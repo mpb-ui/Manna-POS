@@ -36,7 +36,7 @@ jobs:
             test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
             repo=ghcr.io/mpb-ui/manna-pos-136-2b170676cffe
             dest="$repo:$kind-${image##*:}"
-            docker push --help >/dev/null
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "${image##*:}"
             docker tag "$image" "$dest"
             docker push "$dest" | tee push.log
             digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' push.log)
