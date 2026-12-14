@@ -1,0 +1,2776 @@
+{
+  "kind": "phase-2a6-local-controlled-release",
+  "measuredAt": "2026-12-13T20:10:50.151Z",
+  "commit": "a3f08f807057cbff04ece7d8676861421daa1936",
+  "workingTreeChanged": false,
+  "node": "v26.15.0",
+  "os": "linux 7.0.0-1018-aws x64",
+  "cpu": "Intel(R) Xeon(R) 6975P-C",
+  "logicalCpus": 4,
+  "visibleMemoryBytes": 16463388672,
+  "cpuQuota": null,
+  "memoryLimit": null,
+  "state": "Passed",
+  "profile": {
+    "applicationEnforced": true,
+    "postgresEnforced": true,
+    "operatorEnforced": true,
+    "database": {
+      "at": "/system.slice/docker-b1ecd082559793bdf1d653f9ef9565bc322aa6e430932dd33eb56793b15dcdd7.scope",
+      "memoryBytes": 4294967296,
+      "swapBytes": 0,
+      "peakBytes": 2683940864,
+      "oomKilled": 0,
+      "cpu": 1
+    },
+    "operator": {
+      "at": "/system.slice/run-p3277-i13068.service",
+      "memoryBytes": 2147483648,
+      "swapBytes": 0,
+      "peakBytes": 1129607168,
+      "oomKilled": 0,
+      "cpu": 1
+    }
+  },
+  "conditions": {
+    "legacyWrites": true,
+    "hardDiskLimit": false,
+    "archive": "encrypted stand-alone files outside the source database"
+  },
+  "timings": [
+    {
+      "name": "prepare-roles",
+      "ms": 52,
+      "status": "Passed"
+    },
+    {
+      "name": "legacy-checkout-and-payment",
+      "ms": 9301,
+      "status": "Passed"
+    },
+    {
+      "name": "close-public-admission",
+      "ms": 47,
+      "status": "Passed"
+    },
+    {
+      "name": "fenced-legacy-recovery-point",
+      "ms": 7382,
+      "status": "Passed"
+    },
+    {
+      "name": "preflight",
+      "ms": 7061,
+      "status": "Passed"
+    },
+    {
+      "name": "install",
+      "ms": 7088,
+      "status": "Passed"
+    },
+    {
+      "name": "snapshot",
+      "ms": 9716,
+      "status": "Passed"
+    },
+    {
+      "name": "backfill",
+      "ms": 1719,
+      "status": "Passed"
+    },
+    {
+      "name": "replay",
+      "ms": 7,
+      "status": "Passed"
+    },
+    {
+      "name": "fence",
+      "ms": 7,
+      "status": "Passed"
+    },
+    {
+      "name": "cutover",
+      "ms": 14781,
+      "status": "Passed"
+    },
+    {
+      "name": "split-database-reopen",
+      "ms": 766,
+      "status": "Passed"
+    },
+    {
+      "name": "private-validation",
+      "ms": 250,
+      "status": "Passed"
+    },
+    {
+      "name": "reopen-public-admission",
+      "ms": 8,
+      "status": "Passed"
+    },
+    {
+      "name": "first-public-payment",
+      "ms": 235,
+      "status": "Passed"
+    },
+    {
+      "name": "backup-v2",
+      "ms": 6128,
+      "status": "Passed"
+    },
+    {
+      "name": "restore-v2",
+      "ms": 9060,
+      "status": "Passed"
+    }
+  ],
+  "physical": [
+    {
+      "at": 1797192562069,
+      "step": "fixture-allocation",
+      "pgDisk": 68521984,
+      "walDisk": 0,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 595394560,
+      "freeDisk": 94184861696
+    },
+    {
+      "at": 1797192563486,
+      "step": "fixture-allocation",
+      "pgDisk": 68997120,
+      "walDisk": 0,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941408256,
+      "freeDisk": 94184386560
+    },
+    {
+      "at": 1797192563836,
+      "step": "fixture-allocation",
+      "pgDisk": 68997120,
+      "walDisk": 0,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941408256,
+      "freeDisk": 94184386560
+    },
+    {
+      "at": 1797192564186,
+      "step": "fixture-allocation",
+      "pgDisk": 68997120,
+      "walDisk": 0,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941408256,
+      "freeDisk": 94184386560
+    },
+    {
+      "at": 1797192564536,
+      "step": "fixture-allocation",
+      "pgDisk": 68997120,
+      "walDisk": 0,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941408256,
+      "freeDisk": 94184386560
+    },
+    {
+      "at": 1797192564887,
+      "step": "fixture-allocation",
+      "pgDisk": 68997120,
+      "walDisk": 0,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941408256,
+      "freeDisk": 94184386560
+    },
+    {
+      "at": 1797192565238,
+      "step": "fixture-allocation",
+      "pgDisk": 68997120,
+      "walDisk": 0,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941408256,
+      "freeDisk": 94184386560
+    },
+    {
+      "at": 1797192565588,
+      "step": "fixture-allocation",
+      "pgDisk": 68997120,
+      "walDisk": 0,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941408256,
+      "freeDisk": 94184386560
+    },
+    {
+      "at": 1797192565938,
+      "step": "fixture-allocation",
+      "pgDisk": 107229184,
+      "walDisk": 0,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941408256,
+      "freeDisk": 94146211840
+    },
+    {
+      "at": 1797192566288,
+      "step": "prepare-roles",
+      "pgDisk": 107335680,
+      "walDisk": 0,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941539328,
+      "freeDisk": 94145925120
+    },
+    {
+      "at": 1797192566638,
+      "step": "prepare-roles",
+      "pgDisk": 208723968,
+      "walDisk": 101388288,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941539328,
+      "freeDisk": 94109646848
+    },
+    {
+      "at": 1797192566988,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941670400,
+      "freeDisk": 94145921024
+    },
+    {
+      "at": 1797192567339,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 941801472,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192567690,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121298944,
+      "operatorRss": 946847744,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192568040,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121319424,
+      "operatorRss": 946847744,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192568391,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121335808,
+      "operatorRss": 946847744,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192568741,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121335808,
+      "operatorRss": 946847744,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192569091,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121335808,
+      "operatorRss": 946847744,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192569442,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121335808,
+      "operatorRss": 946978816,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192569792,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121335808,
+      "operatorRss": 946978816,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192570143,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121335808,
+      "operatorRss": 946978816,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192570493,
+      "step": "prepare-roles",
+      "pgDisk": 107339776,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121335808,
+      "operatorRss": 946978816,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192570844,
+      "step": "prepare-roles",
+      "pgDisk": 121462784,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121335808,
+      "operatorRss": 946978816,
+      "freeDisk": 94145916928
+    },
+    {
+      "at": 1797192571194,
+      "step": "prepare-roles",
+      "pgDisk": 145563648,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121348096,
+      "operatorRss": 946978816,
+      "freeDisk": 94107693056
+    },
+    {
+      "at": 1797192571545,
+      "step": "prepare-roles",
+      "pgDisk": 145563648,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 121503744,
+      "operatorRss": 946978816,
+      "freeDisk": 94107693056
+    },
+    {
+      "at": 1797192571895,
+      "step": "prepare-roles",
+      "pgDisk": 313495552,
+      "walDisk": 173383680,
+      "archiveDisk": 4096,
+      "appRss": 121503744,
+      "operatorRss": 946978816,
+      "freeDisk": 94006304768
+    },
+    {
+      "at": 1797192572246,
+      "step": "prepare-roles",
+      "pgDisk": 406777856,
+      "walDisk": 206241792,
+      "archiveDisk": 4096,
+      "appRss": 121507840,
+      "operatorRss": 947109888,
+      "freeDisk": 93846503424
+    },
+    {
+      "at": 1797192572596,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 406777856,
+      "walDisk": 206241792,
+      "archiveDisk": 4096,
+      "appRss": 153280512,
+      "operatorRss": 947109888,
+      "freeDisk": 93846478848
+    },
+    {
+      "at": 1797192572947,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 596914176,
+      "walDisk": 399540224,
+      "archiveDisk": 4096,
+      "appRss": 164986880,
+      "operatorRss": 947109888,
+      "freeDisk": 93658988544
+    },
+    {
+      "at": 1797192573297,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 695857152,
+      "walDisk": 495321088,
+      "archiveDisk": 4096,
+      "appRss": 167174144,
+      "operatorRss": 947109888,
+      "freeDisk": 93557399552
+    },
+    {
+      "at": 1797192573648,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 406777856,
+      "walDisk": 206241792,
+      "archiveDisk": 4096,
+      "appRss": 176680960,
+      "operatorRss": 947109888,
+      "freeDisk": 93846478848
+    },
+    {
+      "at": 1797192573998,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 406777856,
+      "walDisk": 206241792,
+      "archiveDisk": 4096,
+      "appRss": 183123968,
+      "operatorRss": 947109888,
+      "freeDisk": 93846478848
+    },
+    {
+      "at": 1797192574349,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 406777856,
+      "walDisk": 206241792,
+      "archiveDisk": 4096,
+      "appRss": 183476224,
+      "operatorRss": 947109888,
+      "freeDisk": 93846478848
+    },
+    {
+      "at": 1797192574699,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 406777856,
+      "walDisk": 206241792,
+      "archiveDisk": 4096,
+      "appRss": 183177216,
+      "operatorRss": 947109888,
+      "freeDisk": 93846478848
+    },
+    {
+      "at": 1797192575049,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 406777856,
+      "walDisk": 206241792,
+      "archiveDisk": 4096,
+      "appRss": 183234560,
+      "operatorRss": 947109888,
+      "freeDisk": 93846478848
+    },
+    {
+      "at": 1797192575400,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 200540160,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 183283712,
+      "operatorRss": 947109888,
+      "freeDisk": 94052716544
+    },
+    {
+      "at": 1797192575750,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 200540160,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 183283712,
+      "operatorRss": 947109888,
+      "freeDisk": 94052716544
+    },
+    {
+      "at": 1797192576102,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 200540160,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 183283712,
+      "operatorRss": 947109888,
+      "freeDisk": 94052716544
+    },
+    {
+      "at": 1797192576452,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 200540160,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 183283712,
+      "operatorRss": 947109888,
+      "freeDisk": 94052716544
+    },
+    {
+      "at": 1797192576802,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 183283712,
+      "operatorRss": 947109888,
+      "freeDisk": 94015180800
+    },
+    {
+      "at": 1797192577152,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 183283712,
+      "operatorRss": 947109888,
+      "freeDisk": 94015176704
+    },
+    {
+      "at": 1797192577502,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 334475264,
+      "walDisk": 96403456,
+      "archiveDisk": 4096,
+      "appRss": 186343424,
+      "operatorRss": 947109888,
+      "freeDisk": 93956493312
+    },
+    {
+      "at": 1797192577852,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 186920960,
+      "operatorRss": 947240960,
+      "freeDisk": 94015180800
+    },
+    {
+      "at": 1797192578203,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 188956672,
+      "operatorRss": 947240960,
+      "freeDisk": 94015176704
+    },
+    {
+      "at": 1797192578553,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 188956672,
+      "operatorRss": 947240960,
+      "freeDisk": 94015180800
+    },
+    {
+      "at": 1797192578904,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 188956672,
+      "operatorRss": 947240960,
+      "freeDisk": 94015180800
+    },
+    {
+      "at": 1797192579255,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 188956672,
+      "operatorRss": 947240960,
+      "freeDisk": 94015176704
+    },
+    {
+      "at": 1797192579605,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 188956672,
+      "operatorRss": 947240960,
+      "freeDisk": 94015176704
+    },
+    {
+      "at": 1797192579955,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 188956672,
+      "operatorRss": 947240960,
+      "freeDisk": 94015180800
+    },
+    {
+      "at": 1797192580306,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 188956672,
+      "operatorRss": 947240960,
+      "freeDisk": 94015180800
+    },
+    {
+      "at": 1797192580657,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 238075904,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 188956672,
+      "operatorRss": 947240960,
+      "freeDisk": 94015180800
+    },
+    {
+      "at": 1797192581007,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 188956672,
+      "operatorRss": 947240960,
+      "freeDisk": 93977636864
+    },
+    {
+      "at": 1797192581357,
+      "step": "legacy-checkout-and-payment",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": 188956672,
+      "operatorRss": 947240960,
+      "freeDisk": 93977636864
+    },
+    {
+      "at": 1797192581707,
+      "step": "close-public-admission",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 947568640,
+      "freeDisk": 93977735168
+    },
+    {
+      "at": 1797192582057,
+      "step": "fenced-legacy-recovery-point",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 947568640,
+      "freeDisk": 93977731072
+    },
+    {
+      "at": 1797192582407,
+      "step": "fenced-legacy-recovery-point",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 947568640,
+      "freeDisk": 93977735168
+    },
+    {
+      "at": 1797192582758,
+      "step": "fenced-legacy-recovery-point",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 947568640,
+      "freeDisk": 93977735168
+    },
+    {
+      "at": 1797192583109,
+      "step": "fenced-legacy-recovery-point",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 947568640,
+      "freeDisk": 93977735168
+    },
+    {
+      "at": 1797192583459,
+      "step": "fenced-legacy-recovery-point",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 624807936,
+      "freeDisk": 93977735168
+    },
+    {
+      "at": 1797192585764,
+      "step": "fenced-legacy-recovery-point",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 899956736,
+      "freeDisk": 93977735168
+    },
+    {
+      "at": 1797192587022,
+      "step": "fenced-legacy-recovery-point",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 4096,
+      "appRss": null,
+      "operatorRss": 875929600,
+      "freeDisk": 93977735168
+    },
+    {
+      "at": 1797192589088,
+      "step": "fenced-legacy-recovery-point",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192589439,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192589790,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192590140,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192590491,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192590842,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192591192,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192591543,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192591893,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192592244,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192592594,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192592944,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192593294,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192593645,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192593995,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192594345,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192594695,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192595046,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192595398,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192595748,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192596098,
+      "step": "preflight",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93799383040
+    },
+    {
+      "at": 1797192596449,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192596800,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192597150,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192597501,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192597851,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192598201,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192598552,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192598902,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192599252,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 771985408,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192599602,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192599952,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192600302,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192600652,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192601002,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192601352,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192601703,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192602054,
+      "step": "install",
+      "pgDisk": 361934848,
+      "walDisk": 86319104,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93966303232
+    },
+    {
+      "at": 1797192602404,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192602754,
+      "step": "install",
+      "pgDisk": 275619840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93972013056
+    },
+    {
+      "at": 1797192603104,
+      "step": "install",
+      "pgDisk": 448249856,
+      "walDisk": 172634112,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93807636480
+    },
+    {
+      "at": 1797192603454,
+      "step": "snapshot",
+      "pgDisk": 275881984,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971750912
+    },
+    {
+      "at": 1797192603804,
+      "step": "snapshot",
+      "pgDisk": 275881984,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971750912
+    },
+    {
+      "at": 1797192604154,
+      "step": "snapshot",
+      "pgDisk": 275755008,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971877888
+    },
+    {
+      "at": 1797192604505,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971869696
+    },
+    {
+      "at": 1797192604855,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971869696
+    },
+    {
+      "at": 1797192605206,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971869696
+    },
+    {
+      "at": 1797192605556,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971869696
+    },
+    {
+      "at": 1797192605906,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971869696
+    },
+    {
+      "at": 1797192606257,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971869696
+    },
+    {
+      "at": 1797192606608,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971869696
+    },
+    {
+      "at": 1797192606958,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971869696
+    },
+    {
+      "at": 1797192607308,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971865600
+    },
+    {
+      "at": 1797192607658,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971865600
+    },
+    {
+      "at": 1797192608008,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971865600
+    },
+    {
+      "at": 1797192608360,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971865600
+    },
+    {
+      "at": 1797192608711,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971865600
+    },
+    {
+      "at": 1797192609061,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971865600
+    },
+    {
+      "at": 1797192609412,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971865600
+    },
+    {
+      "at": 1797192609762,
+      "step": "snapshot",
+      "pgDisk": 275763200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971865600
+    },
+    {
+      "at": 1797192610112,
+      "step": "snapshot",
+      "pgDisk": 294539264,
+      "walDisk": 22867968,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93971865600
+    },
+    {
+      "at": 1797192610462,
+      "step": "snapshot",
+      "pgDisk": 316018688,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93931610112
+    },
+    {
+      "at": 1797192610812,
+      "step": "snapshot",
+      "pgDisk": 427999232,
+      "walDisk": 86319104,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93821505536
+    },
+    {
+      "at": 1797192611162,
+      "step": "snapshot",
+      "pgDisk": 442884096,
+      "walDisk": 86319104,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93806292992
+    },
+    {
+      "at": 1797192611512,
+      "step": "snapshot",
+      "pgDisk": 474103808,
+      "walDisk": 86319104,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93774901248
+    },
+    {
+      "at": 1797192611862,
+      "step": "snapshot",
+      "pgDisk": 505307136,
+      "walDisk": 86319104,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93743689728
+    },
+    {
+      "at": 1797192612213,
+      "step": "snapshot",
+      "pgDisk": 442593280,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93821812736
+    },
+    {
+      "at": 1797192612565,
+      "step": "snapshot",
+      "pgDisk": 454627328,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93788372992
+    },
+    {
+      "at": 1797192612915,
+      "step": "snapshot",
+      "pgDisk": 460435456,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93792452608
+    },
+    {
+      "at": 1797192613265,
+      "step": "backfill",
+      "pgDisk": 487022592,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 738902016,
+      "freeDisk": 93761867776
+    },
+    {
+      "at": 1797192613615,
+      "step": "backfill",
+      "pgDisk": 522190848,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739033088,
+      "freeDisk": 93726601216
+    },
+    {
+      "at": 1797192613965,
+      "step": "backfill",
+      "pgDisk": 556310528,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739033088,
+      "freeDisk": 93692473344
+    },
+    {
+      "at": 1797192614314,
+      "step": "backfill",
+      "pgDisk": 584286208,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739033088,
+      "freeDisk": 93664047104
+    },
+    {
+      "at": 1797192614665,
+      "step": "backfill",
+      "pgDisk": 591896576,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655977984
+    },
+    {
+      "at": 1797192615015,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192615366,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192615716,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192616067,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192616417,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192616767,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192617118,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192617468,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192617819,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192618169,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192618520,
+      "step": "cutover",
+      "pgDisk": 591904768,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192618870,
+      "step": "cutover",
+      "pgDisk": 591917056,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655724032
+    },
+    {
+      "at": 1797192619220,
+      "step": "cutover",
+      "pgDisk": 591966208,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655662592
+    },
+    {
+      "at": 1797192619570,
+      "step": "cutover",
+      "pgDisk": 591966208,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655662592
+    },
+    {
+      "at": 1797192619921,
+      "step": "cutover",
+      "pgDisk": 591966208,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655662592
+    },
+    {
+      "at": 1797192620271,
+      "step": "cutover",
+      "pgDisk": 591966208,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655662592
+    },
+    {
+      "at": 1797192620621,
+      "step": "cutover",
+      "pgDisk": 591966208,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655662592
+    },
+    {
+      "at": 1797192620971,
+      "step": "cutover",
+      "pgDisk": 591966208,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655662592
+    },
+    {
+      "at": 1797192621321,
+      "step": "cutover",
+      "pgDisk": 591966208,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93655662592
+    },
+    {
+      "at": 1797192621671,
+      "step": "cutover",
+      "pgDisk": 716382208,
+      "walDisk": 126689280,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 739164160,
+      "freeDisk": 93599383552
+    },
+    {
+      "at": 1797192622021,
+      "step": "cutover",
+      "pgDisk": 592179200,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 473739264,
+      "freeDisk": 93655449600
+    },
+    {
+      "at": 1797192622371,
+      "step": "cutover",
+      "pgDisk": 692445184,
+      "walDisk": 86319104,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 473739264,
+      "freeDisk": 93557018624
+    },
+    {
+      "at": 1797192622721,
+      "step": "cutover",
+      "pgDisk": 710868992,
+      "walDisk": 86319104,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 470548480,
+      "freeDisk": 93538357248
+    },
+    {
+      "at": 1797192623071,
+      "step": "cutover",
+      "pgDisk": 729931776,
+      "walDisk": 86319104,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 470548480,
+      "freeDisk": 93519556608
+    },
+    {
+      "at": 1797192623422,
+      "step": "cutover",
+      "pgDisk": 648753152,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 470548480,
+      "freeDisk": 93598875648
+    },
+    {
+      "at": 1797192623773,
+      "step": "cutover",
+      "pgDisk": 660647936,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 470679552,
+      "freeDisk": 93586980864
+    },
+    {
+      "at": 1797192624123,
+      "step": "cutover",
+      "pgDisk": 735293440,
+      "walDisk": 75304960,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 470810624,
+      "freeDisk": 93527990272
+    },
+    {
+      "at": 1797192624475,
+      "step": "cutover",
+      "pgDisk": 666685440,
+      "walDisk": 5525504,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 470810624,
+      "freeDisk": 93569904640
+    },
+    {
+      "at": 1797192624825,
+      "step": "cutover",
+      "pgDisk": 661168128,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 470810624,
+      "freeDisk": 93586460672
+    },
+    {
+      "at": 1797192625175,
+      "step": "cutover",
+      "pgDisk": 661168128,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 470941696,
+      "freeDisk": 93586460672
+    },
+    {
+      "at": 1797192625526,
+      "step": "cutover",
+      "pgDisk": 661168128,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471072768,
+      "freeDisk": 93586460672
+    },
+    {
+      "at": 1797192625876,
+      "step": "cutover",
+      "pgDisk": 670990336,
+      "walDisk": 9826304,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471203840,
+      "freeDisk": 93576638464
+    },
+    {
+      "at": 1797192626226,
+      "step": "cutover",
+      "pgDisk": 757805056,
+      "walDisk": 41922560,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471203840,
+      "freeDisk": 93512048640
+    },
+    {
+      "at": 1797192626576,
+      "step": "cutover",
+      "pgDisk": 770158592,
+      "walDisk": 41922560,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471334912,
+      "freeDisk": 93478453248
+    },
+    {
+      "at": 1797192626926,
+      "step": "cutover",
+      "pgDisk": 797962240,
+      "walDisk": 41922560,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471728128,
+      "freeDisk": 93450510336
+    },
+    {
+      "at": 1797192627276,
+      "step": "cutover",
+      "pgDisk": 825667584,
+      "walDisk": 41922560,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471728128,
+      "freeDisk": 93422993408
+    },
+    {
+      "at": 1797192627627,
+      "step": "cutover",
+      "pgDisk": 836890624,
+      "walDisk": 41922560,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471728128,
+      "freeDisk": 93411532800
+    },
+    {
+      "at": 1797192627977,
+      "step": "cutover",
+      "pgDisk": 864096256,
+      "walDisk": 41922560,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471728128,
+      "freeDisk": 93384417280
+    },
+    {
+      "at": 1797192628327,
+      "step": "cutover",
+      "pgDisk": 892235776,
+      "walDisk": 41922560,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471859200,
+      "freeDisk": 93357195264
+    },
+    {
+      "at": 1797192628677,
+      "step": "cutover",
+      "pgDisk": 926547968,
+      "walDisk": 41922560,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471859200,
+      "freeDisk": 93321990144
+    },
+    {
+      "at": 1797192629027,
+      "step": "cutover",
+      "pgDisk": 884645888,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 471990272,
+      "freeDisk": 93362982912
+    },
+    {
+      "at": 1797192629377,
+      "step": "cutover",
+      "pgDisk": 884645888,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 472252416,
+      "freeDisk": 93362982912
+    },
+    {
+      "at": 1797192629728,
+      "step": "split-database-reopen",
+      "pgDisk": 944435200,
+      "walDisk": 60207104,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 474218496,
+      "freeDisk": 93315121152
+    },
+    {
+      "at": 1797192630078,
+      "step": "split-database-reopen",
+      "pgDisk": 901586944,
+      "walDisk": 16564224,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 474218496,
+      "freeDisk": 93335236608
+    },
+    {
+      "at": 1797192630428,
+      "step": "split-database-reopen",
+      "pgDisk": 815579136,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 475136000,
+      "freeDisk": 93431955456
+    },
+    {
+      "at": 1797192630778,
+      "step": "split-database-reopen",
+      "pgDisk": 815579136,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": null,
+      "operatorRss": 475791360,
+      "freeDisk": 93431951360
+    },
+    {
+      "at": 1797192631128,
+      "step": "split-database-reopen",
+      "pgDisk": 815579136,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 119152640,
+      "operatorRss": 476577792,
+      "freeDisk": 93431808000
+    },
+    {
+      "at": 1797192631478,
+      "step": "private-validation",
+      "pgDisk": 815579136,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 149094400,
+      "operatorRss": 476577792,
+      "freeDisk": 93431803904
+    },
+    {
+      "at": 1797192631828,
+      "step": "reopen-public-admission",
+      "pgDisk": 815595520,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 135217152,
+      "operatorRss": 477102080,
+      "freeDisk": 93431885824
+    },
+    {
+      "at": 1797192632178,
+      "step": "backup-v2",
+      "pgDisk": 873480192,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 167161856,
+      "operatorRss": 477102080,
+      "freeDisk": 93388820480
+    },
+    {
+      "at": 1797192632528,
+      "step": "backup-v2",
+      "pgDisk": 885153792,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 167161856,
+      "operatorRss": 477102080,
+      "freeDisk": 93362327552
+    },
+    {
+      "at": 1797192632878,
+      "step": "backup-v2",
+      "pgDisk": 885153792,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 167161856,
+      "operatorRss": 477102080,
+      "freeDisk": 93362327552
+    },
+    {
+      "at": 1797192633230,
+      "step": "backup-v2",
+      "pgDisk": 885153792,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 167161856,
+      "operatorRss": 477102080,
+      "freeDisk": 93362327552
+    },
+    {
+      "at": 1797192633580,
+      "step": "backup-v2",
+      "pgDisk": 894984192,
+      "walDisk": 9834496,
+      "archiveDisk": 5726208,
+      "appRss": 167161856,
+      "operatorRss": 477102080,
+      "freeDisk": 93352497152
+    },
+    {
+      "at": 1797192633930,
+      "step": "backup-v2",
+      "pgDisk": 894345216,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 167161856,
+      "operatorRss": 477233152,
+      "freeDisk": 93354184704
+    },
+    {
+      "at": 1797192634280,
+      "step": "backup-v2",
+      "pgDisk": 906403840,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 167161856,
+      "operatorRss": 477233152,
+      "freeDisk": 93341601792
+    },
+    {
+      "at": 1797192634630,
+      "step": "backup-v2",
+      "pgDisk": 918986752,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 167161856,
+      "operatorRss": 477233152,
+      "freeDisk": 93329543168
+    },
+    {
+      "at": 1797192634981,
+      "step": "backup-v2",
+      "pgDisk": 940163072,
+      "walDisk": 4096,
+      "archiveDisk": 5726208,
+      "appRss": 167161856,
+      "operatorRss": 481869824,
+      "freeDisk": 93307318272
+    },
+    {
+      "at": 1797192635342,
+      "step": "backup-v2",
+      "pgDisk": 940163072,
+      "walDisk": 4096,
+      "archiveDisk": 20467712,
+      "appRss": 167161856,
+      "operatorRss": 488947712,
+      "freeDisk": 93292580864
+    },
+    {
+      "at": 1797192635692,
+      "step": "backup-v2",
+      "pgDisk": 940163072,
+      "walDisk": 4096,
+      "archiveDisk": 39415808,
+      "appRss": 167161856,
+      "operatorRss": 494452736,
+      "freeDisk": 93273628672
+    },
+    {
+      "at": 1797192636043,
+      "step": "backup-v2",
+      "pgDisk": 940163072,
+      "walDisk": 4096,
+      "archiveDisk": 54153216,
+      "appRss": 167161856,
+      "operatorRss": 495239168,
+      "freeDisk": 93258891264
+    },
+    {
+      "at": 1797192636392,
+      "step": "backup-v2",
+      "pgDisk": 940163072,
+      "walDisk": 4096,
+      "archiveDisk": 75202560,
+      "appRss": 167161856,
+      "operatorRss": 497205248,
+      "freeDisk": 93238366208
+    },
+    {
+      "at": 1797192636742,
+      "step": "backup-v2",
+      "pgDisk": 940163072,
+      "walDisk": 4096,
+      "archiveDisk": 89944064,
+      "appRss": 167161856,
+      "operatorRss": 505331712,
+      "freeDisk": 93223100416
+    },
+    {
+      "at": 1797192637108,
+      "step": "backup-v2",
+      "pgDisk": 940163072,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": 167161856,
+      "operatorRss": 509132800,
+      "freeDisk": 93213503488
+    },
+    {
+      "at": 1797192637458,
+      "step": "backup-v2",
+      "pgDisk": 940163072,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": 167161856,
+      "operatorRss": 509132800,
+      "freeDisk": 93213503488
+    },
+    {
+      "at": 1797192637843,
+      "step": "backup-v2",
+      "pgDisk": 940163072,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": 167161856,
+      "operatorRss": 509263872,
+      "freeDisk": 93213503488
+    },
+    {
+      "at": 1797192638193,
+      "step": "backup-v2",
+      "pgDisk": 815824896,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": 167161856,
+      "operatorRss": 512278528,
+      "freeDisk": 93337841664
+    },
+    {
+      "at": 1797192638542,
+      "step": "backup-v2",
+      "pgDisk": 815833088,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513196032,
+      "freeDisk": 93337931776
+    },
+    {
+      "at": 1797192638893,
+      "step": "backup-v2",
+      "pgDisk": 815833088,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513196032,
+      "freeDisk": 93337833472
+    },
+    {
+      "at": 1797192639243,
+      "step": "backup-v2",
+      "pgDisk": 815865856,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": 143732736,
+      "operatorRss": 513196032,
+      "freeDisk": 93337796608
+    },
+    {
+      "at": 1797192640052,
+      "step": "backup-v2",
+      "pgDisk": 437903360,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 511975424,
+      "freeDisk": 93715857408
+    },
+    {
+      "at": 1797192640402,
+      "step": "restore-v2",
+      "pgDisk": 442769408,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 517165056,
+      "freeDisk": 93711581184
+    },
+    {
+      "at": 1797192640752,
+      "step": "restore-v2",
+      "pgDisk": 449724416,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 518737920,
+      "freeDisk": 93704642560
+    },
+    {
+      "at": 1797192641103,
+      "step": "restore-v2",
+      "pgDisk": 456663040,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 518737920,
+      "freeDisk": 93697662976
+    },
+    {
+      "at": 1797192641453,
+      "step": "restore-v2",
+      "pgDisk": 464060416,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 518737920,
+      "freeDisk": 93690396672
+    },
+    {
+      "at": 1797192641803,
+      "step": "restore-v2",
+      "pgDisk": 470769664,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 518737920,
+      "freeDisk": 93683433472
+    },
+    {
+      "at": 1797192642152,
+      "step": "restore-v2",
+      "pgDisk": 477741056,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 520310784,
+      "freeDisk": 93676584960
+    },
+    {
+      "at": 1797192642502,
+      "step": "restore-v2",
+      "pgDisk": 484581376,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 520310784,
+      "freeDisk": 93669752832
+    },
+    {
+      "at": 1797192642853,
+      "step": "restore-v2",
+      "pgDisk": 491323392,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 518819840,
+      "freeDisk": 93662887936
+    },
+    {
+      "at": 1797192643203,
+      "step": "restore-v2",
+      "pgDisk": 498434048,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 518508544,
+      "freeDisk": 93656236032
+    },
+    {
+      "at": 1797192643553,
+      "step": "restore-v2",
+      "pgDisk": 508239872,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93646110720
+    },
+    {
+      "at": 1797192643903,
+      "step": "restore-v2",
+      "pgDisk": 508239872,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93645520896
+    },
+    {
+      "at": 1797192644254,
+      "step": "restore-v2",
+      "pgDisk": 508239872,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93645520896
+    },
+    {
+      "at": 1797192644604,
+      "step": "restore-v2",
+      "pgDisk": 508239872,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93645520896
+    },
+    {
+      "at": 1797192644955,
+      "step": "restore-v2",
+      "pgDisk": 508239872,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93635690496
+    },
+    {
+      "at": 1797192645306,
+      "step": "restore-v2",
+      "pgDisk": 508239872,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93645520896
+    },
+    {
+      "at": 1797192645656,
+      "step": "restore-v2",
+      "pgDisk": 561004544,
+      "walDisk": 41938944,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93593755648
+    },
+    {
+      "at": 1797192646006,
+      "step": "restore-v2",
+      "pgDisk": 573005824,
+      "walDisk": 41938944,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93581828096
+    },
+    {
+      "at": 1797192646357,
+      "step": "restore-v2",
+      "pgDisk": 584572928,
+      "walDisk": 41938944,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93570162688
+    },
+    {
+      "at": 1797192646707,
+      "step": "restore-v2",
+      "pgDisk": 596254720,
+      "walDisk": 41938944,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93558620160
+    },
+    {
+      "at": 1797192647058,
+      "step": "restore-v2",
+      "pgDisk": 607510528,
+      "walDisk": 41938944,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93547151360
+    },
+    {
+      "at": 1797192647408,
+      "step": "restore-v2",
+      "pgDisk": 620339200,
+      "walDisk": 41938944,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93534937088
+    },
+    {
+      "at": 1797192647759,
+      "step": "restore-v2",
+      "pgDisk": 634806272,
+      "walDisk": 41938944,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93518954496
+    },
+    {
+      "at": 1797192648109,
+      "step": "restore-v2",
+      "pgDisk": 593133568,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93560627200
+    },
+    {
+      "at": 1797192648459,
+      "step": "restore-v2",
+      "pgDisk": 593133568,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93560627200
+    },
+    {
+      "at": 1797192648810,
+      "step": "restore-v2",
+      "pgDisk": 733270016,
+      "walDisk": 70590464,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93420490752
+    },
+    {
+      "at": 1797192649160,
+      "step": "restore-v2",
+      "pgDisk": 668061696,
+      "walDisk": 5525504,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93485699072
+    },
+    {
+      "at": 1797192649511,
+      "step": "restore-v2",
+      "pgDisk": 523706368,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93629960192
+    },
+    {
+      "at": 1797192649861,
+      "step": "restore-v2",
+      "pgDisk": 523706368,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": 131772416,
+      "operatorRss": 513855488,
+      "freeDisk": 93629956096
+    },
+    {
+      "at": 1797192650094,
+      "step": "restore-v2",
+      "pgDisk": 435007488,
+      "walDisk": 4096,
+      "archiveDisk": 99540992,
+      "appRss": null,
+      "operatorRss": 513855488,
+      "freeDisk": 93718745088
+    }
+  ],
+  "runtimes": [
+    {
+      "mode": "legacy",
+      "access": "public",
+      "bootMs": 1409
+    },
+    {
+      "mode": "split",
+      "access": "public",
+      "bootMs": 537
+    },
+    {
+      "mode": "split",
+      "access": "validation",
+      "bootMs": 450
+    },
+    {
+      "mode": "split",
+      "access": "validation",
+      "bootMs": 458
+    },
+    {
+      "mode": "split",
+      "access": "validation",
+      "bootMs": 495
+    }
+  ],
+  "fixture": {
+    "config": {
+      "orders": 25000,
+      "jobs": 96,
+      "materials": 100,
+      "products": 0,
+      "seed": 90127
+    },
+    "counts": {
+      "orders": 25096,
+      "jobs": 96,
+      "products": 280,
+      "materials": 100,
+      "inventory": 178,
+      "customers": 3572,
+      "movements": 24520,
+      "audit": 25088,
+      "payments": 27405
+    },
+    "postgres": "18.7 (Debian 18.7-1.pgdg13+5)"
+  },
+  "highWaterMarks": [
+    {
+      "step": "prepare-roles",
+      "database": 1200652288,
+      "operator": 894685184
+    },
+    {
+      "step": "legacy-checkout-and-payment",
+      "database": 2683940864,
+      "operator": 898543616
+    },
+    {
+      "step": "close-public-admission",
+      "database": 2683940864,
+      "operator": 898543616
+    },
+    {
+      "step": "fenced-legacy-recovery-point",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "preflight",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "install",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "snapshot",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "backfill",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "replay",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "fence",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "cutover",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "split-database-reopen",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "private-validation",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "reopen-public-admission",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "first-public-payment",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "backup-v2",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "restore-v2",
+      "database": 2683940864,
+      "operator": 1129607168
+    },
+    {
+      "step": "final",
+      "database": 2683940864,
+      "operator": 1129607168
+    }
+  ],
+  "inFlightTransactionDrained": true,
+  "appCgroups": [
+    {
+      "image": "manna-phase2a6-candidate:a3f08f807057cbff04ece7d8676861421daa1936",
+      "at": "/system.slice/docker-c7c2932641a8b7b7bff74fd3f6ef0c0e5950b9ce3192957b15fd4a32bc9c5e36.scope",
+      "memoryBytes": 2147483648,
+      "swapBytes": 0,
+      "peakBytes": 123723776,
+      "oomKilled": 0,
+      "cpu": 1
+    },
+    {
+      "image": "manna-phase2a6-candidate:a3f08f807057cbff04ece7d8676861421daa1936",
+      "at": "/system.slice/docker-87ba3bb4554210a3650aa578203472b187f84a3dd5f31b54aa8179899880b388.scope",
+      "memoryBytes": 2147483648,
+      "swapBytes": 0,
+      "peakBytes": 93179904,
+      "oomKilled": 0,
+      "cpu": 1
+    },
+    {
+      "image": "manna-phase2a6-candidate:a3f08f807057cbff04ece7d8676861421daa1936",
+      "at": "/system.slice/docker-ac1005b0f6a6faed2e3fc755073f8039c3e68e7095c99328116a3b587ad64c83.scope",
+      "memoryBytes": 2147483648,
+      "swapBytes": 0,
+      "peakBytes": 102965248,
+      "oomKilled": 0,
+      "cpu": 1
+    },
+    {
+      "image": "manna-phase2a6-fallback:5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3",
+      "at": "/system.slice/docker-8ed611c1beb7b3cd74275ac39a0728bd68f2c58922ab65a60f396a8ebc67bb7e.scope",
+      "memoryBytes": 2147483648,
+      "swapBytes": 0,
+      "peakBytes": 77049856,
+      "oomKilled": 0,
+      "cpu": 1
+    },
+    {
+      "image": "manna-phase2a6-candidate:a3f08f807057cbff04ece7d8676861421daa1936",
+      "at": "/system.slice/docker-c696734f043c15c12ed9df9c5a16f5ebf1e876ce460737579f94d7de2a3925e9.scope",
+      "memoryBytes": 2147483648,
+      "swapBytes": 0,
+      "peakBytes": 75862016,
+      "oomKilled": 0,
+      "cpu": 1
+    }
+  ],
+  "legacyRecovery": {
+    "orders": 25097,
+    "logicalBytes": 87305141,
+    "verified": true
+  },
+  "migration": {
+    "batches": 101,
+    "snapshot": {
+      "watermark": "0",
+      "records": "51687",
+      "bytes": "87214584"
+    },
+    "reconciliation": {
+      "domains": [
+        {
+          "domain": "activities",
+          "records": 3,
+          "bytes": "867"
+        },
+        {
+          "domain": "app_data_revisions",
+          "records": 1,
+          "bytes": "12984"
+        },
+        {
+          "domain": "auditLogs",
+          "records": 2000,
+          "bytes": "401999"
+        },
+        {
+          "domain": "cashReceipts",
+          "records": 3,
+          "bytes": "950"
+        },
+        {
+          "domain": "core",
+          "records": 38,
+          "bytes": "1089761"
+        },
+        {
+          "domain": "customerOperations",
+          "records": 1,
+          "bytes": "268"
+        },
+        {
+          "domain": "goodsReturns",
+          "records": 1,
+          "bytes": "452"
+        },
+        {
+          "domain": "orders",
+          "records": 25097,
+          "bytes": "77609272"
+        },
+        {
+          "domain": "pos_product_barcodes",
+          "records": 20,
+          "bytes": "2412"
+        },
+        {
+          "domain": "pos_security",
+          "records": 1,
+          "bytes": "475"
+        },
+        {
+          "domain": "pos_security_events",
+          "records": 1,
+          "bytes": "273"
+        },
+        {
+          "domain": "stockMovements",
+          "records": 24521,
+          "bytes": "8094871"
+        }
+      ],
+      "financial": {
+        "invoices": "20935246696",
+        "paid": "19805025680",
+        "outstanding": "1130221016",
+        "receipts": "-28564"
+      },
+      "semantic": {
+        "depositAccounts": 0,
+        "depositNet": "0",
+        "depositDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "stockDigest": "8687c1df28c702da870cc1548fa6ce8390e1da4054595e7cc57b07a1888633dd",
+        "ordersWithConfirmedPaymentAndUncommittedStock": 96
+      }
+    }
+  },
+  "interruption": {
+    "fenceToFirstPublicPaidMs": 50506,
+    "lastLegacyAckToFirstPublicPaidMs": 50506
+  },
+  "fallback": {
+    "ordersVerified": 3,
+    "distinctBuild": true
+  },
+  "archive": {
+    "bytes": 93443879,
+    "rows": 51703,
+    "segments": 90
+  },
+  "recovery": {
+    "destinationVerified": true,
+    "unrecoveredOrders": 1,
+    "unrecoveredPayments": 1,
+    "elapsedFromVerifiedArchiveToAcknowledgementMs": 214
+  }
+}

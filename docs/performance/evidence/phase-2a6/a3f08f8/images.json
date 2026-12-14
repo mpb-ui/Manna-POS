@@ -1,0 +1,15 @@
+{
+  "base": "node@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f",
+  "candidate": {
+    "ref": "manna-phase2a6-candidate:a3f08f807057cbff04ece7d8676861421daa1936",
+    "id": "sha256:87fee1c71403a6da638d5d1f8ab83b181eae41424103f87a43f1ff5dfb04e17c",
+    "commit": "a3f08f807057cbff04ece7d8676861421daa1936",
+    "platform": "linux/amd64"
+  },
+  "fallback": {
+    "ref": "manna-phase2a6-fallback:5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3",
+    "id": "sha256:26b859b26727050e092953928302b81754a23ccc5bdf2b899225d8c67babfc6e",
+    "commit": "5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3",
+    "platform": "linux/amd64"
+  }
+}
