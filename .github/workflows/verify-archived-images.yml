@@ -22,11 +22,11 @@ jobs:
           umask 077
           export DOCKER_CONFIG="$(mktemp -d)"
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17180865026/zip" > release.zip
-          echo 'ba0f3551f1d15ef891e905fce79e451d55d65b689e48feb2e3400b6ad56617c8  release.zip' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17237020222/zip" > release.zip
+          echo 'becb6c8092e9e1608816415a4fb8797175a2dcd891a928d5c2e740a56eb3fdd5  release.zip' | sha256sum -c -
           unzip -q release.zip
           sha256sum -c SHA256SUMS
-          test "$(jq -r .candidate.commit images.json)" = e2ba9eb7f0611464f981f5a48d6ee7ff16e1acc7
+          test "$(jq -r .candidate.commit images.json)" = b980302c01dd6e0321225b64df19b61a6ac8d81b
           test "$(jq -r .fallback.commit images.json)" = c7c8fc4df6b9c3f260c31ab88ab90382941c5187
           jq -e '.state=="Passed" and .fallback.ordersVerified==3 and .recovery.destinationVerified==true' offline.json
           grep -qx 'oom=false restarts=0' postgres.txt
@@ -39,7 +39,7 @@ jobs:
             test "$(docker image inspect -f '{{.Id}}' "$image")" = "$expected"
             test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
             repo=ghcr.io/mpb-ui/manna-pos-136-2b170676cffe
-            dest="$repo:$kind-${image##*:}"
+            dest="$repo:$kind-${image##*:}-r50317868375"
             test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "${image##*:}"
             docker tag "$image" "$dest"
             docker push "$dest" | tee push.log
