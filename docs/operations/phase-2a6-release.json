@@ -8,7 +8,17 @@
   "registryVerificationRun": 50192227047,
   "deviceUat": {
     "innerZipSha256": "12b6d34650906fe0fe4218ebab422590a417ce372fd25ce92ab6e1de107368a9",
-    "physicalAcceptance": null
+    "physicalAcceptance": {
+      "status": "PASS",
+      "confirmedBy": "Owner",
+      "recordedDateWITA": "2026-12-18",
+      "source": "Direct Owner confirmation",
+      "blockingIssues": 0,
+      "scope": "Physical device checklist on isolated UAT",
+      "retest": "Only for changes directly affecting devices",
+      "productionApproval": false,
+      "evidence": "manna-pos-device-acceptance.md"
+    }
   },
   "soak": {
     "started": false,

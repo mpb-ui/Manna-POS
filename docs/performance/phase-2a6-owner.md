@@ -1,7 +1,3 @@
 # Phase 2A.6 — NO-GO
 
-Pengukuran internal selesai. Rincian disimpan dalam laporan privat Owner.
-
-Verifikasi TLS, rekonsiliasi pemulihan, cutover terkelola, penguasaan kunci, pengujian satu shift, pemeriksaan perangkat fisik dan digest registry masih diperlukan. Jangan merilis sebelum semua syarat terpenuhi dan Owner menyetujui.
-
-[Manifest](../operations/phase-2a6-release.json) · [Runbook](../operations/production-cutover-runbook.md)
+[UAT perangkat lulus](../operations/manna-pos-device-acceptance.md) sesuai konfirmasi Owner. Hasil ini hanya berlaku untuk perangkat. Lihat [status terkini](../operations/production-readiness-matrix.md), [manifest](../operations/phase-2a6-release.json) dan [runbook](../operations/production-cutover-runbook.md). Persetujuan produksi tetap terpisah.
