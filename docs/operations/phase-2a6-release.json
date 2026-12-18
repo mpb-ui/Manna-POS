@@ -1,1 +1,29 @@
-{"decision":"NO-GO","evidence":"private","registryManifestDigest":null}
+{
+  "decision": "NO-GO",
+  "evidence": "private",
+  "releaseCommit": "a3f08f807057cbff04ece7d8676861421daa1936",
+  "fallbackCommit": "5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3",
+  "registryManifestDigest": "sha256:87fee1c71403a6da638d5d1f8ab83b181eae41424103f87a43f1ff5dfb04e17c",
+  "fallbackRegistryManifestDigest": "sha256:26b859b26727050e092953928302b81754a23ccc5bdf2b899225d8c67babfc6e",
+  "registryVerificationRun": 49213642600,
+  "renderPullVerified": false,
+  "deviceUat": {
+    "innerZipSha256": "12b6d34650906fe0fe4218ebab422590a417ce372fd25ce92ab6e1de107368a9",
+    "physicalAcceptance": null
+  },
+  "soak": {
+    "started": false,
+    "secondsRequired": 36000,
+    "fixtureRun": 49188781106
+  },
+  "pending": [
+    "managed TLS",
+    "PITR reconciliation and recovery objectives",
+    "managed cutover and fallback",
+    "hosted key custody and rotation",
+    "Render pull",
+    "continuous soak",
+    "physical UAT",
+    "Owner release decision"
+  ]
+}
