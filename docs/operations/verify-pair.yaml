@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: verify-136-candidate
+    runtime: image
+    plan: free
+    region: oregon
+    image:
+      url: ghcr.io/mpb-ui/manna-pos-136-2b170676cffe@sha256:1778afb94f2b5c2fd2b28ce7f3907ff6561bd172e4cda663d5751b721c120938
+    dockerCommand: >-
+      node -e "const fs=require('node:fs'),crypto=require('node:crypto');if(process.env.DATABASE_URL||crypto.createHash('sha256').update(fs.readFileSync('/app/package-lock.json')).digest('hex')!=='604b9b56772e21a8876b410adf5910e40acf2ce946f009bf274f8f6671efca56')process.exit(1);console.log('Image identity verified candidate');require('node:http').createServer((q,r)=>r.writeHead(204).end()).listen(Number(process.env.PORT)||10000,'0.0.0.0')"
+  - type: web
+    name: verify-136-fallback
+    runtime: image
+    plan: free
+    region: oregon
+    image:
+      url: ghcr.io/mpb-ui/manna-pos-136-2b170676cffe@sha256:6729ee63723e51283d425143fd804ec8376e8ca540b2177837eef91b74d12cbc
+    dockerCommand: >-
+      node -e "const fs=require('node:fs'),crypto=require('node:crypto');if(process.env.DATABASE_URL||crypto.createHash('sha256').update(fs.readFileSync('/app/package-lock.json')).digest('hex')!=='bea0d18aa332d6c9c7dfbc40f7dd95c4edf1f42e8f9e35d535923b044a446b59')process.exit(1);console.log('Image identity verified fallback');require('node:http').createServer((q,r)=>r.writeHead(204).end()).listen(Number(process.env.PORT)||10000,'0.0.0.0')"
