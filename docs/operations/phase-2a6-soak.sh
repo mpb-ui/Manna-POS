@@ -3,13 +3,13 @@
 set -euo pipefail
 umask 077
 root=$(git rev-parse --show-toplevel)
-sha=a3f08f807057cbff04ece7d8676861421daa1936
+sha=e2ba9eb7f0611464f981f5a48d6ee7ff16e1acc7
 archive=$(realpath "${1:?pass the original release ZIP}")
 out=$(realpath -m "${2:?pass a new evidence directory outside the repository}")
 case "$out/" in "$root/"*) echo 'Use an external output directory' >&2; exit 1;; esac
 test ! -e "$out"
 git cat-file -e "$sha^{commit}"
-test "$(git rev-parse "$sha^{tree}")" = 6f92040203fc31ce641956445149ef87cbf7b33f
+test "$(git rev-parse "$sha^{tree}")" = 376650d51d35f0f9510bdba6502bf082aa50f227
 for cmd in node npm docker systemd-run unzip sudo; do command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }; done
 test "$(node -v)" = v26.15.0
 test "$(uname -m)" = x86_64
@@ -23,7 +23,7 @@ sudo -n true
 for location in "$(dirname "$out")" "$(docker info --format '{{.DockerRootDir}}')"; do
   test "$(df -PB1 "$location" | awk 'END{print $4}')" -ge 20000000000
 done
-bash "$root/docs/performance/evidence/phase-2a6/a3f08f8/verify.sh" "$archive"
+bash "$root/docs/operations/verify-release.sh" "$archive"
 mkdir "$out"
 unzip -q "$archive" -d "$out/images"
 git worktree add --detach "$out/candidate" "$sha"
@@ -49,8 +49,8 @@ assert.equal(r.scheduleRequired['project-status'],2000);
 assert.equal(r.scheduleRequired.pic,2000);
 assert.equal(r.scheduleRequired.payment,2000);
 assert.ok(Object.values(r.missed).every(n=>n===0));
-assert.equal(r.appCommit,'a3f08f807057cbff04ece7d8676861421daa1936');
-assert.equal(r.imageId,'sha256:87fee1c71403a6da638d5d1f8ab83b181eae41424103f87a43f1ff5dfb04e17c');
+assert.equal(r.appCommit,'e2ba9eb7f0611464f981f5a48d6ee7ff16e1acc7');
+assert.equal(r.imageId,'sha256:1778afb94f2b5c2fd2b28ce7f3907ff6561bd172e4cda663d5751b721c120938');
 assert.ok(r.counts.products>=460 && r.counts.materials>=230 && r.counts.inventory>=367);
 assert.ok(r.resourceGate.healthy && r.resourceGate.verified && r.resourceGate.migrationDiskMeasured);
 JS

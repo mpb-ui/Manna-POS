@@ -10,10 +10,10 @@ Use a dedicated non-admin object owner and separate legacy, split and validation
 
 ## Single 10-hour run
 
-Use a clean checkout of the reviewed PR with candidate history and the original verified ZIP on a dedicated host. From the repository root, supply absolute paths to the ZIP and a new evidence directory with an existing parent outside the checkout.
+Use one fresh Linux x86-64 host with systemd, cgroup v2, Docker Engine with the containerd image store, passwordless sudo, git, tar, npm, openssl and unzip. No inbound application ports or production credentials are needed. Transfer the [original ZIP](https://github.com/mpb-ui/Manna-POS/actions/runs/50191812511/artifacts/17180865026) over a secure channel. Do not repackage the ZIP. Use a clean checkout of the PR including candidate history. The preparation script installs the pinned Node runtime locally when needed. From the repository root, supply absolute paths to the ZIP and a new evidence directory with an existing parent outside the checkout.
 
 ```sh
-bash docs/operations/start-shift.sh "$archive" "$evidence"
+bash docs/operations/prepare-shift.sh "$archive" "$evidence"
 systemctl show manna-validation-shift.service -p ActiveState -p SubState -p Result -p ExecMainStatus
 journalctl -u manna-validation-shift.service --no-pager
 ```
@@ -22,7 +22,7 @@ The unit survives logout. Do not restart after interruption or concatenate repor
 
 ## Image acceptance
 
-The [registry job](https://github.com/mpb-ui/Manna-POS/actions/runs/49213642600) verified archived revisions, pushed both images without rebuilding and pulled them by digest. Confirm the intended deployer can pull both immutable digests using read-only credentials before release. Keep credentials outside the release record.
+The [registry job](https://github.com/mpb-ui/Manna-POS/actions/runs/50192227047) verified archived revisions, pushed both images without rebuilding and pulled them by digest. Confirm the intended deployer can pull both immutable digests using read-only credentials before release. Keep credentials outside the release record.
 
 ## Backup and recovery
 

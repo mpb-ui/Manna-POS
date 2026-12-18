@@ -1,12 +1,11 @@
 {
   "decision": "NO-GO",
   "evidence": "private",
-  "releaseCommit": "a3f08f807057cbff04ece7d8676861421daa1936",
-  "fallbackCommit": "5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3",
-  "registryManifestDigest": "sha256:87fee1c71403a6da638d5d1f8ab83b181eae41424103f87a43f1ff5dfb04e17c",
-  "fallbackRegistryManifestDigest": "sha256:26b859b26727050e092953928302b81754a23ccc5bdf2b899225d8c67babfc6e",
-  "registryVerificationRun": 49213642600,
-  "renderPullVerified": false,
+  "releaseCommit": "e2ba9eb7f0611464f981f5a48d6ee7ff16e1acc7",
+  "fallbackCommit": "c7c8fc4df6b9c3f260c31ab88ab90382941c5187",
+  "registryManifestDigest": "sha256:1778afb94f2b5c2fd2b28ce7f3907ff6561bd172e4cda663d5751b721c120938",
+  "fallbackRegistryManifestDigest": "sha256:6729ee63723e51283d425143fd804ec8376e8ca540b2177837eef91b74d12cbc",
+  "registryVerificationRun": 50192227047,
   "deviceUat": {
     "innerZipSha256": "12b6d34650906fe0fe4218ebab422590a417ce372fd25ce92ab6e1de107368a9",
     "physicalAcceptance": null
@@ -16,14 +15,9 @@
     "secondsRequired": 36000,
     "fixtureRun": 49188781106
   },
-  "pending": [
-    "managed TLS",
-    "PITR reconciliation and recovery objectives",
-    "managed cutover and fallback",
-    "hosted key custody and rotation",
-    "Render pull",
-    "continuous soak",
-    "physical UAT",
-    "Owner release decision"
-  ]
+  "artifactId": 17180865026,
+  "runId": 50191812511,
+  "zipSha256": "ba0f3551f1d15ef891e905fce79e451d55d65b689e48feb2e3400b6ad56617c8",
+  "lockfileSemver": "7.8.6",
+  "requiredEvidence": "See production-readiness-matrix.md and private Owner report"
 }
