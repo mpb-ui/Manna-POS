@@ -22,10 +22,14 @@ jobs:
           umask 077
           export DOCKER_CONFIG="$(mktemp -d)"
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16694114660/zip" > release.zip
-          echo '601c6ce698666a971c70e8b95aa155649de083bace05aa3c9b80054437e7db32  release.zip' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17180865026/zip" > release.zip
+          echo 'ba0f3551f1d15ef891e905fce79e451d55d65b689e48feb2e3400b6ad56617c8  release.zip' | sha256sum -c -
           unzip -q release.zip
           sha256sum -c SHA256SUMS
+          test "$(jq -r .candidate.commit images.json)" = e2ba9eb7f0611464f981f5a48d6ee7ff16e1acc7
+          test "$(jq -r .fallback.commit images.json)" = c7c8fc4df6b9c3f260c31ab88ab90382941c5187
+          jq -e '.state=="Passed" and .fallback.ordersVerified==3 and .recovery.destinationVerified==true' offline.json
+          grep -qx 'oom=false restarts=0' postgres.txt
           docker load -i manna-runtime-images.tar.gz
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           unset GH_TOKEN
@@ -41,6 +45,7 @@ jobs:
             docker push "$dest" | tee push.log
             digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' push.log)
             [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            docker image rm "$dest" "$image"
             docker pull "$repo@$digest"
             test "$(docker image inspect -f '{{.Id}}' "$repo@$digest")" = "$expected"
             echo "Verified $kind $digest" | tee -a "$GITHUB_STEP_SUMMARY"
