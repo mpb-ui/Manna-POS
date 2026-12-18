@@ -1,11 +1,11 @@
 {
   "decision": "NO-GO",
   "evidence": "private",
-  "releaseCommit": "e2ba9eb7f0611464f981f5a48d6ee7ff16e1acc7",
+  "releaseCommit": "b980302c01dd6e0321225b64df19b61a6ac8d81b",
   "fallbackCommit": "c7c8fc4df6b9c3f260c31ab88ab90382941c5187",
-  "registryManifestDigest": "sha256:1778afb94f2b5c2fd2b28ce7f3907ff6561bd172e4cda663d5751b721c120938",
-  "fallbackRegistryManifestDigest": "sha256:6729ee63723e51283d425143fd804ec8376e8ca540b2177837eef91b74d12cbc",
-  "registryVerificationRun": 50192227047,
+  "registryManifestDigest": "sha256:d92f64c54d6f445ed545b7db6d9f06960a77a2b3961b3654902a957b5076b1c3",
+  "fallbackRegistryManifestDigest": "sha256:d9887870179f049fafabf108cb1a3619eb6d647f6b42b29785179e39b1d53b3a",
+  "registryVerificationRun": 50319065960,
   "deviceUat": {
     "innerZipSha256": "12b6d34650906fe0fe4218ebab422590a417ce372fd25ce92ab6e1de107368a9",
     "physicalAcceptance": {
@@ -38,27 +38,44 @@
     "completed": true,
     "durationGate": "PASS",
     "workloadGate": "FAIL_RETAIL_RECONCILIATION",
-    "candidateScope": "Previous immutable image only; preserve original result. Updated source affects inventory writes/readiness; corrected-candidate mixed workload must be requalified after targeted CI and image pinning."
+    "candidateScope": "Previous immutable image only; preserve original result. Updated source affects inventory writes/readiness; corrected-candidate mixed workload must be requalified after targeted CI and image pinning.",
+    "testedCommit": "e2ba9eb7f0611464f981f5a48d6ee7ff16e1acc7"
   },
-  "artifactId": 17180865026,
-  "runId": 50191812511,
-  "zipSha256": "ba0f3551f1d15ef891e905fce79e451d55d65b689e48feb2e3400b6ad56617c8",
+  "artifactId": 17237020222,
+  "runId": 50317868375,
+  "zipSha256": "becb6c8092e9e1608816415a4fb8797175a2dcd891a928d5c2e740a56eb3fdd5",
   "lockfileSemver": "7.8.6",
   "requiredEvidence": "See production-readiness-matrix.md and private Owner report",
-  "renderPullVerified": true,
+  "renderPullVerified": false,
   "verification": {
-    "imagePull": "PASS_PREVIOUS_IMAGE_ONLY",
+    "imagePull": "PASS_GHCR_RENDER_PENDING",
     "recoveryReconciliation": "PASS",
     "serviceRecoveryObjectives": "OPEN",
-    "managedCutoverAndFallback": "CUTOVER_PASS_PREVIOUS_IMAGE_FALLBACK_OPEN",
+    "managedCutoverAndFallback": "CORRECTED_CANDIDATE_OFFLINE_PASS_HOSTED_FALLBACK_OPEN",
     "independentKeyCustodyAndRotation": "OPEN"
   },
-  "releaseCandidateStatus": "REBUILD_REQUIRED",
-  "imageIdentityScope": "Recorded immutable digest is the previously tested candidate only; not the stock-fix candidate. Rebuild, pin, pull and requalify the changed candidate before release.",
+  "releaseCandidateStatus": "REGISTRY_VERIFIED_RENDER_REQUALIFICATION_PENDING",
+  "imageIdentityScope": "Corrected immutable candidate and fallback were pulled from GHCR and verified against the original CI artifact. New Render pull and managed runtime qualification are outstanding. The prior hosted soak was run against previousCandidate only.",
   "stockBlockerResolution": {
-    "status": "TARGETED_LOCAL_PASS_HOSTED_CONFIRMATION_OPEN",
+    "status": "TARGETED_AND_INTEGRATION_CI_PASS_HOSTED_CONFIRMATION_OPEN",
     "fixture": "Correct duplicate synthetic product identity and enforce unique links",
     "runtime": "Fail closed on ambiguous inventory identity; distinguish generated untracked unit/variant SKU from explicit stock sources",
     "scope": "Synthetic targeted regression only; no production data queried. Actual Scan/NCR product configuration and prior hosted stock reconciliation remain unverified."
+  },
+  "previousCandidate": {
+    "releaseCommit": "e2ba9eb7f0611464f981f5a48d6ee7ff16e1acc7",
+    "registryManifestDigest": "sha256:1778afb94f2b5c2fd2b28ce7f3907ff6561bd172e4cda663d5751b721c120938",
+    "fallbackRegistryManifestDigest": "sha256:6729ee63723e51283d425143fd804ec8376e8ca540b2177837eef91b74d12cbc",
+    "registryVerificationRun": 50192227047,
+    "artifactId": 17180865026,
+    "runId": 50191812511,
+    "zipSha256": "ba0f3551f1d15ef891e905fce79e451d55d65b689e48feb2e3400b6ad56617c8",
+    "renderPullVerified": true
+  },
+  "regression": {
+    "passed": 630,
+    "failed": 0,
+    "skipped": 57,
+    "runId": 50317868375
   }
 }
