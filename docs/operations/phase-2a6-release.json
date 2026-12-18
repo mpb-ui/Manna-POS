@@ -22,8 +22,19 @@
   },
   "soak": {
     "started": false,
-    "secondsRequired": 36000,
-    "fixtureRun": 49188781106
+    "secondsRequired": 7200,
+    "fixtureRun": 49188781106,
+    "platform": "Render isolated staging",
+    "orders": 25096,
+    "continuous": true,
+    "priorRequirement": {
+      "seconds": 36000,
+      "status": "SUPERSEDED_NOT_RUN",
+      "approvedBy": "Owner",
+      "dateWITA": "2026-12-18"
+    },
+    "monitoringDaysAfterCutover": 7,
+    "runbook": "phase-2a6-render.md"
   },
   "artifactId": 17180865026,
   "runId": 50191812511,
