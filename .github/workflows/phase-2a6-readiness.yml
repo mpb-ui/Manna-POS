@@ -44,9 +44,10 @@ jobs:
       - name: Prepare immutable split-compatible fallback
         shell: bash
         run: |
-          git merge-base --is-ancestor 5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3 HEAD
-          git worktree add --detach "$RUNNER_TEMP/manna-fallback" 5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3
+          git merge-base --is-ancestor c7c8fc4df6b9c3f260c31ab88ab90382941c5187 HEAD
+          git worktree add --detach "$RUNNER_TEMP/manna-fallback" c7c8fc4df6b9c3f260c31ab88ab90382941c5187
           npm ci --prefix "$RUNNER_TEMP/manna-fallback" --omit=dev --no-audit --no-fund
+          npm audit --prefix "$RUNNER_TEMP/manna-fallback" --omit=dev --audit-level=moderate
           printf 'MANNA_PHASE26_FALLBACK_SOURCE=%s\n' "$RUNNER_TEMP/manna-fallback" >> "$GITHUB_ENV"
       - name: Enable verified TLS on the disposable database
         shell: bash
@@ -129,7 +130,7 @@ jobs:
             --setenv=PERF_DATABASE_URL="$PERF_DATABASE_URL" --setenv=PERF_POSTGRES_CONTAINER="$postgres" \
             "$(command -v node)" scripts/performance/rehearse-release.js --orders 25000 --jobs 96 \
             --candidate-image "manna-phase2a6-candidate:$GITHUB_SHA" \
-            --fallback-image "manna-phase2a6-fallback:5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3" \
+            --fallback-image "manna-phase2a6-fallback:c7c8fc4df6b9c3f260c31ab88ab90382941c5187" \
             --output "$report/offline.json" | tee "$report/runner.log"
       - uses: actions/upload-artifact@v4
         if: always()

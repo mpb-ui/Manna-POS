@@ -3,7 +3,7 @@ set -euo pipefail
 
 release_commit=$1
 evidence_dir=$(realpath -m "$2")
-fallback_commit=5aeafcbb5379ce57bbd40e0df5691c35d9ab23a3
+fallback_commit=c7c8fc4df6b9c3f260c31ab88ab90382941c5187
 [[ "$release_commit" =~ ^[a-f0-9]{40}$ ]]
 git merge-base --is-ancestor "$fallback_commit" "$release_commit"
 mkdir -p "$evidence_dir"
