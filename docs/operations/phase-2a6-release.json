@@ -21,7 +21,7 @@
     }
   },
   "soak": {
-    "started": false,
+    "started": true,
     "secondsRequired": 7200,
     "fixtureRun": 49188781106,
     "platform": "Render isolated staging",
@@ -34,7 +34,11 @@
       "dateWITA": "2026-12-18"
     },
     "monitoringDaysAfterCutover": 7,
-    "runbook": "phase-2a6-render.md"
+    "runbook": "phase-2a6-render.md",
+    "completed": true,
+    "durationGate": "PASS",
+    "workloadGate": "FAIL_RETAIL_RECONCILIATION",
+    "candidateScope": "Previous immutable image only; preserve original result. Updated source affects inventory writes/readiness; corrected-candidate mixed workload must be requalified after targeted CI and image pinning."
   },
   "artifactId": 17180865026,
   "runId": 50191812511,
@@ -43,10 +47,18 @@
   "requiredEvidence": "See production-readiness-matrix.md and private Owner report",
   "renderPullVerified": true,
   "verification": {
-    "imagePull": "PASS",
+    "imagePull": "PASS_PREVIOUS_IMAGE_ONLY",
     "recoveryReconciliation": "PASS",
     "serviceRecoveryObjectives": "OPEN",
-    "managedCutoverAndFallback": "OPEN",
+    "managedCutoverAndFallback": "CUTOVER_PASS_PREVIOUS_IMAGE_FALLBACK_OPEN",
     "independentKeyCustodyAndRotation": "OPEN"
+  },
+  "releaseCandidateStatus": "REBUILD_REQUIRED",
+  "imageIdentityScope": "Recorded immutable digest is the previously tested candidate only; not the stock-fix candidate. Rebuild, pin, pull and requalify the changed candidate before release.",
+  "stockBlockerResolution": {
+    "status": "TARGETED_LOCAL_PASS_HOSTED_CONFIRMATION_OPEN",
+    "fixture": "Correct duplicate synthetic product identity and enforce unique links",
+    "runtime": "Fail closed on ambiguous inventory identity; distinguish generated untracked unit/variant SKU from explicit stock sources",
+    "scope": "Synthetic targeted regression only; no production data queried. Actual Scan/NCR product configuration and prior hosted stock reconciliation remain unverified."
   }
 }
