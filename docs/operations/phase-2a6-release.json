@@ -29,5 +29,13 @@
   "runId": 50191812511,
   "zipSha256": "ba0f3551f1d15ef891e905fce79e451d55d65b689e48feb2e3400b6ad56617c8",
   "lockfileSemver": "7.8.6",
-  "requiredEvidence": "See production-readiness-matrix.md and private Owner report"
+  "requiredEvidence": "See production-readiness-matrix.md and private Owner report",
+  "renderPullVerified": true,
+  "verification": {
+    "imagePull": "PASS",
+    "recoveryReconciliation": "PASS",
+    "serviceRecoveryObjectives": "OPEN",
+    "managedCutoverAndFallback": "OPEN",
+    "independentKeyCustodyAndRotation": "OPEN"
+  }
 }

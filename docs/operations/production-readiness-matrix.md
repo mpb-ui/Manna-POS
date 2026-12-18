@@ -6,9 +6,11 @@
 | --- | --- |
 | [Physical devices](manna-pos-device-acceptance.md) | PASS by Owner on 18 December 2026 WITA. Repeat only for directly affected device behavior. |
 | Automated regression and isolated rehearsal | PASS for the recorded candidate |
-| Image verification | PASS in CI. Deployment platform pull pending |
+| Image verification | PASS in CI and on Render for candidate and fallback |
 | Continuous validation | Not started |
-| Managed validation and recovery | Open |
+| Recovery data reconciliation | PASS on the isolated copy |
+| Service recovery objectives | Open |
+| Managed cutover and fallback | Open |
 | Independent key custody and rotation | Open |
 | Release approval | Pending separate Owner decision |
 
