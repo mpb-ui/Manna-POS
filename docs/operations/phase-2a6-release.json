@@ -116,8 +116,10 @@
   "cleanup": {
     "stagingExternalAcl": "EMPTY_VERIFIED_ALL_THREE_STAGING_DATABASES",
     "stagingWorkers": "SUSPENDED",
-    "temporarySources": "RETAIN_UNTIL_EVIDENCE_SECURED_AND_OWNER_AUTHORIZED_CLEANUP",
-    "productionChanged": false
+    "temporarySources": "SUSPENDED_AND_RETAINED_WITH_EVIDENCE_SECURED",
+    "productionChanged": false,
+    "stagingDatabases": "SUSPENDED_VERIFIED_ALL_THREE_RETAINED_NO_DELETION",
+    "note": "All staging databases and workers suspended; R2 uses separate disposable CI runners. No production change or new permanent deletion."
   },
   "serviceRecoveryObjectives": {
     "status": "PASS",
