@@ -46,16 +46,16 @@
   "zipSha256": "becb6c8092e9e1608816415a4fb8797175a2dcd891a928d5c2e740a56eb3fdd5",
   "lockfileSemver": "7.8.6",
   "requiredEvidence": "See production-readiness-matrix.md and private Owner report",
-  "renderPullVerified": false,
+  "renderPullVerified": true,
   "verification": {
-    "imagePull": "PASS_GHCR_RENDER_PENDING",
+    "imagePull": "PASS_GHCR_AND_RENDER_IDENTITY_ONLY",
     "recoveryReconciliation": "PASS",
     "serviceRecoveryObjectives": "OPEN",
     "managedCutoverAndFallback": "CORRECTED_CANDIDATE_OFFLINE_PASS_HOSTED_FALLBACK_OPEN",
     "independentKeyCustodyAndRotation": "OPEN"
   },
-  "releaseCandidateStatus": "REGISTRY_VERIFIED_RENDER_REQUALIFICATION_PENDING",
-  "imageIdentityScope": "Corrected immutable candidate and fallback were pulled from GHCR and verified against the original CI artifact. New Render pull and managed runtime qualification are outstanding. The prior hosted soak was run against previousCandidate only.",
+  "releaseCandidateStatus": "REGISTRY_AND_RENDER_IMAGE_VERIFIED_HOSTED_REQUALIFICATION_PENDING",
+  "imageIdentityScope": "GHCR exact CI artifact verification and Render immutable digest pull succeeded for both images; isolated lockfile identity check only, not POS runtime, database connection or managed writes. Previous hosted soak remains FAIL.",
   "stockBlockerResolution": {
     "status": "TARGETED_AND_INTEGRATION_CI_PASS_HOSTED_CONFIRMATION_OPEN",
     "fixture": "Correct duplicate synthetic product identity and enforce unique links",
@@ -77,5 +77,17 @@
     "failed": 0,
     "skipped": 57,
     "runId": 50317868375
+  },
+  "browserChecks": {
+    "runId": 50319472775,
+    "macosWebKit": "PASS_RERUN_CANCELLED_JOB",
+    "windowsChromium": "PASS",
+    "scope": "docs-only head c4ffd2f; corrected executable candidate unchanged"
+  },
+  "correctedSoak": {
+    "status": "NOT_STARTED",
+    "secondsRequired": 7200,
+    "fixtureOrders": 25096,
+    "scope": "Fresh isolated target required, old failed source preserved; preflight and unchanged criteria mandatory."
   }
 }
