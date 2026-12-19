@@ -14,7 +14,7 @@
 | Recovery data reconciliation | PASS on prior isolated copy; not service recovery timing. |
 | Service-level RPO/RTO | PASS — separate managed PITR target, strict TLS, exact candidate application privately verified, 402 ACKs reconciled, zero lost. RPO 10.853 s (last recovered ACK age 302.734 s); RTO 773.338 s from initial attempted incident including provider wait, closed/fenced at 776.387 s. Both ≤60 min. |
 | Managed cutover/fallback | PASS — strict TLS, managed cutover and private validation, corrected mixed workload and same-database immutable fallback. 400 paid ACKs + candidate/fallback sentinels reconciled, 53,022 prior business records preserved, final closed/fenced. No legacy rollback after reopen. |
-| Independent key custody/rotation/restore | BLOCKED — fresh A/B rehearsal CI adapter prepared; separate branch-limited Writer/Reader environment secrets and independent custody confirmation pending. No historical archive recovery claim. |
+| Independent key custody/rotation/restore | BLOCKED — encrypted fresh A/B archive Writer and byte-for-byte R2 readback PASS ([run 50467943430](https://github.com/mpb-ui/Manna-POS/actions/runs/50467943430)); Reader-only ([run 50488027775](https://github.com/mpb-ui/Manna-POS/actions/runs/50488027775)) failed with HTTP 403 SignatureDoesNotMatch before wrong-key authentication and restore. Owner must correct matched scoped Reader credentials; retry using original archives only. No historical archive recovery claim. |
 | Staging cleanup | External ACL empty verified; all three staging databases and three workers suspended and retained after evidence secured. No new permanent deletion. R2 uses disposable CI. |
 | Release approval | Pending separate Owner decision. |
 

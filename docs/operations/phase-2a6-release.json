@@ -52,10 +52,10 @@
     "recoveryReconciliation": "PASS",
     "serviceRecoveryObjectives": "PASS_SEPARATE_MANAGED_PITR_PRIVATE_APP_ACK_RECONCILIATION",
     "managedCutoverAndFallback": "PASS_CORRECTED_HOSTED_SAME_DATABASE_ACKS_RECONCILED",
-    "independentKeyCustodyAndRotation": "BLOCKED_OWNER_GITHUB_ENVIRONMENT_SECRET_CONFIGURATION_AND_INDEPENDENT_RETENTION",
-    "r2RehearsalScope": "Prospective encrypted synthetic archives A/B, separate environment-scoped Writer and Reader, disposable PostgreSQL CI; historical encryption key not recovered."
+    "independentKeyCustodyAndRotation": "BLOCKED_R2_READER_SIGNATURE_403",
+    "r2RehearsalScope": "Prospective A/B archives: real R2 encrypted publish/readback PASS; separate Reader rejected by R2 signature HTTP 403 before key authentication/restore. Independent restore not proven; historical encryption key not recovered."
   },
-  "releaseCandidateStatus": "CORRECTED_SOAK_HOSTED_FALLBACK_MANAGED_RECOVERY_PASS_R2_OPEN",
+  "releaseCandidateStatus": "CORRECTED_SOAK_HOSTED_FALLBACK_MANAGED_RECOVERY_PASS_R2_WRITER_PASS_READER_BLOCKED",
   "imageIdentityScope": "Both immutable images pinned and verified independently in GHCR and Render. Corrected candidate executed verified managed cutover, private validation and corrected two-hour workload; exact fallback image then executed private validation and one controlled paid ACK on the same split database, with every prior ACK reconciled.",
   "stockBlockerResolution": {
     "status": "TARGETED_INTEGRATION_AND_CORRECTED_HOSTED_RETAIL_PASS",
@@ -119,7 +119,7 @@
     "temporarySources": "SUSPENDED_AND_RETAINED_WITH_EVIDENCE_SECURED",
     "productionChanged": false,
     "stagingDatabases": "SUSPENDED_VERIFIED_ALL_THREE_RETAINED_NO_DELETION",
-    "note": "All staging databases and workers suspended; R2 uses separate disposable CI runners. No production change or new permanent deletion."
+    "note": "All staging DBs and workers suspended; all three external DB ACLs empty confirmed again during R2 rehearsal. GitHub CI disposable. No production change or new permanent deletion."
   },
   "serviceRecoveryObjectives": {
     "status": "PASS",
@@ -132,5 +132,51 @@
     "ackLoss": 0,
     "verifiedAt": "2026-12-19T08:24:44.240Z",
     "scope": "Separate managed PITR target, strict verified TLS, privately running exact candidate health/login/order and paid sentinels; RTO includes provider wait from initial simulated incident. No production SLA claim."
+  },
+  "r2Rehearsal": {
+    "dateWITA": "2026-12-19",
+    "candidate": "b980302c01dd6e0321225b64df19b61a6ac8d81b",
+    "writer": {
+      "runId": 50467943430,
+      "jobId": 155722226715,
+      "artifactId": 17301867228,
+      "artifactSha256": "c37ebb01ff3c3ba3c01f7325b562da60a572b58ba6721779a8ce67be0cbf7ac5",
+      "status": "PASS",
+      "archives": [
+        {
+          "label": "A",
+          "archiveBytes": 4780820,
+          "segments": 5,
+          "captureMs": 256,
+          "publishMs": 7662
+        },
+        {
+          "label": "B",
+          "archiveBytes": 4788690,
+          "segments": 5,
+          "captureMs": 217,
+          "publishMs": 10772
+        }
+      ]
+    },
+    "reader": {
+      "runId": 50488027775,
+      "jobId": 155784299376,
+      "adapterCommit": "d579338bc1f5d89592e4b007b9c68bb6785a7a82",
+      "status": "FAIL",
+      "stage": "wrong-key-rejection-A",
+      "safeCode": "SignatureDoesNotMatch",
+      "httpStatus": 403,
+      "scope": "Reader-only on original A/B artifacts. Request rejected before archive authentication or restore; no wrong-key or restore PASS."
+    },
+    "originalReader": {
+      "runId": 50467943430,
+      "jobId": 155722480004,
+      "status": "FAIL",
+      "stage": "wrong-key-rejection-A"
+    },
+    "rerunRequired": "Correct Reader Access Key ID and matching Secret Access Key for same rehearsal bucket and R2 account endpoint. Preserve existing A/B keys. Retry Reader job only on original archives.",
+    "historicalKeyRecovery": "NOT_VERIFIED",
+    "productionChanged": false
   }
 }
