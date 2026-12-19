@@ -1,0 +1,10 @@
+# Temporary isolated synthetic validation database only; no app or production resources.
+databases:
+  - name: manna136requal
+    databaseName: manna136requal
+    postgresMajorVersion: "18"
+    plan: 1c-4g
+    region: oregon
+    diskSizeGB: 5
+    storageAutoscalingEnabled: false
+    ipAllowList: []
