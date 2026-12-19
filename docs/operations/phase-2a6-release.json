@@ -50,12 +50,13 @@
   "verification": {
     "imagePull": "PASS_GHCR_AND_RENDER_IDENTITY_ONLY",
     "recoveryReconciliation": "PASS",
-    "serviceRecoveryObjectives": "OPEN_OWNER_APPROVED_60M_EACH_SEPARATE_TARGET_NOT_PROVEN",
-    "managedCutoverAndFallback": "CORRECTED_MANAGED_CUTOVER_PRIVATE_PASS_HOSTED_FALLBACK_BLOCKED",
-    "independentKeyCustodyAndRotation": "BLOCKED_PENDING_OWNER_SECRET_CONFIGURATION_AND_INDEPENDENT_CUSTODY"
+    "serviceRecoveryObjectives": "OPEN_PROVIDER_RECOVERY_POINT_AFTER_LAST_ACK_NOT_YET_AVAILABLE",
+    "managedCutoverAndFallback": "PASS_CORRECTED_HOSTED_SAME_DATABASE_ACKS_RECONCILED",
+    "independentKeyCustodyAndRotation": "BLOCKED_OWNER_GITHUB_ENVIRONMENT_SECRET_CONFIGURATION_AND_INDEPENDENT_RETENTION",
+    "r2RehearsalScope": "Prospective encrypted synthetic archives A/B, separate environment-scoped Writer and Reader, disposable PostgreSQL CI; historical encryption key not recovered."
   },
-  "releaseCandidateStatus": "CORRECTED_SOAK_WORKLOAD_PASS_HOSTED_FALLBACK_BLOCKED",
-  "imageIdentityScope": "Both exact immutable images pulled independently on Render and GHCR. Corrected candidate also executed strict TLS managed cutover/private validation and the single corrected two-hour mixed workload. Fallback admission/reconciliation was not reached.",
+  "releaseCandidateStatus": "CORRECTED_SOAK_AND_HOSTED_FALLBACK_PASS_RECOVERY_R2_OPEN",
+  "imageIdentityScope": "Both immutable images pinned and verified independently in GHCR and Render. Corrected candidate executed verified managed cutover, private validation and corrected two-hour workload; exact fallback image then executed private validation and one controlled paid ACK on the same split database, with every prior ACK reconciled.",
   "stockBlockerResolution": {
     "status": "TARGETED_INTEGRATION_AND_CORRECTED_HOSTED_RETAIL_PASS",
     "fixture": "Correct duplicate synthetic product identity and enforce unique links",
@@ -96,14 +97,26 @@
     "requestErrors": 0,
     "correctness": "PASS",
     "resourceAcceptance": "PASS_SAMPLED_APPLICATION_AND_POSTGRES_MEMORY_NO_OOM_OR_RESTART",
-    "latencyAcceptance": "REVIEW_OPEN_NO_EXISTING_NUMERIC_HARD_SLO",
-    "hostedFallback": "BLOCKED_POST_WORKLOAD_FENCE_ASSERTION",
-    "scope": "Full provider metrics and endpoint latency in private Owner evidence. Two-hour Owner deviation only; no 10-hour PASS."
+    "latencyAcceptance": "REVIEW_COMPLETE_NO_EXISTING_NUMERIC_HARD_SLO_RESIDUAL_LATENCY_RISK",
+    "hostedFallback": "PASS_STRICT_TLS_400_PAID_ACKS_PLUS_CANDIDATE_AND_FALLBACK_SENTINELS_CLOSED_FENCED",
+    "scope": "Full provider metrics and endpoint latency in private Owner evidence. Two-hour Owner deviation only; no 10-hour PASS.",
+    "fallbackEvidence": {
+      "status": "PASS",
+      "verifiedAt": "2026-12-19T08:06:48.552Z",
+      "paidWorkloadACKs": 400,
+      "candidateSentinel": 1,
+      "fallbackSentinel": 1,
+      "priorBusinessRecordsPreserved": 53022,
+      "ackedLoss": 0,
+      "finalAdmission": "closed",
+      "finalState": "RECOVERY_FENCED",
+      "reason": "Controlled writer replaces legacy split-write journal trigger by design; persistent state, six active guards and ACK reconciliation verified before fallback. No acceptance criteria reduced."
+    }
   },
   "cleanup": {
     "stagingExternalAcl": "EMPTY_VERIFIED",
     "stagingWorkers": "SUSPENDED",
-    "temporarySources": "RETAIN_REQUIRED_FOR_FALLBACK_AND_RECOVERY",
+    "temporarySources": "RETAIN_REQUIRED_FOR_MANAGED_SERVICE_RECOVERY",
     "productionChanged": false
   }
 }
