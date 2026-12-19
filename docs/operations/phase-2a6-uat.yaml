@@ -1,0 +1,35 @@
+# Hardware smoke tests only. No production environment groups or paid plans.
+services:
+  - type: web
+    name: manna-136-device-uat
+    region: frankfurt
+    runtime: node
+    plan: free
+    repo: https://github.com/mpb-ui/Manna-POS
+    branch: perf/phase-2a6-final-production-readiness
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --omit=dev
+    startCommand: node docs/operations/uat136.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 26.15.0
+      - key: NODE_ENV
+        value: production
+      - key: MANNA_STORAGE_MODE
+        value: legacy
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: APP_PIN
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: manna-136-device-db
+          property: connectionString
+databases:
+  - name: manna-136-device-db
+    region: frankfurt
+    plan: free
+    postgresMajorVersion: '18'
+    databaseName: manna136uat
+    ipAllowList: []

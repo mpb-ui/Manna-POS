@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: manna-136-dr-seed
+    region: oregon
+    runtime: node
+    plan: free
+    repo: https://github.com/mpb-ui/Manna-POS
+    branch: perf/phase-2a6-final-production-readiness
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --omit=dev
+    startCommand: node docs/operations/pitr/verify.mjs
+    envVars:
+      - key: NODE_VERSION
+        value: 26.15.0
+      - key: MODE
+        value: verify
+      - key: DR_DB
+        fromDatabase:
+          name: manna136drill-copy
+          property: connectionString

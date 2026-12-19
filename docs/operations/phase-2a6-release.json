@@ -1,0 +1,236 @@
+{
+  "decision": "GO_PENDING_FINAL_OWNER_APPROVAL",
+  "evidence": "private",
+  "releaseCommit": "b980302c01dd6e0321225b64df19b61a6ac8d81b",
+  "fallbackCommit": "c7c8fc4df6b9c3f260c31ab88ab90382941c5187",
+  "registryManifestDigest": "sha256:d92f64c54d6f445ed545b7db6d9f06960a77a2b3961b3654902a957b5076b1c3",
+  "fallbackRegistryManifestDigest": "sha256:d9887870179f049fafabf108cb1a3619eb6d647f6b42b29785179e39b1d53b3a",
+  "registryVerificationRun": 50319065960,
+  "deviceUat": {
+    "innerZipSha256": "12b6d34650906fe0fe4218ebab422590a417ce372fd25ce92ab6e1de107368a9",
+    "physicalAcceptance": {
+      "status": "PASS",
+      "confirmedBy": "Owner",
+      "recordedDateWITA": "2026-12-18",
+      "source": "Direct Owner confirmation",
+      "blockingIssues": 0,
+      "scope": "Physical device checklist on isolated UAT",
+      "retest": "Only for changes directly affecting devices",
+      "productionApproval": false,
+      "evidence": "manna-pos-device-acceptance.md"
+    }
+  },
+  "soak": {
+    "started": true,
+    "secondsRequired": 7200,
+    "fixtureRun": 49188781106,
+    "platform": "Render isolated staging",
+    "orders": 25096,
+    "continuous": true,
+    "priorRequirement": {
+      "seconds": 36000,
+      "status": "SUPERSEDED_NOT_RUN",
+      "approvedBy": "Owner",
+      "dateWITA": "2026-12-18"
+    },
+    "monitoringDaysAfterCutover": 7,
+    "runbook": "phase-2a6-render.md",
+    "completed": true,
+    "durationGate": "PASS",
+    "workloadGate": "FAIL_RETAIL_RECONCILIATION",
+    "candidateScope": "Previous immutable image only. Preserve original failed retail reconciliation; corrected result is recorded separately.",
+    "testedCommit": "e2ba9eb7f0611464f981f5a48d6ee7ff16e1acc7"
+  },
+  "artifactId": 17237020222,
+  "runId": 50317868375,
+  "zipSha256": "becb6c8092e9e1608816415a4fb8797175a2dcd891a928d5c2e740a56eb3fdd5",
+  "lockfileSemver": "7.8.6",
+  "requiredEvidence": "See production-readiness-matrix.md and private Owner report",
+  "renderPullVerified": true,
+  "verification": {
+    "imagePull": "PASS_GHCR_AND_RENDER_IDENTITY_ONLY",
+    "recoveryReconciliation": "PASS",
+    "serviceRecoveryObjectives": "PASS_SEPARATE_MANAGED_PITR_PRIVATE_APP_ACK_RECONCILIATION",
+    "managedCutoverAndFallback": "PASS_CORRECTED_HOSTED_SAME_DATABASE_ACKS_RECONCILED",
+    "independentKeyCustodyAndRotation": "PASS_FRESH_A_B_SEPARATE_WRITER_READER_RESTORE_BOTH_WRONG_KEYS_REJECTED",
+    "r2RehearsalScope": "Prospective fresh synthetic A/B on real R2: encrypted publish/byte-for-byte readback and separate Reader restore/reconciliation PASS; wrong A/B key authentication rejected on each; original archive IDs and both artifact checksums verified. Historic key not recovered. This is not managed service RPO/RTO or production archive recovery."
+  },
+  "releaseCandidateStatus": "MANDATORY_VALIDATION_PASS_PENDING_FINAL_OWNER_APPROVAL",
+  "imageIdentityScope": "Both immutable images pinned and verified independently in GHCR and Render. Corrected candidate executed verified managed cutover, private validation and corrected two-hour workload; exact fallback image then executed private validation and one controlled paid ACK on the same split database, with every prior ACK reconciled.",
+  "stockBlockerResolution": {
+    "status": "TARGETED_INTEGRATION_AND_CORRECTED_HOSTED_RETAIL_PASS",
+    "fixture": "Correct duplicate synthetic product identity and enforce unique links",
+    "runtime": "Fail closed on ambiguous inventory identity; distinguish generated untracked unit/variant SKU from explicit stock sources",
+    "scope": "Targeted synthetic Scan and Buku Nota NCR regression passed; corrected hosted mixed retail/manual stock reconciliation passed. No production product configuration or data queried."
+  },
+  "previousCandidate": {
+    "releaseCommit": "e2ba9eb7f0611464f981f5a48d6ee7ff16e1acc7",
+    "registryManifestDigest": "sha256:1778afb94f2b5c2fd2b28ce7f3907ff6561bd172e4cda663d5751b721c120938",
+    "fallbackRegistryManifestDigest": "sha256:6729ee63723e51283d425143fd804ec8376e8ca540b2177837eef91b74d12cbc",
+    "registryVerificationRun": 50192227047,
+    "artifactId": 17180865026,
+    "runId": 50191812511,
+    "zipSha256": "ba0f3551f1d15ef891e905fce79e451d55d65b689e48feb2e3400b6ad56617c8",
+    "renderPullVerified": true
+  },
+  "regression": {
+    "passed": 630,
+    "failed": 0,
+    "skipped": 57,
+    "runId": 50317868375
+  },
+  "browserChecks": {
+    "runId": 50319472775,
+    "macosWebKit": "PASS_RERUN_CANCELLED_JOB",
+    "windowsChromium": "PASS",
+    "scope": "docs-only head c4ffd2f; corrected executable candidate unchanged"
+  },
+  "correctedSoak": {
+    "status": "WORKLOAD_PASS",
+    "testedCommit": "b980302c01dd6e0321225b64df19b61a6ac8d81b",
+    "imageDigest": "sha256:d92f64c54d6f445ed545b7db6d9f06960a77a2b3961b3654902a957b5076b1c3",
+    "secondsRequired": 7200,
+    "elapsedSeconds": 7200.001,
+    "fixtureOrders": 25096,
+    "continuous": true,
+    "missedSlots": 0,
+    "requestErrors": 0,
+    "correctness": "PASS",
+    "resourceAcceptance": "PASS_SAMPLED_APPLICATION_AND_POSTGRES_MEMORY_NO_OOM_OR_RESTART",
+    "latencyAcceptance": "REVIEW_COMPLETE_NO_EXISTING_NUMERIC_HARD_SLO_RESIDUAL_LATENCY_RISK",
+    "hostedFallback": "PASS_STRICT_TLS_400_PAID_ACKS_PLUS_CANDIDATE_AND_FALLBACK_SENTINELS_CLOSED_FENCED",
+    "scope": "Full provider metrics and endpoint latency in private Owner evidence. Two-hour Owner deviation only; no 10-hour PASS.",
+    "fallbackEvidence": {
+      "status": "PASS",
+      "verifiedAt": "2026-12-19T08:06:48.552Z",
+      "paidWorkloadACKs": 400,
+      "candidateSentinel": 1,
+      "fallbackSentinel": 1,
+      "priorBusinessRecordsPreserved": 53022,
+      "ackedLoss": 0,
+      "finalAdmission": "closed",
+      "finalState": "RECOVERY_FENCED",
+      "reason": "Controlled writer replaces legacy split-write journal trigger by design; persistent state, six active guards and ACK reconciliation verified before fallback. No acceptance criteria reduced."
+    }
+  },
+  "cleanup": {
+    "stagingExternalAcl": "EMPTY_VERIFIED_ALL_THREE_STAGING_DATABASES",
+    "stagingWorkers": "SUSPENDED",
+    "temporarySources": "SUSPENDED_AND_RETAINED_WITH_EVIDENCE_SECURED",
+    "productionChanged": false,
+    "stagingDatabases": "SUSPENDED_VERIFIED_ALL_THREE_RETAINED_NO_DELETION",
+    "note": "All staging DBs and workers suspended; all three external DB ACLs empty confirmed read-only after Reader-only PASS. CI disposable targets automatically stopped. Preserve prior validation / recovery evidence; no permanent deletion or production change."
+  },
+  "serviceRecoveryObjectives": {
+    "status": "PASS",
+    "approvedMaximumMinutesEach": 60,
+    "measuredRpoSeconds": 10.853,
+    "latestRecoveredAckAgeSeconds": 302.734,
+    "measuredRtoSeconds": 773.338,
+    "includingFinalClosureSeconds": 776.387,
+    "ackReconciled": 402,
+    "ackLoss": 0,
+    "verifiedAt": "2026-12-19T08:24:44.240Z",
+    "scope": "Separate managed PITR target, strict verified TLS, privately running exact candidate health/login/order and paid sentinels; RTO includes provider wait from initial simulated incident. No production SLA claim."
+  },
+  "r2Rehearsal": {
+    "dateWITA": "2026-12-19",
+    "candidate": "b980302c01dd6e0321225b64df19b61a6ac8d81b",
+    "writer": {
+      "runId": 50467943430,
+      "jobId": 155722226715,
+      "artifactId": 17301867228,
+      "artifactSha256": "c37ebb01ff3c3ba3c01f7325b562da60a572b58ba6721779a8ce67be0cbf7ac5",
+      "status": "PASS",
+      "archives": [
+        {
+          "label": "A",
+          "archiveBytes": 4780820,
+          "segments": 5,
+          "captureMs": 256,
+          "publishMs": 7662
+        },
+        {
+          "label": "B",
+          "archiveBytes": 4788690,
+          "segments": 5,
+          "captureMs": 217,
+          "publishMs": 10772
+        }
+      ]
+    },
+    "reader": {
+      "runId": 50488027775,
+      "jobId": 155791137525,
+      "adapterCommit": "d579338bc1f5d89592e4b007b9c68bb6785a7a82",
+      "status": "PASS",
+      "completedAt": "2026-12-19T12:59:41.3057753Z",
+      "artifactId": 17310583536,
+      "artifactSha256": "7403a4376066c715f3f136769aada118db4fc9891a458fc15b4e72c6b172892e",
+      "originalWriterArtifactId": 17301867228,
+      "originalArchiveIdsMatched": true,
+      "artifactChecksumVerified": true,
+      "archives": [
+        {
+          "label": "A",
+          "destinationVerified": true,
+          "wrongKeyRejected": true,
+          "reconciledPaidACKs": 1,
+          "postSnapshotACKsAbsent": 2,
+          "restoreMs": 5799,
+          "appVerifiedMs": 6542
+        },
+        {
+          "label": "B",
+          "destinationVerified": true,
+          "wrongKeyRejected": true,
+          "reconciledPaidACKs": 2,
+          "postSnapshotACKsAbsent": 1,
+          "restoreMs": 4963,
+          "appVerifiedMs": 5557
+        }
+      ],
+      "scope": "fresh R2 rehearsal with isolated separate disposable targets; not historical recovery or managed service RPO/RTO"
+    },
+    "originalReader": {
+      "runId": 50467943430,
+      "jobId": 155722480004,
+      "status": "FAIL",
+      "stage": "wrong-key-rejection-A"
+    },
+    "rerunRequired": false,
+    "historicalKeyRecovery": "NOT_VERIFIED",
+    "productionChanged": false,
+    "readerFailedAttempt": {
+      "runId": 50488027775,
+      "jobId": 155784299376,
+      "adapterCommit": "d579338bc1f5d89592e4b007b9c68bb6785a7a82",
+      "status": "FAIL",
+      "stage": "wrong-key-rejection-A",
+      "safeCode": "SignatureDoesNotMatch",
+      "httpStatus": 403,
+      "scope": "Reader-only on original A/B artifacts. Request rejected before archive authentication or restore; no wrong-key or restore PASS."
+    },
+    "status": "PASS_FRESH_A_B_INDEPENDENT_READER_ROTATION_RESTORE",
+    "custodyScope": "Owner configured separate branch-scoped Writer and Reader secret environments; independently supplied distinct A/B keys proved by successful restore of both original archives and exact wrong-key authentication rejection. Owner must retain vault copies independently of CI and R2; no vault secrets inspected, no historical key recovery."
+  },
+  "finalReadinessAudit": {
+    "dateWITA": "2026-12-19",
+    "decision": "GO_PENDING_FINAL_OWNER_APPROVAL",
+    "blockingTechnicalGatesRemaining": 0,
+    "productionApproval": false,
+    "productionChanged": false,
+    "scope": "Exact corrected candidate b980302c, original fallback digest; all reviewed prior PASS retained, no repeat of Writer, soak, sizing, UAT, PITR or hosted fallback. R2 adapters remain on separate validation branch, not part of production runtime.",
+    "residualRisks": [
+      "Material p95 endpoint tails; no approved numeric hard latency SLO; Owner acceptance and intensive seven-day monitoring required.",
+      "2-hour Owner-approved deviation; cannot exclude slower leaks/full-day instability; not 10-hour PASS.",
+      "Fresh R2 A/B proves prospective recovery only; historical encryption key not found; Owner retains independent vault copies, verifies production credentials and independently readable pre-cutover archive before mutation.",
+      "Final production integration/artifact, maintenance, RPO/RTO checkpoints, budget and go-live permission must be checked during separately authorized window. No production SLA promise."
+    ],
+    "ownerRequired": [
+      "Final execution authorization, named operator/reviewer and maintenance window; accept latency residual risk and two-hour deviation.",
+      "Confirm independent vault custody of fresh rehearsal keys and independently retained production recovery keys and credentials; preserve historical archive/key issue, no restoration claim.",
+      "Verify production pre-cutover recovery point and last acknowledged transaction; approval to reopen public admission after private validation."
+    ]
+  }
+}

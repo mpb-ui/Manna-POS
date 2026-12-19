@@ -1,0 +1,28 @@
+{
+  "kind": "Cloudflare R2 Archive V2 isolated restore",
+  "transport": "Cloudflare R2 authenticated HTTPS object API",
+  "bucket": "manna-pos-staging",
+  "archiveId": "5553176d9e0e8abdde464663d5c86c1b",
+  "bytes": 516981,
+  "segments": 1,
+  "records": 76,
+  "syntheticInitialOrders": 3,
+  "sourceDatabaseRemoved": true,
+  "sourceArchiveRemoved": true,
+  "destinationVerified": true,
+  "previousPaidOrderVerified": true,
+  "installMs": 133,
+  "acknowledgedOrdersAfterPoint": 1,
+  "acknowledgedPaymentsAfterPoint": 1,
+  "archivedSnapshotToSimulatedIncidentMs": 148,
+  "transferAndBootstrapMs": 16886,
+  "restoreAndValidationMs": 2189,
+  "elapsedDownloadToVerifiedRuntimeMs": 19075,
+  "verifiedAtWita": "2026-12-13T21:39:58+08:00",
+  "sourceCommit": "697a6fe753dee6c39f6bc0a790cf54780ee076be",
+  "objectPrefix": "manna-pos/phase-2a6-recovery-rehearsal/5553176d9e0e8abdde464663d5c86c1b",
+  "readBackSha256": {
+    "manifest.json": "9d0c5987f07d4a7724f359fbf0add4c89acb83022805197ee52b66ddc4411400",
+    "segment-000000": "3b638a63aa24335a65f0ed8200729a62206f988328781fadf19c5deefbb16a7e"
+  }
+}
