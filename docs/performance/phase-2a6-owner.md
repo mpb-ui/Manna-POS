@@ -1,3 +1,3 @@
-# Phase 2A.6 — NO-GO
+# Phase 2A.6 — GO untuk persetujuan Owner
 
-[UAT perangkat lulus](../operations/manna-pos-device-acceptance.md) sesuai konfirmasi Owner. Hasil ini hanya berlaku untuk perangkat. Lihat [status terkini](../operations/production-readiness-matrix.md), [manifest](../operations/phase-2a6-release.json) dan [runbook](../operations/production-cutover-runbook.md). Persetujuan produksi tetap terpisah.
+[UAT perangkat lulus](../operations/manna-pos-device-acceptance.md) sesuai konfirmasi Owner. Hasil ini hanya berlaku untuk perangkat. Lihat [status terkini](../operations/production-readiness-matrix.md), [manifest](../operations/phase-2a6-release.json) dan [runbook](../operations/production-cutover-runbook.md). R2 Reader-only pada kedua arsip A/B asli PASS, termasuk penolakan kunci salah dan rekonsiliasi setelah restore. Tidak ada gate validasi teknis yang masih terblokir; risiko latensi, custody vault, preflight production dan persetujuan eksekusi Owner tetap wajib. Belum ada perubahan production.

@@ -1,5 +1,5 @@
 {
-  "decision": "NO-GO",
+  "decision": "GO_PENDING_FINAL_OWNER_APPROVAL",
   "evidence": "private",
   "releaseCommit": "b980302c01dd6e0321225b64df19b61a6ac8d81b",
   "fallbackCommit": "c7c8fc4df6b9c3f260c31ab88ab90382941c5187",
@@ -52,10 +52,10 @@
     "recoveryReconciliation": "PASS",
     "serviceRecoveryObjectives": "PASS_SEPARATE_MANAGED_PITR_PRIVATE_APP_ACK_RECONCILIATION",
     "managedCutoverAndFallback": "PASS_CORRECTED_HOSTED_SAME_DATABASE_ACKS_RECONCILED",
-    "independentKeyCustodyAndRotation": "BLOCKED_R2_READER_SIGNATURE_403",
-    "r2RehearsalScope": "Prospective A/B archives: real R2 encrypted publish/readback PASS; separate Reader rejected by R2 signature HTTP 403 before key authentication/restore. Independent restore not proven; historical encryption key not recovered."
+    "independentKeyCustodyAndRotation": "PASS_FRESH_A_B_SEPARATE_WRITER_READER_RESTORE_BOTH_WRONG_KEYS_REJECTED",
+    "r2RehearsalScope": "Prospective fresh synthetic A/B on real R2: encrypted publish/byte-for-byte readback and separate Reader restore/reconciliation PASS; wrong A/B key authentication rejected on each; original archive IDs and both artifact checksums verified. Historic key not recovered. This is not managed service RPO/RTO or production archive recovery."
   },
-  "releaseCandidateStatus": "CORRECTED_SOAK_HOSTED_FALLBACK_MANAGED_RECOVERY_PASS_R2_WRITER_PASS_READER_BLOCKED",
+  "releaseCandidateStatus": "MANDATORY_VALIDATION_PASS_PENDING_FINAL_OWNER_APPROVAL",
   "imageIdentityScope": "Both immutable images pinned and verified independently in GHCR and Render. Corrected candidate executed verified managed cutover, private validation and corrected two-hour workload; exact fallback image then executed private validation and one controlled paid ACK on the same split database, with every prior ACK reconciled.",
   "stockBlockerResolution": {
     "status": "TARGETED_INTEGRATION_AND_CORRECTED_HOSTED_RETAIL_PASS",
@@ -119,7 +119,7 @@
     "temporarySources": "SUSPENDED_AND_RETAINED_WITH_EVIDENCE_SECURED",
     "productionChanged": false,
     "stagingDatabases": "SUSPENDED_VERIFIED_ALL_THREE_RETAINED_NO_DELETION",
-    "note": "All staging DBs and workers suspended; all three external DB ACLs empty confirmed again during R2 rehearsal. GitHub CI disposable. No production change or new permanent deletion."
+    "note": "All staging DBs and workers suspended; all three external DB ACLs empty confirmed read-only after Reader-only PASS. CI disposable targets automatically stopped. Preserve prior validation / recovery evidence; no permanent deletion or production change."
   },
   "serviceRecoveryObjectives": {
     "status": "PASS",
@@ -161,6 +161,48 @@
     },
     "reader": {
       "runId": 50488027775,
+      "jobId": 155791137525,
+      "adapterCommit": "d579338bc1f5d89592e4b007b9c68bb6785a7a82",
+      "status": "PASS",
+      "completedAt": "2026-12-19T12:59:41.3057753Z",
+      "artifactId": 17310583536,
+      "artifactSha256": "7403a4376066c715f3f136769aada118db4fc9891a458fc15b4e72c6b172892e",
+      "originalWriterArtifactId": 17301867228,
+      "originalArchiveIdsMatched": true,
+      "artifactChecksumVerified": true,
+      "archives": [
+        {
+          "label": "A",
+          "destinationVerified": true,
+          "wrongKeyRejected": true,
+          "reconciledPaidACKs": 1,
+          "postSnapshotACKsAbsent": 2,
+          "restoreMs": 5799,
+          "appVerifiedMs": 6542
+        },
+        {
+          "label": "B",
+          "destinationVerified": true,
+          "wrongKeyRejected": true,
+          "reconciledPaidACKs": 2,
+          "postSnapshotACKsAbsent": 1,
+          "restoreMs": 4963,
+          "appVerifiedMs": 5557
+        }
+      ],
+      "scope": "fresh R2 rehearsal with isolated separate disposable targets; not historical recovery or managed service RPO/RTO"
+    },
+    "originalReader": {
+      "runId": 50467943430,
+      "jobId": 155722480004,
+      "status": "FAIL",
+      "stage": "wrong-key-rejection-A"
+    },
+    "rerunRequired": false,
+    "historicalKeyRecovery": "NOT_VERIFIED",
+    "productionChanged": false,
+    "readerFailedAttempt": {
+      "runId": 50488027775,
       "jobId": 155784299376,
       "adapterCommit": "d579338bc1f5d89592e4b007b9c68bb6785a7a82",
       "status": "FAIL",
@@ -169,14 +211,26 @@
       "httpStatus": 403,
       "scope": "Reader-only on original A/B artifacts. Request rejected before archive authentication or restore; no wrong-key or restore PASS."
     },
-    "originalReader": {
-      "runId": 50467943430,
-      "jobId": 155722480004,
-      "status": "FAIL",
-      "stage": "wrong-key-rejection-A"
-    },
-    "rerunRequired": "Correct Reader Access Key ID and matching Secret Access Key for same rehearsal bucket and R2 account endpoint. Preserve existing A/B keys. Retry Reader job only on original archives.",
-    "historicalKeyRecovery": "NOT_VERIFIED",
-    "productionChanged": false
+    "status": "PASS_FRESH_A_B_INDEPENDENT_READER_ROTATION_RESTORE",
+    "custodyScope": "Owner configured separate branch-scoped Writer and Reader secret environments; independently supplied distinct A/B keys proved by successful restore of both original archives and exact wrong-key authentication rejection. Owner must retain vault copies independently of CI and R2; no vault secrets inspected, no historical key recovery."
+  },
+  "finalReadinessAudit": {
+    "dateWITA": "2026-12-19",
+    "decision": "GO_PENDING_FINAL_OWNER_APPROVAL",
+    "blockingTechnicalGatesRemaining": 0,
+    "productionApproval": false,
+    "productionChanged": false,
+    "scope": "Exact corrected candidate b980302c, original fallback digest; all reviewed prior PASS retained, no repeat of Writer, soak, sizing, UAT, PITR or hosted fallback. R2 adapters remain on separate validation branch, not part of production runtime.",
+    "residualRisks": [
+      "Material p95 endpoint tails; no approved numeric hard latency SLO; Owner acceptance and intensive seven-day monitoring required.",
+      "2-hour Owner-approved deviation; cannot exclude slower leaks/full-day instability; not 10-hour PASS.",
+      "Fresh R2 A/B proves prospective recovery only; historical encryption key not found; Owner retains independent vault copies, verifies production credentials and independently readable pre-cutover archive before mutation.",
+      "Final production integration/artifact, maintenance, RPO/RTO checkpoints, budget and go-live permission must be checked during separately authorized window. No production SLA promise."
+    ],
+    "ownerRequired": [
+      "Final execution authorization, named operator/reviewer and maintenance window; accept latency residual risk and two-hour deviation.",
+      "Confirm independent vault custody of fresh rehearsal keys and independently retained production recovery keys and credentials; preserve historical archive/key issue, no restoration claim.",
+      "Verify production pre-cutover recovery point and last acknowledged transaction; approval to reopen public admission after private validation."
+    ]
   }
 }
