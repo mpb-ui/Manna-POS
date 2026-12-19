@@ -91,7 +91,18 @@ try {
       const meta=manifest.archives[index];
       checkpoint('wrong-key-rejection-'+meta.label);
       const wrong={id:k.id,secret:index===0?b.secret:a.secret};
-      await assert.rejects(()=>store.withArchive(meta.id,wrong,work,()=>assert.fail('Wrong key reached restore')),/manifest authentication failed/);
+      let reachedRestore=false, rejected=false;
+      try {
+        await store.withArchive(meta.id,wrong,work,()=>{reachedRestore=true;});
+      } catch (e) {
+        // Exact authentication failure is required; network/authorization/key-id errors are not a PASS.
+        if (e?.message !== 'Archive manifest authentication failed.') throw e;
+        if (reachedRestore) throw Error('Wrong key reached restore');
+        rejected=true;
+        console.log(JSON.stringify({checkpoint:'wrong-key-rejection',label:meta.label,status:'PASS'}));
+      }
+      if (reachedRestore || !rejected) throw Error('Wrong key reached restore');
+
       checkpoint('restore-'+meta.label);
       const start=performance.now();
       await withRuntimeFixture({orders:0,jobs:0,storage:'split',emptyRecoveryTarget:true,rehearsal:'recovery'},async url=>{
@@ -122,7 +133,18 @@ try {
 } catch(e) {
   // Third party SDK errors may include request metadata. Only allowlisted stage and
   // a fixed error class are logged; never emit raw exception, options, or stack.
-  console.error(JSON.stringify({status:'FAIL',stage,errorType:e instanceof assert.AssertionError?'ASSERTION':'OPERATION_FAILED'}));
+  const knownCodes = new Set(['AccessDenied','NoSuchKey','NoSuchBucket','InvalidAccessKeyId','SignatureDoesNotMatch','Forbidden','NotFound','InvalidArgument','AuthorizationHeaderMalformed','ExpiredToken','CredentialsProviderError','TimeoutError','AbortError','NetworkingError','ECONNRESET','ENOTFOUND']);
+  const knownMessages = new Map([
+    ['Archive manifest authentication failed.','MANIFEST_AUTH_FAILED'],
+    ['Invalid archive manifest envelope.','MANIFEST_ENVELOPE_INVALID'],
+    ['Wrong key reached restore','WRONG_KEY_ACCEPTED_OR_NO_REJECTION'],
+    ['Backup V2 object integrity check failed.','OBJECT_INTEGRITY_FAILED'],
+    ['Unexpected Backup V2 object size.','OBJECT_SIZE_INVALID'],
+    ['Key configuration invalid','KEY_CONFIGURATION_INVALID'],
+    ['Keys must be distinct','KEYS_NOT_DISTINCT']
+  ]);
+  const status=e?.$metadata?.httpStatusCode;
+  console.error(JSON.stringify({status:'FAIL',stage,errorType:e instanceof assert.AssertionError?'ASSERTION':'OPERATION_FAILED',safeCode:knownCodes.has(e?.name)?e.name:knownCodes.has(e?.code)?e.code:knownMessages.get(e?.message)||'UNCLASSIFIED',httpStatus:Number.isInteger(status)&&status>=100&&status<=599?status:null}));
   process.exitCode=1;
 } finally {
   store?.close();
