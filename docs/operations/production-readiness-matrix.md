@@ -12,10 +12,10 @@
 | Latency review | REVIEWED — no existing numeric hard latency SLO; no invented PASS. Report, Suggestions, Payment, PIC and Status exhibit material tail latency; profile/optimize after release if Owner accepts residual risk, monitor intensively for seven days. |
 | First seven days | Planned after separately approved cutover. |
 | Recovery data reconciliation | PASS on prior isolated copy; not service recovery timing. |
-| Service-level RPO/RTO | OPEN — Owner-approved maximum 60 minutes each. Provider has not yet offered recovery point after the last reconciled fallback ACK and close marker. Separate managed recovered application runtime not proven. |
+| Service-level RPO/RTO | PASS — separate managed PITR target, strict TLS, exact candidate application privately verified, 402 ACKs reconciled, zero lost. RPO 10.853 s (last recovered ACK age 302.734 s); RTO 773.338 s from initial attempted incident including provider wait, closed/fenced at 776.387 s. Both ≤60 min. |
 | Managed cutover/fallback | PASS — strict TLS, managed cutover and private validation, corrected mixed workload and same-database immutable fallback. 400 paid ACKs + candidate/fallback sentinels reconciled, 53,022 prior business records preserved, final closed/fenced. No legacy rollback after reopen. |
 | Independent key custody/rotation/restore | BLOCKED — fresh A/B rehearsal CI adapter prepared; separate branch-limited Writer/Reader environment secrets and independent custody confirmation pending. No historical archive recovery claim. |
-| Staging cleanup | External ACL empty verified; workers suspended; retain required staging DB sources for service recovery. |
+| Staging cleanup | External ACL empty verified on both sources and recovery copy; workers suspended; preserve evidence; cleanup only explicitly authorized resources. |
 | Release approval | Pending separate Owner decision. |
 
 Apply the duration and hosting changes to the [existing acceptance criteria](https://github.com/mpb-ui/Manna-POS/blob/d3ff2e7dd9471e5cd50d8dc69843c494320093ac/docs/operations/production-readiness-matrix.md#required-checks-before-sign-off), and follow the [cutover and rollback runbook](production-cutover-runbook.md). Retain still-valid evidence; do not rerun the soak or physical UAT unless the candidate changes in an impacting way. Do not merge or change production before all blocking gates pass and Owner approval.

@@ -50,12 +50,12 @@
   "verification": {
     "imagePull": "PASS_GHCR_AND_RENDER_IDENTITY_ONLY",
     "recoveryReconciliation": "PASS",
-    "serviceRecoveryObjectives": "OPEN_PROVIDER_RECOVERY_POINT_AFTER_LAST_ACK_NOT_YET_AVAILABLE",
+    "serviceRecoveryObjectives": "PASS_SEPARATE_MANAGED_PITR_PRIVATE_APP_ACK_RECONCILIATION",
     "managedCutoverAndFallback": "PASS_CORRECTED_HOSTED_SAME_DATABASE_ACKS_RECONCILED",
     "independentKeyCustodyAndRotation": "BLOCKED_OWNER_GITHUB_ENVIRONMENT_SECRET_CONFIGURATION_AND_INDEPENDENT_RETENTION",
     "r2RehearsalScope": "Prospective encrypted synthetic archives A/B, separate environment-scoped Writer and Reader, disposable PostgreSQL CI; historical encryption key not recovered."
   },
-  "releaseCandidateStatus": "CORRECTED_SOAK_AND_HOSTED_FALLBACK_PASS_RECOVERY_R2_OPEN",
+  "releaseCandidateStatus": "CORRECTED_SOAK_HOSTED_FALLBACK_MANAGED_RECOVERY_PASS_R2_OPEN",
   "imageIdentityScope": "Both immutable images pinned and verified independently in GHCR and Render. Corrected candidate executed verified managed cutover, private validation and corrected two-hour workload; exact fallback image then executed private validation and one controlled paid ACK on the same split database, with every prior ACK reconciled.",
   "stockBlockerResolution": {
     "status": "TARGETED_INTEGRATION_AND_CORRECTED_HOSTED_RETAIL_PASS",
@@ -114,9 +114,21 @@
     }
   },
   "cleanup": {
-    "stagingExternalAcl": "EMPTY_VERIFIED",
+    "stagingExternalAcl": "EMPTY_VERIFIED_ALL_THREE_STAGING_DATABASES",
     "stagingWorkers": "SUSPENDED",
-    "temporarySources": "RETAIN_REQUIRED_FOR_MANAGED_SERVICE_RECOVERY",
+    "temporarySources": "RETAIN_UNTIL_EVIDENCE_SECURED_AND_OWNER_AUTHORIZED_CLEANUP",
     "productionChanged": false
+  },
+  "serviceRecoveryObjectives": {
+    "status": "PASS",
+    "approvedMaximumMinutesEach": 60,
+    "measuredRpoSeconds": 10.853,
+    "latestRecoveredAckAgeSeconds": 302.734,
+    "measuredRtoSeconds": 773.338,
+    "includingFinalClosureSeconds": 776.387,
+    "ackReconciled": 402,
+    "ackLoss": 0,
+    "verifiedAt": "2026-12-19T08:24:44.240Z",
+    "scope": "Separate managed PITR target, strict verified TLS, privately running exact candidate health/login/order and paid sentinels; RTO includes provider wait from initial simulated incident. No production SLA claim."
   }
 }
