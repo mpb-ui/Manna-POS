@@ -1,0 +1,116 @@
+name: PR136 fresh isolated R2 Backup V2 rehearsal
+on:
+  push:
+    branches: [validation/136-r2-e2e]
+    paths: [.github/workflows/phase-2a6-r2-rehearsal.yml, scripts/performance/r2-rehearsal.mjs]
+permissions:
+  contents: read
+concurrency:
+  group: manna136-r2-e2e
+  cancel-in-progress: false
+env:
+  MANNA_PERF_ISOLATED: '1'
+  MANNA_MIGRATION_REHEARSAL: '1'
+  PERF_DATABASE_URL: postgresql://manna_perf:synthetic-r2-rehearsal-only@127.0.0.1:55438/manna_perf_admin
+jobs:
+  writer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: manna136-r2-writer
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-r2-rehearsal-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55438:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm immutable parent and adapter-only changes
+        run: |
+          test "$(git rev-parse HEAD^)" = b980302c01dd6e0321225b64df19b61a6ac8d81b
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/phase-2a6-r2-rehearsal.yml scripts/performance/r2-rehearsal.mjs | sort)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --check scripts/performance/r2-rehearsal.mjs
+      - run: mkdir -p "$RUNNER_TEMP/r2-evidence"
+      - name: Run writer with environment-scoped credentials
+        env:
+          MANNA_REHEARSAL_S3_ENDPOINT: ${{ secrets.MANNA_REHEARSAL_S3_ENDPOINT }}
+          MANNA_REHEARSAL_S3_BUCKET: ${{ secrets.MANNA_REHEARSAL_S3_BUCKET }}
+          MANNA_REHEARSAL_S3_ACCESS_KEY_ID: ${{ secrets.MANNA_REHEARSAL_S3_ACCESS_KEY_ID }}
+          MANNA_REHEARSAL_S3_SECRET_ACCESS_KEY: ${{ secrets.MANNA_REHEARSAL_S3_SECRET_ACCESS_KEY }}
+          MANNA_REHEARSAL_KEY_A: ${{ secrets.MANNA_REHEARSAL_KEY_A }}
+          MANNA_REHEARSAL_KEY_B: ${{ secrets.MANNA_REHEARSAL_KEY_B }}
+        run: node scripts/performance/r2-rehearsal.mjs writer "$RUNNER_TEMP/r2-evidence/writer.json" 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r2-writer-synthetic-manifest
+          path: ${{ runner.temp }}/r2-evidence/writer.json
+          retention-days: 14
+          if-no-files-found: error
+  reader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: manna136-r2-reader
+    needs: writer
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-r2-rehearsal-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55438:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm immutable parent and adapter-only changes
+        run: |
+          test "$(git rev-parse HEAD^)" = b980302c01dd6e0321225b64df19b61a6ac8d81b
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/phase-2a6-r2-rehearsal.yml scripts/performance/r2-rehearsal.mjs | sort)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --check scripts/performance/r2-rehearsal.mjs
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: r2-writer-synthetic-manifest
+          path: ${{ runner.temp }}/r2-evidence
+      - name: Run reader with environment-scoped credentials
+        env:
+          MANNA_REHEARSAL_S3_ENDPOINT: ${{ secrets.MANNA_REHEARSAL_S3_ENDPOINT }}
+          MANNA_REHEARSAL_S3_BUCKET: ${{ secrets.MANNA_REHEARSAL_S3_BUCKET }}
+          MANNA_REHEARSAL_S3_ACCESS_KEY_ID: ${{ secrets.MANNA_REHEARSAL_S3_ACCESS_KEY_ID }}
+          MANNA_REHEARSAL_S3_SECRET_ACCESS_KEY: ${{ secrets.MANNA_REHEARSAL_S3_SECRET_ACCESS_KEY }}
+          MANNA_REHEARSAL_KEY_A: ${{ secrets.MANNA_REHEARSAL_KEY_A }}
+          MANNA_REHEARSAL_KEY_B: ${{ secrets.MANNA_REHEARSAL_KEY_B }}
+        run: node scripts/performance/r2-rehearsal.mjs reader "$RUNNER_TEMP/r2-evidence/writer.json" "$RUNNER_TEMP/r2-evidence/reader.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r2-reader-synthetic-evidence
+          path: ${{ runner.temp }}/r2-evidence/reader.json
+          retention-days: 14
+          if-no-files-found: error
