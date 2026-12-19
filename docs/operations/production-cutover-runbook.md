@@ -1,10 +1,10 @@
 # Manna POS · Cutover dan rollback produksi
-18 Desember 2026 · **NO-GO** · Dilarang menjalankan langkah produksi sebelum persetujuan eksekusi final.
+19 Desember 2026 · **NO-GO** · Dilarang menjalankan langkah produksi sebelum persetujuan eksekusi final.
 
 ## Syarat buka jendela
 
-- Periksa [laporan](../performance/phase-2a6-owner.md) dan [manifest](phase-2a6-release.json). Semua pemeriksaan wajib harus lulus termasuk uji managed, UAT fisik, RPO/RTO, kunci dan satu shift. Catat nama operator, pemeriksa independen dan Owner yang berwenang membuka layanan.
-- Pastikan SHA main dan PR #130–#135 sesuai snapshot. Periksa perubahan setelah kandidat e2ba9eb. Jangan memakai image buatan ulang dari tip dokumentasi. Verifikasi checksum ZIP dengan [skrip](verify-release.sh), kedua image dan digest registry yang benar-benar dapat ditarik dari Render. Hentikan jika ada perbedaan atau digest registry belum tercatat.
+- Periksa [laporan](../performance/phase-2a6-owner.md) dan [manifest](phase-2a6-release.json). Semua pemeriksaan wajib harus lulus termasuk uji managed, UAT fisik, RPO/RTO, kunci dan continuous soak sesuai deviasi Owner (2 jam + monitoring intensif 7 hari). Catat nama operator, pemeriksa independen dan Owner yang berwenang membuka layanan.
+- Pastikan SHA main dan PR #130–#135 sesuai snapshot. Periksa perubahan setelah kandidat eksekutabel b980302c; head dokumentasi tidak mengganti digest kandidat. Jangan memakai image buatan ulang dari tip dokumentasi. Verifikasi checksum ZIP dengan [skrip](verify-release.sh), kedua image dan digest registry yang benar-benar dapat ditarik dari Render. Hentikan jika ada perbedaan atau digest registry belum tercatat.
 - Setelah izin eksplisit, periksa jadwal, anggaran, batas sumber daya dan kapasitas pemulihan sesuai catatan privat Owner.
 - Setelah persetujuan perubahan, tahan Auto Deploy, pastikan antrean deploy kosong, integrasikan berurutan dari #130 melalui #136 dan cocokkan pohon runtime dengan kandidat. Tolak build perantara. Pastikan maintenance mencakup semua instance dan klien lama.
 - Jalankan dahulu seluruh prosedur pada staging managed dengan role dan target terpisah sesuai [konfigurasi operator](phase-2a6-accelerated-release.md#managed-operator-staging-gate). Gunakan endpoint yang lolos verifikasi CA dan nama host. Hak CREATEROLE pada login bawaan tidak cocok untuk operator. Rahasia hanya tersedia pada proses yang memerlukannya.
@@ -30,5 +30,7 @@ Bila fase tidak pasti, periksa status sebelum tindakan berikutnya dan jangan kem
 | CUTOVER_COMPLETE sebelum reopen | Tutup admission dan hentikan penulis. Hanya jika mode split masih fenced, split_writes nol dan guard mengizinkan, gunakan `rollback-no-writes`. Verifikasi before-image, layout dan seluruh ACK sebelum membuka legacy dengan persetujuan. Bila guard menolak, ikuti baris berikutnya. |
 | COMPLETED atau RECOVERY_FENCED, termasuk ketika split_writes nol | Sesudah reopen, jangan menjalankan rollback-no-writes. Pertahankan database split yang sama. Gunakan `admission closed` dan `fence-recovery`, periksa status, pasang fallback c7c8fc4 yang sudah dipin. Setelah memastikan aman, lakukan `reopen`, `admission validation`, cocokkan semua ACK dan minta persetujuan sebelum `admission open`. Binary main lama tidak mendukung layout ini. |
 | Database hilang atau korup | Ikuti [prosedur DR](disaster-recovery-plan.md). Pulihkan ke target berbeda, validasi identitas dan role baru, hitung gap serta rekonsiliasi. Bila ada transaksi yang belum terjelaskan, pertahankan maintenance. |
+
+**Checkpoint hosted terkini:** cutover dan validasi privat lulus, corrected soak lulus. Operator berhenti pada assertion setelah fence-recovery; status persisten dan penghitung ACK harus diperiksa read-only sebelum melanjutkan fallback pada DB split yang sama. Jangan mengulangi migrasi, melonggarkan guard atau menganggap nol split_writes sebagai bukti tidak ada transaksi setelah reopen. RPO/RTO masing-masing ≤60 menit perlu pembuktian pada target terpisah. Owner belum mengotorisasi langkah produksi.
 
 Jangan menghapus jurnal, snapshot, kunci lama atau before-image hingga ada dua arsip independen yang telah diuji, restore baru, siklus operasional stabil, ketentuan retensi dan persetujuan cleanup produksi yang terpisah.

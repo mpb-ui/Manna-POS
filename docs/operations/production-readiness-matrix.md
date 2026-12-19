@@ -5,18 +5,17 @@
 | Check | Result |
 | --- | --- |
 | [Physical devices](manna-pos-device-acceptance.md) | PASS by Owner on 18 December 2026 WITA. Repeat only for directly affected device behavior. |
-| Automated regression and isolated rehearsal | Corrected candidate targeted and isolated integration CI PASS; offline cutover/fallback PASS; macOS WebKit cancelled job rerun PASS, Windows Chromium PASS |
-| Image verification | Corrected candidate and fallback exact GHCR and Render immutable digest identity PASS (lockfile matched); no POS or database runtime in identity check |
-| Continuous 2-hour Render validation | Completed duration; **FAIL** final retail stock reconciliation. Prior image only. Corrected-candidate soak not started; requires fresh isolated target and preflight. [Owner deviation](phase-2a6-render.md) supersedes the historical 10-hour gate. No 10-hour PASS |
-| Retail/production stock blocker | Duplicate fixture productId and conflicting runtime resolution reproduced; stock fix targeted and integration regression PASS. Hosted data confirmation and corrected candidate requalification pending. |
-| First seven days | Planned after separately approved cutover |
-| Recovery data reconciliation | PASS on the isolated copy |
-| Service recovery objectives | Open |
-| Managed cutover and fallback | Cutover/private verification PASS on prior candidate; guarded fallback not reached and remains open |
-| Independent key custody and rotation | Open |
-| Release approval | Pending separate Owner decision |
+| Automated regression and isolated rehearsal | Corrected candidate targeted retail, synthetic Scan and Buku Nota NCR, integration CI and offline cutover/fallback PASS. macOS WebKit cancelled job rerun PASS, Windows Chromium PASS. |
+| Image verification | Exact corrected candidate and fallback GHCR and Render immutable digest identity PASS. |
+| Continuous corrected 2-hour Render validation | PASS — one continuous 7,200.001s mixed workload, all slots, zero request errors, financial, permission and manual/retail inventory reconciliation PASS. The earlier failed retail soak remains FAIL on the earlier image; the Owner's [duration deviation](phase-2a6-render.md) is not a ten-hour PASS. |
+| Resource review | PASS for sampled app and PostgreSQL memory limits; no OOM or unexpected restart. Review separate provider CPU and DB connections and three process-heap windows in private evidence. Two hours cannot exclude slower leaks. |
+| Latency review | OPEN — corrected endpoint p50/p95/p99 evaluated privately. Report, Suggestions, Payment, PIC and Status require review; no numeric hard latency SLO in existing acceptance criteria. No invented PASS. |
+| First seven days | Planned after separately approved cutover. |
+| Recovery data reconciliation | PASS on prior isolated copy; not service recovery timing. |
+| Service-level RPO/RTO | OPEN — Owner-approved maximum 60 minutes each; separate managed recovery target plus reconciled ACKs and private application readiness not yet proven. |
+| Managed cutover/fallback | Strict TLS, cutover and private validation PASS on corrected candidate. Hosted same-database fallback BLOCKED after mixed workload: fence assertion stopped operator before confirmed fallback admission/ACK reconciliation. Do not reopen or roll back to legacy without verified persisted state. |
+| Independent key custody/rotation/restore | BLOCKED — fresh prospective A/B rehearsal authorized, separate writer/reader credentials and independent retention pending. No historical archive recovery claim. |
+| Staging cleanup | External ACL empty verified; workers suspended; retain required staging DB sources for fallback and recovery. |
+| Release approval | Pending separate Owner decision. |
 
-Apply the duration and hosting changes above to the [acceptance criteria](https://github.com/mpb-ui/Manna-POS/blob/d3ff2e7dd9471e5cd50d8dc69843c494320093ac/docs/operations/production-readiness-matrix.md#required-checks-before-sign-off) and [runbook](production-cutover-runbook.md). For the physical device step, use the Owner confirmation above.
-
-
-The prior result must not be reclassified as PASS. The source change affects inventory mutation and readiness. Corrected fixture linkage regression, integration CI and pinned GHCR image verification have passed. Render identity check has passed. Require corrected-candidate mixed workload requalification before approval. Preserve evidence not affected by the changes; do not repeat physical device UAT. The R2 old-key location is unresolved; a fresh isolated pair and new archive may demonstrate rotation prospectively, not restore of historical archives.
+Apply the duration and hosting changes to the [existing acceptance criteria](https://github.com/mpb-ui/Manna-POS/blob/d3ff2e7dd9471e5cd50d8dc69843c494320093ac/docs/operations/production-readiness-matrix.md#required-checks-before-sign-off), and follow the [cutover and rollback runbook](production-cutover-runbook.md). Retain still-valid evidence; do not rerun the soak or physical UAT unless the candidate changes in an impacting way. Do not merge or change production before all blocking gates pass and Owner approval.
