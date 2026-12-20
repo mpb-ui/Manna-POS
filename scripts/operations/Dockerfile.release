@@ -1,0 +1,11 @@
+ARG NODE_BASE
+FROM $NODE_BASE
+ARG MANNA_COMMIT
+LABEL org.opencontainers.image.revision=$MANNA_COMMIT
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+COPY . .
+USER node
+ENV NODE_ENV=production
+CMD ["sh", "-c", "test -n \"$DATABASE_URL\" && exec node server.js"]

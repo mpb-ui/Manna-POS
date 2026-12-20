@@ -12,6 +12,7 @@ import { grossUpQuote } from '../../public/order-tax.js';
 import { seedReportsDashboard } from '../../test/helpers/reports-dashboard-fixtures.js';
 import { logoA4, wholesaleTiers, xxlMixed, shortId, longId } from '../../test/helpers/dtf-wholesale-fixture.js';
 import { guardIsolated, args, integer } from './support.js';
+import { cloneFixtureRetail, assertFixtureStockLinks } from './fixture-stock.js';
 
 const reference = Date.parse('2026-12-07T04:00:00Z');
 const day = 86_400_000;
@@ -108,12 +109,9 @@ function expandCatalog(state, options) {
   const start = state.products.length;
   for (let index = start; index < options.products; index += 1) {
     const suffix = String(index).padStart(5, '0');
-    state.products.push({
-      ...pen, id: 'perf-product-' + suffix, name: 'Produk Simulasi Alat Tulis ' + suffix,
-      sku: 'PERF-PRD-' + suffix, retailStockSku: 'PERF-PRD-' + suffix, barcode: '',
-      active: true, featured: false
-    });
-    state.inventory.push({ ...penStock, sku: 'PERF-PRD-' + suffix, productName: 'Produk Simulasi ' + suffix });
+    const { product, inventory } = cloneFixtureRetail(pen, penStock, suffix);
+    state.products.push(product);
+    state.inventory.push(inventory);
   }
   const retailers = state.products.filter(product => product.active !== false &&
     product.retailStockSku && !product.materialVariants?.length && !product.sizeVariants?.length &&
@@ -241,6 +239,7 @@ export async function generateFixtures(options = {}, fromState) {
     state = await store.read();
   }
   const mappings = expandCatalog(state, config);
+  assertFixtureStockLinks(state);
   state.users = createUsers();
   state.employees = state.employees.map((employee, index) => ({
     ...employee, name: 'Karyawan Simulasi ' + (index + 1),
@@ -268,3 +267,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   await writeFile(options.output, JSON.stringify(fixture), { flag: 'wx', mode: 0o600 });
   console.log(JSON.stringify(fixture.counts));
 }
+

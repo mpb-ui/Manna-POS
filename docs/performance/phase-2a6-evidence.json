@@ -1,0 +1,3896 @@
+{
+  "parent": "c9c32f04b1e71c3543d67a6441311f9c821fdf95",
+  "publishedTrial": "6727b857735cf45f852ba9761c59a2fa64b099db",
+  "testedRehearsalCommit": "78576a4b041df71c447dd722eb8db19f9961f731",
+  "lockfileSha256": "a028253cf895fdcbac9c8a11834942d6eb1ef3ec3809f5951cfbaa2629853d61",
+  "integrationSimulation": {
+    "main": "737e37de3d43af0f900a921d0a8160cd848422aa",
+    "mergeBase": "737e37de3d43af0f900a921d0a8160cd848422aa",
+    "gitMergeTree": "12a8971819ab7e3e18a02b087d1808aa3d0a2c44"
+  },
+  "rehearsals": {
+    "controlled-10k": {
+      "measuredAt": "2026-12-13T11:58:08.794Z",
+      "commit": "78576a4b041df71c447dd722eb8db19f9961f731",
+      "workingTreeChanged": true,
+      "node": "v26.15.0",
+      "profile": {
+        "applicationEnforced": false,
+        "postgresEnforced": false,
+        "operatorEnforced": false
+      },
+      "conditions": {
+        "legacyWrites": true,
+        "hardDiskLimit": false,
+        "archive": "separate local directory"
+      },
+      "state": "Passed",
+      "fixture": {
+        "config": {
+          "orders": 10000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 10096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 1429,
+          "movements": 9803,
+          "audit": 10088,
+          "payments": 11025
+        },
+        "postgres": "18.7"
+      },
+      "timings": [
+        {
+          "name": "prepare-roles",
+          "ms": 26,
+          "status": "Passed"
+        },
+        {
+          "name": "legacy-checkout-and-payment",
+          "ms": 5911,
+          "status": "Passed"
+        },
+        {
+          "name": "close-public-admission",
+          "ms": 12,
+          "status": "Passed"
+        },
+        {
+          "name": "fenced-legacy-recovery-point",
+          "ms": 4511,
+          "status": "Passed"
+        },
+        {
+          "name": "preflight",
+          "ms": 3427,
+          "status": "Passed"
+        },
+        {
+          "name": "install",
+          "ms": 2905,
+          "status": "Passed"
+        },
+        {
+          "name": "snapshot",
+          "ms": 4247,
+          "status": "Passed"
+        },
+        {
+          "name": "backfill",
+          "ms": 1240,
+          "status": "Passed"
+        },
+        {
+          "name": "replay",
+          "ms": 9,
+          "status": "Passed"
+        },
+        {
+          "name": "fence",
+          "ms": 7,
+          "status": "Passed"
+        },
+        {
+          "name": "cutover",
+          "ms": 7304,
+          "status": "Passed"
+        },
+        {
+          "name": "split-database-reopen",
+          "ms": 505,
+          "status": "Passed"
+        },
+        {
+          "name": "private-validation",
+          "ms": 297,
+          "status": "Passed"
+        },
+        {
+          "name": "reopen-public-admission",
+          "ms": 8,
+          "status": "Passed"
+        },
+        {
+          "name": "first-public-payment",
+          "ms": 207,
+          "status": "Passed"
+        },
+        {
+          "name": "mixed-workload",
+          "ms": 43172,
+          "status": "Passed"
+        },
+        {
+          "name": "backup-v2",
+          "ms": 2976,
+          "status": "Passed"
+        },
+        {
+          "name": "restore-v2",
+          "ms": 5193,
+          "status": "Passed"
+        }
+      ],
+      "interruption": {
+        "fenceToFirstPublicPaidMs": 25923,
+        "lastLegacyAckToFirstPublicPaidMs": 25923
+      },
+      "legacyRecovery": {
+        "orders": 10097,
+        "logicalBytes": 35550376,
+        "verified": true
+      },
+      "migration": {
+        "batches": 43,
+        "snapshot": {
+          "watermark": "0",
+          "records": "21970",
+          "bytes": "35519253"
+        },
+        "reconciliation": {
+          "domains": [
+            {
+              "domain": "activities",
+              "records": 3,
+              "bytes": "867"
+            },
+            {
+              "domain": "app_data_revisions",
+              "records": 1,
+              "bytes": "12984"
+            },
+            {
+              "domain": "auditLogs",
+              "records": 2000,
+              "bytes": "399557"
+            },
+            {
+              "domain": "cashReceipts",
+              "records": 3,
+              "bytes": "950"
+            },
+            {
+              "domain": "core",
+              "records": 38,
+              "bytes": "721165"
+            },
+            {
+              "domain": "customerOperations",
+              "records": 1,
+              "bytes": "268"
+            },
+            {
+              "domain": "goodsReturns",
+              "records": 1,
+              "bytes": "452"
+            },
+            {
+              "domain": "orders",
+              "records": 10097,
+              "bytes": "31162261"
+            },
+            {
+              "domain": "pos_product_barcodes",
+              "records": 20,
+              "bytes": "2412"
+            },
+            {
+              "domain": "pos_security",
+              "records": 1,
+              "bytes": "475"
+            },
+            {
+              "domain": "pos_security_events",
+              "records": 1,
+              "bytes": "273"
+            },
+            {
+              "domain": "stockMovements",
+              "records": 9804,
+              "bytes": "3217589"
+            }
+          ],
+          "financial": {
+            "invoices": "9171911053",
+            "paid": "8717708411",
+            "outstanding": "454202642",
+            "receipts": "-28564"
+          },
+          "semantic": {
+            "depositAccounts": 0,
+            "depositNet": "0",
+            "depositDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+            "stockDigest": "05d7f381be9b31c7dad33ccdfe0596d32575214b98a1e84a88297b8a3bec4c30",
+            "ordersWithConfirmedPaymentAndUncommittedStock": 96
+          }
+        }
+      },
+      "archive": {
+        "bytes": 38215288,
+        "rows": 22042,
+        "segments": 37
+      },
+      "recovery": {
+        "destinationVerified": true,
+        "unrecoveredOrders": 1,
+        "unrecoveredPayments": 1,
+        "elapsedFromVerifiedArchiveToAcknowledgementMs": 187
+      },
+      "fallback": {
+        "ordersVerified": 2,
+        "distinctBuild": false
+      },
+      "runtimes": [
+        {
+          "mode": "legacy",
+          "access": "public",
+          "bootMs": 695
+        },
+        {
+          "mode": "split",
+          "access": "public",
+          "bootMs": 429
+        },
+        {
+          "mode": "split",
+          "access": "validation",
+          "bootMs": 424
+        },
+        {
+          "mode": "split",
+          "access": "validation",
+          "bootMs": 341
+        },
+        {
+          "mode": "split",
+          "access": "validation",
+          "bootMs": 339
+        }
+      ],
+      "physicalSamplePeaksBytes": {
+        "pgDisk": 477995008,
+        "walDisk": 218103808,
+        "tempDisk": 83419136,
+        "archiveDisk": 40718336,
+        "appRss": 416747520,
+        "operatorRss": 854028288
+      },
+      "mixed": {
+        "seconds": 36,
+        "stats": {
+          "elapsedMs": 36000,
+          "requestsPerSecond": 1.5,
+          "successfulRequestsPerSecond": 1.5,
+          "operations": {
+            "all": {
+              "attempted": 54,
+              "succeeded": 54,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 54,
+                  "min": 10.427,
+                  "p50": 74.668,
+                  "p95": 379.521,
+                  "p99": null,
+                  "max": 1343.77
+                },
+                "responseBytes": {
+                  "n": 54,
+                  "min": 11,
+                  "p50": 1630,
+                  "p95": 604417,
+                  "p99": null,
+                  "max": 605280
+                },
+                "queueMs": {
+                  "n": 54,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": 6,
+                  "p99": null,
+                  "max": 18
+                }
+              },
+              "spans": {}
+            },
+            "cart": {
+              "attempted": 12,
+              "succeeded": 12,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 12,
+                  "min": 12.457,
+                  "p50": 37.173,
+                  "p95": null,
+                  "p99": null,
+                  "max": 100.304
+                },
+                "responseBytes": {
+                  "n": 12,
+                  "min": 1481,
+                  "p50": 1482,
+                  "p95": null,
+                  "p99": null,
+                  "max": 7061
+                },
+                "queueMs": {
+                  "n": 12,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 6
+                }
+              },
+              "spans": {}
+            },
+            "checkout-quote": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 10.427,
+                  "p50": 10.427,
+                  "p95": null,
+                  "p99": null,
+                  "max": 10.448
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 1481,
+                  "p50": 1481,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1481
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1
+                }
+              },
+              "spans": {}
+            },
+            "order-create": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 102.941,
+                  "p50": 102.941,
+                  "p95": null,
+                  "p99": null,
+                  "max": 114.189
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 2343,
+                  "p50": 2343,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2343
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "cart-edit": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 31.019,
+                  "p50": 31.019,
+                  "p95": null,
+                  "p99": null,
+                  "max": 38.324
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 1484,
+                  "p50": 1484,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1484
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "order-edit": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 97.515,
+                  "p50": 97.515,
+                  "p95": null,
+                  "p99": null,
+                  "max": 99.079
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 2624,
+                  "p50": 2624,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2625
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "payment": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 92.544,
+                  "p50": 92.544,
+                  "p95": null,
+                  "p99": null,
+                  "max": 110.868
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 3832,
+                  "p50": 3832,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3833
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "goods-return": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 95.969,
+                  "p50": 95.969,
+                  "p95": null,
+                  "p99": null,
+                  "max": 98.555
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 543,
+                  "p50": 543,
+                  "p95": null,
+                  "p99": null,
+                  "max": 543
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "bootstrap": {
+              "attempted": 6,
+              "succeeded": 6,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 6,
+                  "min": 58.03,
+                  "p50": 61.375,
+                  "p95": null,
+                  "p99": null,
+                  "max": 98.225
+                },
+                "responseBytes": {
+                  "n": 6,
+                  "min": 602870,
+                  "p50": 603732,
+                  "p95": null,
+                  "p99": null,
+                  "max": 605280
+                },
+                "queueMs": {
+                  "n": 6,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 10
+                }
+              },
+              "spans": {}
+            },
+            "project-status": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 91.695,
+                  "p50": 91.695,
+                  "p95": null,
+                  "p99": null,
+                  "max": 94.014
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 1012,
+                  "p50": 1012,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1012
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1
+                }
+              },
+              "spans": {}
+            },
+            "pic": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 94.229,
+                  "p50": 94.229,
+                  "p95": null,
+                  "p99": null,
+                  "max": 119.996
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 2971,
+                  "p50": 2971,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3119
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1
+                }
+              },
+              "spans": {}
+            },
+            "stock": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 74.668,
+                  "p50": 74.668,
+                  "p95": null,
+                  "p99": null,
+                  "max": 82.7
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 835,
+                  "p50": 835,
+                  "p95": null,
+                  "p99": null,
+                  "max": 835
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 1,
+                  "p50": 1,
+                  "p95": null,
+                  "p99": null,
+                  "max": 18
+                }
+              },
+              "spans": {}
+            },
+            "login": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 106.619,
+                  "p50": 106.619,
+                  "p95": null,
+                  "p99": null,
+                  "max": 106.619
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 1104,
+                  "p50": 1104,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1104
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 1,
+                  "p50": 1,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1
+                }
+              },
+              "spans": {}
+            },
+            "customer": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 31.437,
+                  "p50": 31.437,
+                  "p95": null,
+                  "p99": null,
+                  "max": 31.437
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 2824,
+                  "p50": 2824,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2824
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "invoice-lookup": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 27.733,
+                  "p50": 27.733,
+                  "p95": null,
+                  "p99": null,
+                  "max": 27.733
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 2572,
+                  "p50": 2572,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2572
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "customer-suggestions": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 379.521,
+                  "p50": 379.521,
+                  "p95": null,
+                  "p99": null,
+                  "max": 379.521
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 2314,
+                  "p50": 2314,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2314
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "report": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 783.726,
+                  "p50": 783.726,
+                  "p95": null,
+                  "p99": null,
+                  "max": 783.726
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 180023,
+                  "p50": 180023,
+                  "p95": null,
+                  "p99": null,
+                  "max": 180023
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "deposit": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 149.509,
+                  "p50": 149.509,
+                  "p95": null,
+                  "p99": null,
+                  "max": 149.509
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 549,
+                  "p50": 549,
+                  "p95": null,
+                  "p99": null,
+                  "max": 549
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "new-customer-review": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 51.048,
+                  "p50": 51.048,
+                  "p95": null,
+                  "p99": null,
+                  "max": 51.048
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 11,
+                  "p50": 11,
+                  "p95": null,
+                  "p99": null,
+                  "max": 11
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "order-create-po": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 156.952,
+                  "p50": 156.952,
+                  "p95": null,
+                  "p99": null,
+                  "max": 156.952
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 3969,
+                  "p50": 3969,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3969
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "payment-po": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 137.112,
+                  "p50": 137.112,
+                  "p95": null,
+                  "p99": null,
+                  "max": 137.112
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 4530,
+                  "p50": 4530,
+                  "p95": null,
+                  "p99": null,
+                  "max": 4530
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "payment-tax": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 126.147,
+                  "p50": 126.147,
+                  "p95": null,
+                  "p99": null,
+                  "max": 126.147
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 5604,
+                  "p50": 5604,
+                  "p95": null,
+                  "p99": null,
+                  "max": 5604
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "cancellation-request": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 94.975,
+                  "p50": 94.975,
+                  "p95": null,
+                  "p99": null,
+                  "max": 94.975
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 605,
+                  "p50": 605,
+                  "p95": null,
+                  "p99": null,
+                  "max": 605
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "cancellation-decision": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 124.649,
+                  "p50": 124.649,
+                  "p95": null,
+                  "p99": null,
+                  "max": 124.649
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 1023,
+                  "p50": 1023,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1023
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "deposit-refund": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 53.127,
+                  "p50": 53.127,
+                  "p95": null,
+                  "p99": null,
+                  "max": 53.127
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 549,
+                  "p50": 549,
+                  "p95": null,
+                  "p99": null,
+                  "max": 549
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "master-edit": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 140.878,
+                  "p50": 140.878,
+                  "p95": null,
+                  "p99": null,
+                  "max": 140.878
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 1271,
+                  "p50": 1271,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1271
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "post-commit-price": {
+              "attempted": 3,
+              "succeeded": 3,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 3,
+                  "min": 39.659,
+                  "p50": 39.7,
+                  "p95": null,
+                  "p99": null,
+                  "max": 46.939
+                },
+                "responseBytes": {
+                  "n": 3,
+                  "min": 1630,
+                  "p50": 1630,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1630
+                },
+                "queueMs": {
+                  "n": 3,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "backup": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 1343.77,
+                  "p50": 1343.77,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1343.77
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 388,
+                  "p50": 388,
+                  "p95": null,
+                  "p99": null,
+                  "max": 388
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            }
+          }
+        },
+        "missed": {
+          "checkout-quote": 0,
+          "order-create": 0,
+          "cart-edit": 0,
+          "order-edit": 0,
+          "payment": 0,
+          "goods-return": 0,
+          "project-status": 0,
+          "pic": 0,
+          "stock": 0,
+          "new-customer-review": 0,
+          "order-create-po": 0,
+          "payment-po": 0,
+          "payment-tax": 0,
+          "cancellation-request": 0,
+          "cancellation-decision": 0,
+          "deposit-refund": 0
+        },
+        "failures": [],
+        "assertions": {
+          "permissionDenied": true,
+          "orders": {
+            "created": 2,
+            "paid": 2,
+            "reconciled": true
+          },
+          "cash": true,
+          "invoiceUnique": true,
+          "deposit": true,
+          "stock": {
+            "manual": true,
+            "retail": true
+          }
+        }
+      }
+    },
+    "controlled-1k": {
+      "measuredAt": "2026-12-13T11:56:36.614Z",
+      "commit": "78576a4b041df71c447dd722eb8db19f9961f731",
+      "workingTreeChanged": false,
+      "node": "v26.15.0",
+      "profile": {
+        "applicationEnforced": false,
+        "postgresEnforced": false,
+        "operatorEnforced": false
+      },
+      "conditions": {
+        "legacyWrites": true,
+        "hardDiskLimit": false,
+        "archive": "separate local directory"
+      },
+      "state": "Passed",
+      "fixture": {
+        "config": {
+          "orders": 1000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 1096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 143,
+          "movements": 973,
+          "audit": 1088,
+          "payments": 1197
+        },
+        "postgres": "18.7"
+      },
+      "timings": [
+        {
+          "name": "prepare-roles",
+          "ms": 24,
+          "status": "Passed"
+        },
+        {
+          "name": "legacy-checkout-and-payment",
+          "ms": 963,
+          "status": "Passed"
+        },
+        {
+          "name": "close-public-admission",
+          "ms": 11,
+          "status": "Passed"
+        },
+        {
+          "name": "fenced-legacy-recovery-point",
+          "ms": 722,
+          "status": "Passed"
+        },
+        {
+          "name": "preflight",
+          "ms": 393,
+          "status": "Passed"
+        },
+        {
+          "name": "install",
+          "ms": 311,
+          "status": "Passed"
+        },
+        {
+          "name": "snapshot",
+          "ms": 405,
+          "status": "Passed"
+        },
+        {
+          "name": "backfill",
+          "ms": 125,
+          "status": "Passed"
+        },
+        {
+          "name": "replay",
+          "ms": 8,
+          "status": "Passed"
+        },
+        {
+          "name": "fence",
+          "ms": 7,
+          "status": "Passed"
+        },
+        {
+          "name": "cutover",
+          "ms": 749,
+          "status": "Passed"
+        },
+        {
+          "name": "split-database-reopen",
+          "ms": 137,
+          "status": "Passed"
+        },
+        {
+          "name": "private-validation",
+          "ms": 159,
+          "status": "Passed"
+        },
+        {
+          "name": "reopen-public-admission",
+          "ms": 8,
+          "status": "Passed"
+        },
+        {
+          "name": "first-public-payment",
+          "ms": 144,
+          "status": "Passed"
+        },
+        {
+          "name": "backup-v2",
+          "ms": 361,
+          "status": "Passed"
+        },
+        {
+          "name": "restore-v2",
+          "ms": 643,
+          "status": "Passed"
+        }
+      ],
+      "interruption": {
+        "fenceToFirstPublicPaidMs": 4165,
+        "lastLegacyAckToFirstPublicPaidMs": 4165
+      },
+      "legacyRecovery": {
+        "orders": 1097,
+        "logicalBytes": 4392171,
+        "verified": true
+      },
+      "migration": {
+        "batches": 7,
+        "snapshot": {
+          "watermark": "0",
+          "records": "3230",
+          "bytes": "4398528"
+        },
+        "reconciliation": {
+          "domains": [
+            {
+              "domain": "activities",
+              "records": 3,
+              "bytes": "864"
+            },
+            {
+              "domain": "app_data_revisions",
+              "records": 1,
+              "bytes": "12984"
+            },
+            {
+              "domain": "auditLogs",
+              "records": 1090,
+              "bytes": "216077"
+            },
+            {
+              "domain": "cashReceipts",
+              "records": 3,
+              "bytes": "949"
+            },
+            {
+              "domain": "core",
+              "records": 38,
+              "bytes": "501685"
+            },
+            {
+              "domain": "customerOperations",
+              "records": 1,
+              "bytes": "268"
+            },
+            {
+              "domain": "goodsReturns",
+              "records": 1,
+              "bytes": "452"
+            },
+            {
+              "domain": "orders",
+              "records": 1097,
+              "bytes": "3344923"
+            },
+            {
+              "domain": "pos_product_barcodes",
+              "records": 20,
+              "bytes": "2412"
+            },
+            {
+              "domain": "pos_security",
+              "records": 1,
+              "bytes": "475"
+            },
+            {
+              "domain": "pos_security_events",
+              "records": 1,
+              "bytes": "273"
+            },
+            {
+              "domain": "stockMovements",
+              "records": 974,
+              "bytes": "317166"
+            }
+          ],
+          "financial": {
+            "invoices": "2114069979",
+            "paid": "2067050066",
+            "outstanding": "47019913",
+            "receipts": "-28564"
+          },
+          "semantic": {
+            "depositAccounts": 0,
+            "depositNet": "0",
+            "depositDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+            "stockDigest": "4531b137fa07bc06cc9a680bd28789b0dad897e67a00c44a58c43c8364370187",
+            "ordersWithConfirmedPaymentAndUncommittedStock": 96
+          }
+        }
+      },
+      "archive": {
+        "bytes": 4798337,
+        "rows": 3250,
+        "segments": 5
+      },
+      "recovery": {
+        "destinationVerified": true,
+        "unrecoveredOrders": 1,
+        "unrecoveredPayments": 1,
+        "elapsedFromVerifiedArchiveToAcknowledgementMs": 148
+      },
+      "fallback": {
+        "ordersVerified": 2,
+        "distinctBuild": false
+      },
+      "runtimes": [
+        {
+          "mode": "legacy",
+          "access": "public",
+          "bootMs": 445
+        },
+        {
+          "mode": "split",
+          "access": "public",
+          "bootMs": 338
+        },
+        {
+          "mode": "split",
+          "access": "validation",
+          "bootMs": 335
+        },
+        {
+          "mode": "split",
+          "access": "validation",
+          "bootMs": 334
+        },
+        {
+          "mode": "split",
+          "access": "validation",
+          "bootMs": 422
+        }
+      ],
+      "physicalSamplePeaksBytes": {
+        "pgDisk": 83705856,
+        "walDisk": 33554432,
+        "tempDisk": 0,
+        "archiveDisk": 5132288,
+        "appRss": 160595968,
+        "operatorRss": 291467264
+      },
+      "mixed": null
+    },
+    "controlled-25k": {
+      "measuredAt": "2026-12-13T11:59:50.358Z",
+      "commit": "78576a4b041df71c447dd722eb8db19f9961f731",
+      "workingTreeChanged": true,
+      "node": "v26.15.0",
+      "profile": {
+        "applicationEnforced": false,
+        "postgresEnforced": false,
+        "operatorEnforced": false
+      },
+      "conditions": {
+        "legacyWrites": false,
+        "hardDiskLimit": false,
+        "archive": "separate local directory"
+      },
+      "state": "Passed",
+      "fixture": {
+        "config": {
+          "orders": 25000,
+          "jobs": 96,
+          "materials": 100,
+          "products": 0,
+          "seed": 90127
+        },
+        "counts": {
+          "orders": 25096,
+          "jobs": 96,
+          "products": 280,
+          "materials": 100,
+          "inventory": 178,
+          "customers": 3572,
+          "movements": 24520,
+          "audit": 25088,
+          "payments": 27405
+        },
+        "postgres": "18.7"
+      },
+      "timings": [
+        {
+          "name": "prepare-roles",
+          "ms": 25,
+          "status": "Passed"
+        },
+        {
+          "name": "close-public-admission",
+          "ms": 1427,
+          "status": "Passed"
+        },
+        {
+          "name": "fenced-legacy-recovery-point",
+          "ms": 10778,
+          "status": "Passed"
+        },
+        {
+          "name": "preflight",
+          "ms": 7240,
+          "status": "Passed"
+        },
+        {
+          "name": "install",
+          "ms": 8430,
+          "status": "Passed"
+        },
+        {
+          "name": "snapshot",
+          "ms": 11615,
+          "status": "Passed"
+        },
+        {
+          "name": "backfill",
+          "ms": 3511,
+          "status": "Passed"
+        },
+        {
+          "name": "replay",
+          "ms": 8,
+          "status": "Passed"
+        },
+        {
+          "name": "fence",
+          "ms": 9,
+          "status": "Passed"
+        },
+        {
+          "name": "cutover",
+          "ms": 19173,
+          "status": "Passed"
+        },
+        {
+          "name": "split-database-reopen",
+          "ms": 1162,
+          "status": "Passed"
+        },
+        {
+          "name": "private-validation",
+          "ms": 338,
+          "status": "Passed"
+        },
+        {
+          "name": "reopen-public-admission",
+          "ms": 10,
+          "status": "Passed"
+        },
+        {
+          "name": "first-public-payment",
+          "ms": 301,
+          "status": "Passed"
+        },
+        {
+          "name": "backup-v2",
+          "ms": 6678,
+          "status": "Passed"
+        },
+        {
+          "name": "restore-v2",
+          "ms": 12993,
+          "status": "Passed"
+        }
+      ],
+      "interruption": {
+        "fenceToFirstPublicPaidMs": 65045,
+        "lastLegacyAckToFirstPublicPaidMs": null
+      },
+      "legacyRecovery": {
+        "orders": 25096,
+        "logicalBytes": 91988759,
+        "verified": true
+      },
+      "migration": {
+        "batches": 147,
+        "snapshot": {
+          "watermark": "0",
+          "records": "74768",
+          "bytes": "91852036"
+        },
+        "reconciliation": {
+          "domains": [
+            {
+              "domain": "app_data_revisions",
+              "records": 1,
+              "bytes": "12984"
+            },
+            {
+              "domain": "auditLogs",
+              "records": 25088,
+              "bytes": "5045564"
+            },
+            {
+              "domain": "cashReceipts",
+              "records": 2,
+              "bytes": "394"
+            },
+            {
+              "domain": "core",
+              "records": 38,
+              "bytes": "1089761"
+            },
+            {
+              "domain": "goodsReturns",
+              "records": 1,
+              "bytes": "452"
+            },
+            {
+              "domain": "orders",
+              "records": 25096,
+              "bytes": "77605429"
+            },
+            {
+              "domain": "pos_product_barcodes",
+              "records": 20,
+              "bytes": "2412"
+            },
+            {
+              "domain": "pos_security",
+              "records": 1,
+              "bytes": "475"
+            },
+            {
+              "domain": "pos_security_events",
+              "records": 1,
+              "bytes": "273"
+            },
+            {
+              "domain": "stockMovements",
+              "records": 24520,
+              "bytes": "8094292"
+            }
+          ],
+          "financial": {
+            "invoices": "20935237696",
+            "paid": "19805016680",
+            "outstanding": "1130221016",
+            "receipts": "-37564"
+          },
+          "semantic": {
+            "depositAccounts": 0,
+            "depositNet": "0",
+            "depositDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+            "stockDigest": "87527a9a266a2b9b6eeeee2c99130b8a395415d25d03183dd21b9186d94f2bfa",
+            "ordersWithConfirmedPaymentAndUncommittedStock": 96
+          }
+        }
+      },
+      "archive": {
+        "bytes": 93436650,
+        "rows": 51696,
+        "segments": 90
+      },
+      "recovery": {
+        "destinationVerified": true,
+        "unrecoveredOrders": 1,
+        "unrecoveredPayments": 1,
+        "elapsedFromVerifiedArchiveToAcknowledgementMs": 300
+      },
+      "fallback": {
+        "ordersVerified": 2,
+        "distinctBuild": false
+      },
+      "runtimes": [
+        {
+          "mode": "legacy",
+          "access": "public",
+          "bootMs": 1068
+        },
+        {
+          "mode": "split",
+          "access": "public",
+          "bootMs": 371
+        },
+        {
+          "mode": "split",
+          "access": "validation",
+          "bootMs": 345
+        },
+        {
+          "mode": "split",
+          "access": "validation",
+          "bootMs": 350
+        },
+        {
+          "mode": "split",
+          "access": "validation",
+          "bootMs": 348
+        }
+      ],
+      "physicalSamplePeaksBytes": {
+        "pgDisk": 935292928,
+        "walDisk": 402653184,
+        "tempDisk": 206303232,
+        "archiveDisk": 99983360,
+        "appRss": 577921024,
+        "operatorRss": 1440772096
+      },
+      "mixed": null
+    }
+  },
+  "localTests": {
+    "tests": 668,
+    "pass": 609,
+    "fail": 0,
+    "skipped": 59,
+    "namedSkips": [
+      "Chromium POS rolls changed digits, retargets rapid cart changes and preserves checkout (0.708132ms) # SKIP",
+      "Chromium menguji pengajuan, badge, lock produksi, approval dan hasil di tiga sesi (0.994145ms) # SKIP",
+      "pengaturan menangani tiga kondisi izin dan tampilan counter 99+ di Chromium (0.141789ms) # SKIP",
+      "Approval identitas PostgreSQL menyimpan Rp100.000 sekali dan rollback pengaitan saat gagal (0.247465ms) # SKIP",
+      "approval PostgreSQL atomik dan indeks pulih setelah server baru (0.163901ms) # SKIP",
+      "Review pembatalan responsif, mempertahankan pilihan, dan retry transaksi hanya mengkredit sekali (0.541117ms) # SKIP",
+      "perangkat dan outbox PostgreSQL bertahan restart dengan retry terbatas, pencabutan dan deduplikasi (0.416693ms) # SKIP",
+      "Owner dan Kasir meninjau perubahan harga tanpa menghapus keranjang, mengulang polling, atau menimpa draft (0.607024ms) # SKIP",
+      "List dan Kanban menyinkronkan Antrian Design serta Layout tanpa reload (0.590149ms) # SKIP",
+      "Chromium mengelola bahan DTF di Master Data dan memisahkan dua produk di POS (0.90995ms) # SKIP",
+      "POS and server agree on package tiers, mixed XXL and separate products in desktop and mobile Chromium (0.924201ms) # SKIP",
+      "Harga grosir Finishing mengikuti tingkat tersimpan dan memakai tampilan harga Produk (0.612613ms) # SKIP",
+      "Master Data mengurutkan tiga tipe, pratinjau langsung, dan katalog Kasir mengikuti refresh (0.096192ms) # SKIP",
+      "katalog legacy menampilkan kedua record dan menyimpan kode dari versi saat form dibuka (0.050574ms) # SKIP",
+      "klik ganda Status Order membuka Detail yang sama tanpa mengganti pilihan dan filter (0.036774ms) # SKIP",
+      "Chromium menuntaskan Testing Mode, Stock Scan saldo aktual, dan Go-Live (0.661774ms) # SKIP",
+      "POS LF menampilkan roll, rotasi, area dan harga yang sama dengan kalkulasi server (0.818726ms) # SKIP",
+      "Lebar 80 px pada Sumber Bahan dan spinner native tetap mendukung bahan desimal (0.803414ms) # SKIP",
+      "pickup from List, Kanban and Status Order uses one per-item flow on desktop and mobile (0.919174ms) # SKIP",
+      "Validasi pembayaran melalui form native di Chromium (0.552594ms) # SKIP",
+      "Chromium Barcode POS: registrasi saat OFF, HID global, repricing, dialog, dan cetak A4/A3+ (0.67916ms) # SKIP",
+      "Informasi Produk covers POS configurations, scrolling, cart and catalog refresh (0.648025ms) # SKIP",
+      "Sidebar dan Searchbar sesuai Figma pada tujuh viewport dan mempertahankan navigasi, barcode, dan akses kategori (0.754751ms) # SKIP",
+      "POS anchors the committed cart row and retains one successful scan highlight through rapid work and checkout (0.596048ms) # SKIP",
+      "POS menyamakan Laminating HVS dan AP150 dari Master Data, serta menandai tarif grosir yang berlaku (4.553717ms) # SKIP",
+      "Outdoor dan Large Format menjaga pilihan kaidah khusus, jumlah manual, dan hasil ukuran (0.164683ms) # SKIP",
+      "Edit Pesanan memulihkan beberapa Laminating lama dan menjaga snapshot cetak hingga pengguna memilih pengganti (0.146096ms) # SKIP",
+      "Status Order mencetak Tanda Terima dengan ringkasan pembayaran aktual (1.133701ms) # SKIP",
+      "dimensi, tipografi, dan interaksi seluruh kartu POS konsisten pada enam viewport (0.754341ms) # SKIP",
+      "Informasi Produk dan POS mengikuti pilihan Design di desktop, mobile, dan sesi kasir lain (0.727862ms) # SKIP",
+      "Urutan Produk Terlaris tampil lintas sesi, pulih setelah promo WITA dan mempertahankan keranjang (0.721734ms) # SKIP",
+      "Owner mengurutkan kartu di desktop dan mobile, Kasir memuat ulang tanpa kehilangan Ringkasan Pesanan (0.091966ms) # SKIP",
+      "urutan A3 mengatur dropdown dan Sering Dipilih dengan anggota dan varian yang sama (0.102361ms) # SKIP",
+      "dua kartu dengan ID legacy yang sama tetap terlihat dan pengurutan ambigu ditolak (0.045617ms) # SKIP",
+      "Chromium menyimpan perubahan nama Varian Bahan dan membacanya kembali di Edit Produk serta POS (0.871033ms) # SKIP",
+      "Chromium memisahkan katalog A3 dan menyediakan finishing Bontak berdasarkan kategori (0.075912ms) # SKIP",
+      "Chromium menampilkan harga setiap pilihan produk satu tingkat dan mempertahankan harga Produk Satuan (0.083303ms) # SKIP",
+      "Grosir jumlah tetap satu baris dan mempertahankan angka ribuan serta perhitungan POS (0.672991ms) # SKIP",
+      "Salin rentang grosir mempertahankan jumlah dan harga terpisah untuk varian dan kombinasi (0.091985ms) # SKIP",
+      "Grosir m\u00b2 dan meter lari menjaga presisi desimal dan draft saat dasar berganti (0.086628ms) # SKIP",
+      "Project Management synchronizes three browser sessions with focused edits, recovery and per-item pickup (0.959353ms) # SKIP",
+      "Laporan memakai workspace responsif, label Pajak sebaris, dan header tetap sejajar saat scroll (0.941217ms) # SKIP",
+      "pilihan, pembatalan, DP, PO, filter, pagination dan izin Laporan terjaga (0.097283ms) # SKIP",
+      "baseline dan kandidat memiliki payload finansial, CSV, dan konten Print yang identik (0.079397ms) # SKIP",
+      "label eceran mendukung preset, ukuran desimal, validasi batch dan cetak skala fisik (0.894818ms) # SKIP",
+      "POS roll prices, sticky footer, cart edit and draft review agree with the API on desktop and mobile (0.277568ms) # SKIP",
+      "migration snapshot and journal resume after an isolated PostgreSQL restart (0.249027ms) # Requires the isolated PostgreSQL Docker service",
+      "split HTTP payment state and project synchronization recover after a PostgreSQL service restart (0.261786ms) # Requires the isolated PostgreSQL service in the split runtime workflow",
+      "POS Sticker A3+ memakai media tetap di desktop dan mobile serta memulihkan edit keranjang dan draft (0.779248ms) # SKIP",
+      "247 SKU terurut, filter dan scroll bertahan saat saldo serta pengaturan stok disimpan (1.094492ms) # SKIP",
+      "saldo awal mempertahankan pencarian, kategori, anchor terdekat, dan akses per akun (0.116671ms) # SKIP",
+      "sinkronisasi dua tab mengabaikan respons lama dan menunda refresh selama form opname terbuka (0.06106ms) # SKIP",
+      "refresh gagal setelah simpan dapat dimuat ulang tanpa mengirim ulang mutasi (0.049403ms) # SKIP",
+      "header mengikuti scroll vertikal dan horizontal pada laptop serta mobile (0.096222ms) # SKIP",
+      "Mutasi Stok memuat hasil dan mempertahankan ketiga filter tanpa menimpa Daftar Bahan (0.746509ms) # SKIP",
+      "Chromium Stock Scan: HID, pointer review, timeout retry, cross-tab stock, and print (1.011409ms) # SKIP",
+      "Stock Scan langsung aktif dan memindahkan daftar yang sama setelah enam SKU (0.63866ms) # SKIP",
+      "Stock Scan menyelesaikan antrean HID tanpa menggandakan pembacaan atau mengubah stok sebelum konfirmasi (0.772287ms) # SKIP",
+      "Chromium global toast, native dialog layering and transaction feedback (0.799378ms) # SKIP"
+    ]
+  },
+  "guardComparison": {
+    "kind": "phase-2a6-release-guard-comparison",
+    "measuredAt": "2026-12-13T12:05:01.713Z",
+    "commit": "78576a4b041df71c447dd722eb8db19f9961f731",
+    "workingTreeChanged": true,
+    "node": "v26.15.0",
+    "os": "linux 6.18.64 x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "logicalCpus": 9,
+    "visibleMemoryBytes": 10451402752,
+    "cpuQuota": null,
+    "memoryLimit": null,
+    "orders": 1000,
+    "seconds": 36,
+    "resourceLimitsEnforced": false,
+    "cases": {
+      "plain-split": {
+        "state": "Passed",
+        "stats": {
+          "elapsedMs": 36000,
+          "requestsPerSecond": 1.5,
+          "successfulRequestsPerSecond": 1.5,
+          "operations": {
+            "all": {
+              "attempted": 54,
+              "succeeded": 54,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 54,
+                  "min": 8.474,
+                  "p50": 59.92,
+                  "p95": 102.735,
+                  "p99": null,
+                  "max": 117.099
+                },
+                "responseBytes": {
+                  "n": 54,
+                  "min": 11,
+                  "p50": 1630,
+                  "p95": 604417,
+                  "p99": null,
+                  "max": 605279
+                },
+                "queueMs": {
+                  "n": 54,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": 6,
+                  "p99": null,
+                  "max": 11
+                }
+              },
+              "spans": {}
+            },
+            "cart": {
+              "attempted": 12,
+              "succeeded": 12,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 12,
+                  "min": 8.474,
+                  "p50": 34.7,
+                  "p95": null,
+                  "p99": null,
+                  "max": 117.099
+                },
+                "responseBytes": {
+                  "n": 12,
+                  "min": 1481,
+                  "p50": 1481,
+                  "p95": null,
+                  "p99": null,
+                  "max": 7060
+                },
+                "queueMs": {
+                  "n": 12,
+                  "min": 0,
+                  "p50": 1,
+                  "p95": null,
+                  "p99": null,
+                  "max": 4
+                }
+              },
+              "spans": {}
+            },
+            "checkout-quote": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 9.154,
+                  "p50": 9.154,
+                  "p95": null,
+                  "p99": null,
+                  "max": 12.865
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 1481,
+                  "p50": 1481,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1481
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 1,
+                  "p50": 1,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1
+                }
+              },
+              "spans": {}
+            },
+            "order-create": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 98.089,
+                  "p50": 98.089,
+                  "p95": null,
+                  "p99": null,
+                  "max": 112.108
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 2341,
+                  "p50": 2341,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2341
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "cart-edit": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 28.245,
+                  "p50": 28.245,
+                  "p95": null,
+                  "p99": null,
+                  "max": 32.931
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 1484,
+                  "p50": 1484,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1484
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "order-edit": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 79.169,
+                  "p50": 79.169,
+                  "p95": null,
+                  "p99": null,
+                  "max": 80.146
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 2621,
+                  "p50": 2621,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2622
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "payment": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 75.514,
+                  "p50": 75.514,
+                  "p95": null,
+                  "p99": null,
+                  "max": 75.531
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 3827,
+                  "p50": 3827,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3828
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "goods-return": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 60.158,
+                  "p50": 60.158,
+                  "p95": null,
+                  "p99": null,
+                  "max": 65.733
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 542,
+                  "p50": 542,
+                  "p95": null,
+                  "p99": null,
+                  "max": 542
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "bootstrap": {
+              "attempted": 6,
+              "succeeded": 6,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 6,
+                  "min": 50.397,
+                  "p50": 58.074,
+                  "p95": null,
+                  "p99": null,
+                  "max": 71.444
+                },
+                "responseBytes": {
+                  "n": 6,
+                  "min": 602870,
+                  "p50": 603732,
+                  "p95": null,
+                  "p99": null,
+                  "max": 605279
+                },
+                "queueMs": {
+                  "n": 6,
+                  "min": 1,
+                  "p50": 4,
+                  "p95": null,
+                  "p99": null,
+                  "max": 9
+                }
+              },
+              "spans": {}
+            },
+            "project-status": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 59.92,
+                  "p50": 59.92,
+                  "p95": null,
+                  "p99": null,
+                  "max": 62.628
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 1012,
+                  "p50": 1012,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1012
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1
+                }
+              },
+              "spans": {}
+            },
+            "pic": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 68.081,
+                  "p50": 68.081,
+                  "p95": null,
+                  "p99": null,
+                  "max": 79.865
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 2971,
+                  "p50": 2971,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3119
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 1,
+                  "p50": 1,
+                  "p95": null,
+                  "p99": null,
+                  "max": 11
+                }
+              },
+              "spans": {}
+            },
+            "stock": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 45.822,
+                  "p50": 45.822,
+                  "p95": null,
+                  "p99": null,
+                  "max": 45.996
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 835,
+                  "p50": 835,
+                  "p95": null,
+                  "p99": null,
+                  "max": 835
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1
+                }
+              },
+              "spans": {}
+            },
+            "login": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 102.735,
+                  "p50": 102.735,
+                  "p95": null,
+                  "p99": null,
+                  "max": 102.735
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 1104,
+                  "p50": 1104,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1104
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 4,
+                  "p50": 4,
+                  "p95": null,
+                  "p99": null,
+                  "max": 4
+                }
+              },
+              "spans": {}
+            },
+            "customer": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 12.429,
+                  "p50": 12.429,
+                  "p95": null,
+                  "p99": null,
+                  "max": 12.429
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 2162,
+                  "p50": 2162,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2162
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "invoice-lookup": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 14.417,
+                  "p50": 14.417,
+                  "p95": null,
+                  "p99": null,
+                  "max": 14.417
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 2765,
+                  "p50": 2765,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2765
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "customer-suggestions": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 46.527,
+                  "p50": 46.527,
+                  "p95": null,
+                  "p99": null,
+                  "max": 46.527
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 2297,
+                  "p50": 2297,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2297
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "report": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 84.967,
+                  "p50": 84.967,
+                  "p95": null,
+                  "p99": null,
+                  "max": 84.967
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 58583,
+                  "p50": 58583,
+                  "p95": null,
+                  "p99": null,
+                  "max": 58583
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "deposit": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 42.257,
+                  "p50": 42.257,
+                  "p95": null,
+                  "p99": null,
+                  "max": 42.257
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 549,
+                  "p50": 549,
+                  "p95": null,
+                  "p99": null,
+                  "max": 549
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "new-customer-review": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 8.763,
+                  "p50": 8.763,
+                  "p95": null,
+                  "p99": null,
+                  "max": 8.763
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 11,
+                  "p50": 11,
+                  "p95": null,
+                  "p99": null,
+                  "max": 11
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "order-create-po": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 64.791,
+                  "p50": 64.791,
+                  "p95": null,
+                  "p99": null,
+                  "max": 64.791
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 3967,
+                  "p50": 3967,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3967
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "payment-po": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 86.593,
+                  "p50": 86.593,
+                  "p95": null,
+                  "p99": null,
+                  "max": 86.593
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 4527,
+                  "p50": 4527,
+                  "p95": null,
+                  "p99": null,
+                  "max": 4527
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "payment-tax": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 67.704,
+                  "p50": 67.704,
+                  "p95": null,
+                  "p99": null,
+                  "max": 67.704
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 5599,
+                  "p50": 5599,
+                  "p95": null,
+                  "p99": null,
+                  "max": 5599
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "cancellation-request": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 65.487,
+                  "p50": 65.487,
+                  "p95": null,
+                  "p99": null,
+                  "max": 65.487
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 604,
+                  "p50": 604,
+                  "p95": null,
+                  "p99": null,
+                  "max": 604
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "cancellation-decision": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 67.015,
+                  "p50": 67.015,
+                  "p95": null,
+                  "p99": null,
+                  "max": 67.015
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 1022,
+                  "p50": 1022,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1022
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "deposit-refund": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 51.418,
+                  "p50": 51.418,
+                  "p95": null,
+                  "p99": null,
+                  "max": 51.418
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 549,
+                  "p50": 549,
+                  "p95": null,
+                  "p99": null,
+                  "max": 549
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "backup": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 80.003,
+                  "p50": 80.003,
+                  "p95": null,
+                  "p99": null,
+                  "max": 80.003
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 383,
+                  "p50": 383,
+                  "p95": null,
+                  "p99": null,
+                  "max": 383
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "master-edit": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 77.08,
+                  "p50": 77.08,
+                  "p95": null,
+                  "p99": null,
+                  "max": 77.08
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 1271,
+                  "p50": 1271,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1271
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 3,
+                  "p50": 3,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3
+                }
+              },
+              "spans": {}
+            },
+            "post-commit-price": {
+              "attempted": 3,
+              "succeeded": 3,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 3,
+                  "min": 97.146,
+                  "p50": 97.486,
+                  "p95": null,
+                  "p99": null,
+                  "max": 98.407
+                },
+                "responseBytes": {
+                  "n": 3,
+                  "min": 1630,
+                  "p50": 1630,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1630
+                },
+                "queueMs": {
+                  "n": 3,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            }
+          }
+        },
+        "missed": {
+          "checkout-quote": 0,
+          "order-create": 0,
+          "cart-edit": 0,
+          "order-edit": 0,
+          "payment": 0,
+          "goods-return": 0,
+          "project-status": 0,
+          "pic": 0,
+          "stock": 0,
+          "new-customer-review": 0,
+          "order-create-po": 0,
+          "payment-po": 0,
+          "payment-tax": 0,
+          "cancellation-request": 0,
+          "cancellation-decision": 0,
+          "deposit-refund": 0
+        },
+        "assertions": {
+          "permissionDenied": true,
+          "orders": {
+            "created": 2,
+            "paid": 2,
+            "reconciled": true
+          },
+          "cash": true,
+          "invoiceUnique": true,
+          "deposit": true,
+          "stock": {
+            "manual": true,
+            "retail": true
+          }
+        },
+        "failures": []
+      },
+      "controlled": {
+        "state": "Passed",
+        "stats": {
+          "elapsedMs": 36001,
+          "requestsPerSecond": 1.4999583344907086,
+          "successfulRequestsPerSecond": 1.4999583344907086,
+          "operations": {
+            "all": {
+              "attempted": 54,
+              "succeeded": 54,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 54,
+                  "min": 9.429,
+                  "p50": 65.422,
+                  "p95": 102.849,
+                  "p99": null,
+                  "max": 114.83
+                },
+                "responseBytes": {
+                  "n": 54,
+                  "min": 11,
+                  "p50": 1630,
+                  "p95": 604417,
+                  "p99": null,
+                  "max": 605279
+                },
+                "queueMs": {
+                  "n": 54,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": 9,
+                  "p99": null,
+                  "max": 25
+                }
+              },
+              "spans": {}
+            },
+            "cart": {
+              "attempted": 12,
+              "succeeded": 12,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 12,
+                  "min": 9.429,
+                  "p50": 35.497,
+                  "p95": null,
+                  "p99": null,
+                  "max": 111.496
+                },
+                "responseBytes": {
+                  "n": 12,
+                  "min": 1481,
+                  "p50": 1481,
+                  "p95": null,
+                  "p99": null,
+                  "max": 7060
+                },
+                "queueMs": {
+                  "n": 12,
+                  "min": 0,
+                  "p50": 1,
+                  "p95": null,
+                  "p99": null,
+                  "max": 25
+                }
+              },
+              "spans": {}
+            },
+            "checkout-quote": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 12.647,
+                  "p50": 12.647,
+                  "p95": null,
+                  "p99": null,
+                  "max": 39.722
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 1481,
+                  "p50": 1481,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1481
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 1,
+                  "p50": 1,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2
+                }
+              },
+              "spans": {}
+            },
+            "order-create": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 84.783,
+                  "p50": 84.783,
+                  "p95": null,
+                  "p99": null,
+                  "max": 91.943
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 2341,
+                  "p50": 2341,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2341
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "cart-edit": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 30.258,
+                  "p50": 30.258,
+                  "p95": null,
+                  "p99": null,
+                  "max": 32.691
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 1484,
+                  "p50": 1484,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1484
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "order-edit": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 69.146,
+                  "p50": 69.146,
+                  "p95": null,
+                  "p99": null,
+                  "max": 81.788
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 2621,
+                  "p50": 2621,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2623
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "payment": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 88.117,
+                  "p50": 88.117,
+                  "p95": null,
+                  "p99": null,
+                  "max": 102.849
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 3827,
+                  "p50": 3827,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3829
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "goods-return": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 71.362,
+                  "p50": 71.362,
+                  "p95": null,
+                  "p99": null,
+                  "max": 86.056
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 542,
+                  "p50": 542,
+                  "p95": null,
+                  "p99": null,
+                  "max": 542
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "bootstrap": {
+              "attempted": 6,
+              "succeeded": 6,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 6,
+                  "min": 61.27,
+                  "p50": 65.422,
+                  "p95": null,
+                  "p99": null,
+                  "max": 71.422
+                },
+                "responseBytes": {
+                  "n": 6,
+                  "min": 602870,
+                  "p50": 603732,
+                  "p95": null,
+                  "p99": null,
+                  "max": 605279
+                },
+                "queueMs": {
+                  "n": 6,
+                  "min": 0,
+                  "p50": 1,
+                  "p95": null,
+                  "p99": null,
+                  "max": 7
+                }
+              },
+              "spans": {}
+            },
+            "project-status": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 69.194,
+                  "p50": 69.194,
+                  "p95": null,
+                  "p99": null,
+                  "max": 85.508
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 1012,
+                  "p50": 1012,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1012
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1
+                }
+              },
+              "spans": {}
+            },
+            "pic": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 69.084,
+                  "p50": 69.084,
+                  "p95": null,
+                  "p99": null,
+                  "max": 81.77
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 2971,
+                  "p50": 2971,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3119
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 1,
+                  "p50": 1,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3
+                }
+              },
+              "spans": {}
+            },
+            "stock": {
+              "attempted": 2,
+              "succeeded": 2,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 2,
+                  "min": 59.118,
+                  "p50": 59.118,
+                  "p95": null,
+                  "p99": null,
+                  "max": 61.149
+                },
+                "responseBytes": {
+                  "n": 2,
+                  "min": 835,
+                  "p50": 835,
+                  "p95": null,
+                  "p99": null,
+                  "max": 835
+                },
+                "queueMs": {
+                  "n": 2,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 9
+                }
+              },
+              "spans": {}
+            },
+            "login": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 80.828,
+                  "p50": 80.828,
+                  "p95": null,
+                  "p99": null,
+                  "max": 80.828
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 1104,
+                  "p50": 1104,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1104
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 1,
+                  "p50": 1,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1
+                }
+              },
+              "spans": {}
+            },
+            "customer": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 10.942,
+                  "p50": 10.942,
+                  "p95": null,
+                  "p99": null,
+                  "max": 10.942
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 2162,
+                  "p50": 2162,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2162
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "invoice-lookup": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 15.33,
+                  "p50": 15.33,
+                  "p95": null,
+                  "p99": null,
+                  "max": 15.33
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 2765,
+                  "p50": 2765,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2765
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "customer-suggestions": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 39.727,
+                  "p50": 39.727,
+                  "p95": null,
+                  "p99": null,
+                  "max": 39.727
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 2297,
+                  "p50": 2297,
+                  "p95": null,
+                  "p99": null,
+                  "max": 2297
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "report": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 114.83,
+                  "p50": 114.83,
+                  "p95": null,
+                  "p99": null,
+                  "max": 114.83
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 58583,
+                  "p50": 58583,
+                  "p95": null,
+                  "p99": null,
+                  "max": 58583
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "deposit": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 44.868,
+                  "p50": 44.868,
+                  "p95": null,
+                  "p99": null,
+                  "max": 44.868
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 549,
+                  "p50": 549,
+                  "p95": null,
+                  "p99": null,
+                  "max": 549
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "new-customer-review": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 10.936,
+                  "p50": 10.936,
+                  "p95": null,
+                  "p99": null,
+                  "max": 10.936
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 11,
+                  "p50": 11,
+                  "p95": null,
+                  "p99": null,
+                  "max": 11
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "order-create-po": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 77.327,
+                  "p50": 77.327,
+                  "p95": null,
+                  "p99": null,
+                  "max": 77.327
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 3967,
+                  "p50": 3967,
+                  "p95": null,
+                  "p99": null,
+                  "max": 3967
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "payment-po": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 71.725,
+                  "p50": 71.725,
+                  "p95": null,
+                  "p99": null,
+                  "max": 71.725
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 4527,
+                  "p50": 4527,
+                  "p95": null,
+                  "p99": null,
+                  "max": 4527
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "payment-tax": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 83.376,
+                  "p50": 83.376,
+                  "p95": null,
+                  "p99": null,
+                  "max": 83.376
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 5599,
+                  "p50": 5599,
+                  "p95": null,
+                  "p99": null,
+                  "max": 5599
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "cancellation-request": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 63.637,
+                  "p50": 63.637,
+                  "p95": null,
+                  "p99": null,
+                  "max": 63.637
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 604,
+                  "p50": 604,
+                  "p95": null,
+                  "p99": null,
+                  "max": 604
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "cancellation-decision": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 76.162,
+                  "p50": 76.162,
+                  "p95": null,
+                  "p99": null,
+                  "max": 76.162
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 1022,
+                  "p50": 1022,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1022
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "deposit-refund": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 40.415,
+                  "p50": 40.415,
+                  "p95": null,
+                  "p99": null,
+                  "max": 40.415
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 549,
+                  "p50": 549,
+                  "p95": null,
+                  "p99": null,
+                  "max": 549
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "backup": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 87.154,
+                  "p50": 87.154,
+                  "p95": null,
+                  "p99": null,
+                  "max": 87.154
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 383,
+                  "p50": 383,
+                  "p95": null,
+                  "p99": null,
+                  "max": 383
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            },
+            "master-edit": {
+              "attempted": 1,
+              "succeeded": 1,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 1,
+                  "min": 88.104,
+                  "p50": 88.104,
+                  "p95": null,
+                  "p99": null,
+                  "max": 88.104
+                },
+                "responseBytes": {
+                  "n": 1,
+                  "min": 1271,
+                  "p50": 1271,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1271
+                },
+                "queueMs": {
+                  "n": 1,
+                  "min": 11,
+                  "p50": 11,
+                  "p95": null,
+                  "p99": null,
+                  "max": 11
+                }
+              },
+              "spans": {}
+            },
+            "post-commit-price": {
+              "attempted": 3,
+              "succeeded": 3,
+              "failed": 0,
+              "errorRate": 0,
+              "errors": {},
+              "measurements": {
+                "elapsedMs": {
+                  "n": 3,
+                  "min": 90.103,
+                  "p50": 90.502,
+                  "p95": null,
+                  "p99": null,
+                  "max": 90.828
+                },
+                "responseBytes": {
+                  "n": 3,
+                  "min": 1630,
+                  "p50": 1630,
+                  "p95": null,
+                  "p99": null,
+                  "max": 1630
+                },
+                "queueMs": {
+                  "n": 3,
+                  "min": 0,
+                  "p50": 0,
+                  "p95": null,
+                  "p99": null,
+                  "max": 0
+                }
+              },
+              "spans": {}
+            }
+          }
+        },
+        "missed": {
+          "checkout-quote": 0,
+          "order-create": 0,
+          "cart-edit": 0,
+          "order-edit": 0,
+          "payment": 0,
+          "goods-return": 0,
+          "project-status": 0,
+          "pic": 0,
+          "stock": 0,
+          "new-customer-review": 0,
+          "order-create-po": 0,
+          "payment-po": 0,
+          "payment-tax": 0,
+          "cancellation-request": 0,
+          "cancellation-decision": 0,
+          "deposit-refund": 0
+        },
+        "assertions": {
+          "permissionDenied": true,
+          "orders": {
+            "created": 2,
+            "paid": 2,
+            "reconciled": true
+          },
+          "cash": true,
+          "invoiceUnique": true,
+          "deposit": true,
+          "stock": {
+            "manual": true,
+            "retail": true
+          }
+        },
+        "failures": []
+      }
+    }
+  },
+  "remainingGates": [
+    "production aggregate data",
+    "three enforced caps",
+    "hosted staging",
+    "physical UAT",
+    "independent object storage",
+    "actual PITR",
+    "approved recovery gap",
+    "10-hour continuous soak",
+    "final PR and CI"
+  ]
+}

@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {decide} from './accept.mjs';
+const summary=Object.fromEntries('cart cart-edit bootstrap order-create order-edit payment project-status pic stock master-edit post-commit-price login customer report deposit backup invoice-lookup customer-suggestions'.split(' ').map(k=>[k,{succeeded:400}]));
+const report={events:[{status:'ok'}],proof:{quote:'q',products:'p',display:'d'},scheduleRequired:{payment:400,pic:400,'project-status':400},assertions:{permissionDenied:true,orders:{reconciled:true},stock:{manual:true,retail:true},deposit:true,cash:true,invoiceUnique:true},phases:{mixed:{startAt:10,endAt:7200010}}};
+test('workload only, never a resource or ten-hour pass',()=>assert.equal(decide(report,summary,7200000).workload,'PASS'));
+test('reject short window',()=>assert.equal(decide(report,summary,7199999).workload,'FAIL'));
+test('reject missed cycle',()=>assert.equal(decide(report,{...summary,pic:{succeeded:399}},7200000).workload,'FAIL'));
+test('reject failed request',()=>assert.equal(decide({...report,events:[{status:'HTTP 500'}]},summary,7200000).workload,'FAIL'));
+test('require cash reconciliation',()=>assert.equal(decide({...report,assertions:{...report.assertions,cash:false}},summary,7200000).workload,'FAIL'));

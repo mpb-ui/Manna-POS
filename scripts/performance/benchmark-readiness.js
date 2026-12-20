@@ -10,14 +10,24 @@ import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { withRuntimeFixture } from './split-fixture.js';
+import { prepareRelease,setReleaseAdmission } from '../../lib/release-rehearsal.js';
+import { completeOfflineMigration } from './controlled-release-flow.js';
 import { withFixture } from './fixture-database.js';
-import { args, databaseTarget, get, integer, saveReport, sampleStats, root } from './support.js';
+import { args, databaseTarget, get, integer, login, saveReport, sampleStats, root, withServer } from './support.js';
 import { runReadinessWorkload, summarizeRequests } from './readiness-workload.js';
 
 const options = args();
 const coverage = options.coverage || 'phase-2a1';
 const runtimeSplitComparison = options['runtime-comparison'] === 'yes';
 const storage = options.storage || 'legacy';
+const controlled = options['controlled-release']==='yes';
+const limits = {
+  postgres:{mib:Number(options['pg-memory-mib']),cpu:Number(options['pg-cpu'])},
+  operator:{mib:Number(options['operator-memory-mib']),cpu:Number(options['operator-cpu'])}
+};
+assert.ok(!controlled || runtimeSplitComparison && storage==='split' &&
+  Object.values(limits).every(x=>x.mib>0 && x.cpu>0),
+  'Controlled capacity test requires split comparison and explicit PostgreSQL and operator limits.');
 assert.ok(['legacy', 'split'].includes(storage) && (runtimeSplitComparison || storage === 'legacy'),
   'Use --runtime-comparison yes to test split storage.');
 
@@ -37,8 +47,10 @@ const cpuLimit = Number(options.cpu ?? '0.5');
 assert.ok([0.5, 1, 2].includes(cpuLimit), 'Use --cpu 0.5, 1 or 2.');
 const memoryLimit = memoryMiB * mib;
 const memoryFlag = memoryMiB + 'm';
-const appImage = options.image || 'node:26.15.0-bookworm-slim';
-assert.match(appImage, /^node:\d+\.\d+\.\d+-bookworm-slim$/);
+const releaseImage=options['release-image'];
+const appImage = releaseImage ?? options.image ?? 'node:26.15.0-bookworm-slim';
+assert.ok(!releaseImage || controlled, 'The release image requires the controlled split profile.');
+assert.match(appImage, releaseImage ? /^manna-phase2a6-candidate:[a-f0-9]{40}$/ : /^node:\d+\.\d+\.\d+-bookworm-slim$/);
 const probe = join(dirname(fileURLToPath(import.meta.url)), 'readiness-probe.js');
 const execute = promisify(execFile);
 const command = async (binary, argv) => (await execute(binary, argv, { maxBuffer: 8 * mib, timeout: 30_000 })).stdout;
@@ -200,7 +212,20 @@ function reportSummary(report) {
   };
 }
 
-async function observeDatabase(url, callback) {
+async function readLimits(pid) {
+  try {
+    const path=await cgroupOf(pid);
+    if(!path)return null;
+    const contents=await Promise.all(['memory.peak','memory.max','memory.swap.max','memory.events','cpu.max']
+      .map(name=>readFile(join(path,name),'utf8')));
+    const [peak,memory,swap,events,limit]=contents;
+    const [quota,period]=limit.trim().split(' ').map(Number);
+    return {path,peak:Number(peak),memory:Number(memory),swap:Number(swap),cpu:Number.isFinite(quota)?quota/period:null,
+      oomKilled:Number(events.match(/^oom_kill (\d+)$/m)?.[1]??0)};
+  }catch{return null;}
+}
+
+async function observeDatabase(url, callback, { migration = false } = {}) {
   const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 3000, statement_timeout: 1500 });
   pool.on('error', error => console.error('Synthetic database sampler:', error.code || 'DB_CONNECTION_LOST'));
   const samples = [];
@@ -210,8 +235,8 @@ async function observeDatabase(url, callback) {
     const pid = Number((await docker('inspect', '--format', '{{.State.Pid}}', id)).trim());
     cgroup = await cgroupOf(pid);
   }
-  let pending;
-  async function sample() {
+  let pending,disk;
+  async function sample(forceDisk = false) {
     if (pending) return pending;
     pending = (async () => {
       try {
@@ -225,7 +250,18 @@ async function observeDatabase(url, callback) {
         const resources = cgroup ? await Promise.all(['memory.current', 'memory.peak', 'memory.max', 'cpu.stat', 'cpu.max']
           .map(file => readFile(join(cgroup, file), 'utf8').catch(() => ''))) : [];
         const [current, peak, max, cpu, cpuMax] = resources;
-        samples.push({ at: Date.now(), ...row, memory: current ? Number(current.trim()) : undefined,
+        if (controlled && /^[0-9a-f]{64}$/.test(id) && (forceDisk || !disk || Date.now()-disk.at>=(migration ? 500 : 10000))) {
+          const output=await docker('exec',id,'sh','-c',
+            'du -s --block-size=1 "$PGDATA"; du -s --block-size=1 "$PGDATA/pg_wal"; '+
+            'if test -d "$PGDATA/base/pgsql_tmp"; then du -s --block-size=1 "$PGDATA/base/pgsql_tmp"; else echo 0; fi; '+
+            'df -B1 --output=avail "$PGDATA" | tail -1'
+          ).catch(()=>'');
+          const values=output.trim().split('\n').map(line=>Number(line.trim().split(/\s+/)[0]));
+          if(values.length===4 && values.every(Number.isFinite)) {
+            disk={at:Date.now(),total:values[0],wal:values[1],queryTemp:values[2],available:values[3]};
+          }
+        }
+        samples.push({ at: Date.now(), ...row,disk, memory: current ? Number(current.trim()) : undefined,
           memoryPeak: peak ? Number(peak.trim()) : undefined,
           memoryLimit: max?.trim(), cpuLimit: cpuMax?.trim(),
           cpuUsec: cpu ? Number(cpu.split('\n').find(line => line.startsWith('usage_usec '))?.split(' ')[1]) : undefined });
@@ -233,10 +269,10 @@ async function observeDatabase(url, callback) {
     })();
     try { await pending; } finally { pending = undefined; }
   }
-  const timer = setInterval(() => void sample(), 5000);
+  const timer = setInterval(() => void sample(), migration ? 500 : 5000);
   try {
     await sample();
-    return await callback(samples);
+    return await callback(samples,sample);
   } finally {
     clearInterval(timer);
     await pending;
@@ -244,25 +280,35 @@ async function observeDatabase(url, callback) {
   }
 }
 
-async function assess(url, dataset) {
+async function assess(url, dataset, release) {
   assertSynthetic(url);
   const sha = (await git('rev-parse', 'HEAD')).trim();
+  let imageId;
+  if (releaseImage) {
+    assert.equal(releaseImage,'manna-phase2a6-candidate:'+sha);
+    imageId=(await docker('image','inspect','--format','{{.Id}}',releaseImage)).trim();
+    const labeled=(await docker('image','inspect','--format','{{index .Config.Labels "org.opencontainers.image.revision"}}',releaseImage)).trim();
+    assert.equal(labeled,sha);
+  }
   const files = ['server.js', 'lib', 'public', 'package.json', 'package-lock.json'];
   await git('diff', '--quiet', 'HEAD', '--', ...files);
   assert.equal((await git('ls-files', '--others', '--exclude-standard', '--', ...files)).trim(), '');
+  const database = release?.urls.split ?? url;
   const name = 'manna-readiness-' + randomBytes(6).toString('hex');
   const port = await openPort(), origin = 'http://127.0.0.1:' + port;
-  const report = { appCommit: sha, storageMode: storage, image: appImage, dataset: dataset.config, counts: dataset.counts,
+  const report = { appCommit: sha, controlledRelease:!!release, storageMode: storage, image: appImage, imageId, dataset: dataset.config, counts: dataset.counts,
     postgres: dataset.postgres, fixtureBytes: dataset.jsonBytes, storage: dataset.storage,
     limits: { memoryMiB, cpu: cpuLimit }, schedule: duration,
     assertions: {}, events: [], phases: { startup: { startAt: Date.now() } } };
   await docker('run', '--detach', '--name', name, '--network', 'host', '--memory', memoryFlag,
     '--memory-swap', memoryFlag, '--cpus', String(cpuLimit), '--restart', 'no',
-    '--workdir', '/app', '--mount', 'type=bind,source=' + application + ',target=/app,readonly',
+    '--workdir', '/app',
+    ...(releaseImage ? ['--pull','never'] : ['--mount', 'type=bind,source=' + application + ',target=/app,readonly']),
     '--mount', 'type=bind,source=' + probe + ',target=/readiness-probe.mjs,readonly',
     '--env', 'TZ=Asia/Makassar', '--env', 'NODE_ENV=' + (runtimeSplitComparison ? 'test' : 'production'),
     '--env', 'MANNA_STORAGE_MODE=' + storage, '--env', 'MANNA_PERF_ISOLATED=1', '--env', 'PORT=' + port,
-    '--env', 'DATABASE_URL=' + url, '--env', 'APP_ORIGIN=' + origin,
+    '--env', 'DATABASE_URL=' + database, '--env', 'APP_ORIGIN=' + origin,
+    ...(release?['--env','MANNA_RELEASE_PROFILE=controlled','--env','MANNA_RELEASE_DATABASE_ID='+release.id]:[]),
     '--env', 'APP_PIN=4321', '--env', 'SESSION_SECRET=' + randomBytes(32).toString('hex'),
     '--env', 'READINESS_REPEAT_BACKUP=' + (coverage === 'extended' ? '1' : '0'),
     '--env', 'READINESS_STARTUP_STAGES=' + (options['startup-diagnostics'] === 'yes' ? '1' : '0'),
@@ -303,6 +349,13 @@ async function assess(url, dataset) {
       const logs = await execute('docker', ['logs', '--timestamps', name], { maxBuffer: 64 * mib, timeout: 90_000 });
       report.observations = { cgroup: samples, database, ...decodeLogs(logs.stdout + '\n' + logs.stderr) };
       report.summary = reportSummary(report);
+      if(controlled) {
+        const id=process.env.PERF_POSTGRES_CONTAINER??'';
+        const pid=/^[0-9a-f]{64}$/.test(id)?Number((await docker('inspect','--format','{{.State.Pid}}',id)).trim()):null;
+        report.appProfile=await readLimits(finished.State.Pid);
+        report.postgresProfile=await readLimits(pid);
+        report.operatorProfile=await readLimits(process.pid);
+      }
     }));
   } finally {
     await docker('rm', '--force', name).catch(() => {});
@@ -322,7 +375,22 @@ async function assess(url, dataset) {
     required.every(name => finished[name]?.succeeded > 0) && Object.keys(report.proof || {}).length === 3 &&
     a.permissionDenied && a.orders?.reconciled && a.stock?.manual && a.stock?.retail &&
     (coverage !== 'extended' || a.deposit === true && a.cash === true && a.invoiceUnique === true);
-  report.status = failed ? 'Failed' : complete ? 'Success' : 'Incomplete';
+  if(controlled) {
+    const matches=(actual,expected)=>actual?.memory===expected.mib*mib && actual?.cpu===expected.cpu && actual.swap===0;
+    const actual=report.summary;
+    const appSteady=actual.windows.mixedLate?.container.current.p50;
+    const paths=[report.appProfile?.path,report.operatorProfile?.path,report.postgresProfile?.path];
+    const verified=actual.verifiedLimit && paths.every(Boolean) && new Set(paths).size===3 &&
+      matches(report.operatorProfile,limits.operator) && matches(report.postgresProfile,limits.postgres);
+    const healthy=appSteady>0 && appSteady<=memoryLimit*.7 && actual.peak.container<=memoryLimit*.8 &&
+      report.postgresProfile?.peak>0 && report.postgresProfile.peak<=report.postgresProfile.memory*.8 &&
+      report.operatorProfile?.peak>0 && report.operatorProfile.peak<=report.operatorProfile.memory*.8 &&
+      report.postgresProfile.oomKilled===0 && report.operatorProfile?.oomKilled===0;
+    report.resourceGate={verified,healthy,diskMeasured:report.observations.database.some(s=>s.disk?.total>0),appSteady};
+  }
+  const gate=report.resourceGate;
+  report.status = failed || gate?.verified && !gate.healthy ? 'Failed'
+    : complete && (!controlled || gate?.verified && gate.healthy && gate.diskMeasured) ? 'Success' : 'Incomplete';
   return report;
 }
 
@@ -330,10 +398,41 @@ databaseTarget();
 let report;
 try {
   const fixture = runtimeSplitComparison ? withRuntimeFixture : withFixture;
-  report = await fixture({ ...options, storage, jobs: options.jobs || '64' }, assess);
+  const input={...options,storage,jobs:options.jobs||'64'};
+  if(controlled) {
+    report=await fixture({...input,storage:'legacy',rehearsal:'migration'},async(url,dataset)=>{
+      const release=await prepareRelease(url);
+      try {
+        const migrationStages=[];
+        const migration=await observeDatabase(url,async (samples,sample)=>{
+          const result=await completeOfflineMigration(url,async (stage,work)=>{
+            const started=performance.now();
+            try {return await work();}
+            finally {
+              migrationStages.push({stage,ms:Math.round(performance.now()-started)});
+              await sample(true);
+            }
+          });
+          return {records:result.snapshot.records,stages:migrationStages,samples};
+        },{migration:true});
+        await setReleaseAdmission(url,'validation');
+        await withServer(release.urls.validation,{releaseId:release.id,storage:'split',releaseAccess:'validation',profiling:false},async({origin})=>{
+          const owner=await login(origin);
+          assert.equal((await owner.request('/api/order-history/'+dataset.oldestId)).status,200);
+        });
+        await setReleaseAdmission(url,'open');
+        const out=await assess(url,{...dataset,storage:{...dataset.storage,mode:'split'}},release);
+        out.migratedRecords=migration.records;
+        out.migration=migration;
+        out.resourceGate.migrationDiskMeasured=migration.samples.some(sample=>sample.disk?.total>0);
+        if(out.status==='Success' && !out.resourceGate.migrationDiskMeasured) out.status='Incomplete';
+        return out;
+      }finally{await release.close();}
+    });
+  }else report=await fixture(input,assess);
 } catch (error) {
   report = { status: 'Incomplete', storageMode: storage, expectedOrders: options.orders, limits: { memoryMiB, cpu: cpuLimit },
     workloadStarted: false, setupError: error.code || error.name };
 }
 await saveReport('pos-readiness', options, report);
-if (!report.summary) process.exitCode = 1;
+if (!report.summary || controlled && report.status!=='Success') process.exitCode = 1;
