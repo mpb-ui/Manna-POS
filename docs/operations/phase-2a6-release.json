@@ -232,5 +232,76 @@
       "Confirm independent vault custody of fresh rehearsal keys and independently retained production recovery keys and credentials; preserve historical archive/key issue, no restoration claim.",
       "Verify production pre-cutover recovery point and last acknowledged transaction; approval to reopen public admission after private validation."
     ]
+  },
+  "productionExecutionDecision": "HOLD_PENDING_BACKUP_V2_OR_EXPLICIT_OWNER_APPROVED_VERIFIED_ALTERNATIVE_AND_FINAL_EXECUTION_APPROVAL",
+  "scopeFreeze": {
+    "dateWITA": "2026-12-20",
+    "scopeFrozen": true,
+    "rehearsalDecision": "GO_PREVIOUS_MANDATORY_REHEARSAL_PASS",
+    "productionExecutionDecision": "HOLD_PENDING_BACKUP_V2_OR_EXPLICIT_OWNER_APPROVED_VERIFIED_ALTERNATIVE_AND_FINAL_EXECUTION_APPROVAL",
+    "candidate": "b980302c01dd6e0321225b64df19b61a6ac8d81b",
+    "fallback": "c7c8fc4df6b9c3f260c31ab88ab90382941c5187",
+    "reviewedPrHead": "2dd9761a660ec2856152c61096cf55ed14d3613e",
+    "priorPassPreserved": true,
+    "productionChanged": false,
+    "sourceRuntimeChanged": false,
+    "scopeChangeApproved": false,
+    "fixedGateList": [
+      {
+        "id": "G1",
+        "phase": "before final execution approval",
+        "status": "BLOCKED",
+        "requirements": "Managed V2 capture, recovery allocation, identity/fence, strict TLS and targeted proof; OR explicit Owner-approved deferral with isolated split logical checkpoint/restore verification, repeatable independent archive schedule, managed PITR and prior PASS. No silent waiver."
+      },
+      {
+        "id": "G2",
+        "phase": "before execution approval/configuration; verify production data before migration and public admission",
+        "status": "OWNER_CONFIGURATION_AND_RUNTIME_CHECK",
+        "requirements": "Independent bucket, least-privilege Writer/Reader, appropriate production key custody and retained keys; retention lock and recovery cadence; encrypted actual pre-cutover legacy backup independent readback and restore with ACK/financial/stock/security reconciliation; actual split archive and independent recovery before public go-live."
+      },
+      {
+        "id": "G3",
+        "phase": "authorized production preflight only",
+        "status": "NOT_EXECUTED",
+        "requirements": "Exact strict TLS CA+hostname from intended Singapore execution context, DB binding and dedicated roles, capacity, production ACL untouched until specific permission if needed; old writers drained, approved scope and actual cost."
+      },
+      {
+        "id": "G4",
+        "phase": "authorized integration/maintenance",
+        "status": "NOT_EXECUTED",
+        "requirements": "Current PR stack, branch protection/CI, immutable image and fallback, Auto Deploy held and no queued/hook/Blueprint deploy; sequential merges preserving ancestry, no intermediate image; approved compute/disk, checkpoint inspection and same-DB zero ACK loss."
+      },
+      {
+        "id": "G5",
+        "phase": "private admission then 168h",
+        "status": "NOT_EXECUTED",
+        "requirements": "Private split read-only validation, exact candidate, full ACK reconciliation, verified independent post-cutover backup, owner authorization to reopen, first real ACK once, 7-day monitoring and rollback state rules."
+      }
+    ],
+    "scopeRule": "No new nonblocking gate; any actual TLS/identity/ACK/data-integrity/recovery failure stops execution under existing criteria; do not invent PASS or waive risk. Scope change requires Owner explicitly.",
+    "logicalCheckpoint": {
+      "status": "PASS_LOGICAL_CHECKPOINT_ISOLATED_LEGACY",
+      "scope": "disposable TLS PostgreSQL, actual canonical legacy fixture; local authenticated encryption only; no R2 or production credentials / no PITR, soak or fallback repeat",
+      "tables": 10,
+      "sourceReadOnlyRole": true,
+      "strictTLS": true,
+      "wrongHostRejected": true,
+      "wrongKeyRejected": true,
+      "corruptionRejected": true,
+      "sourceUnchanged": true,
+      "independentTarget": true,
+      "allRowsMatch": true,
+      "archiveBytes": 231265,
+      "captureMs": 146,
+      "restoreReconciledMs": 223,
+      "commit": "402db79b1d3637e2afb879f90044a4daa8089bed",
+      "runId": 50582829275,
+      "jobId": 156079548726,
+      "artifactId": 17348815071,
+      "artifactProviderDigest": "sha256:30ea9483a79da26e3c7e819968097cadae76a2b0e67b107e3e31ae629ebd5f50",
+      "verifiedRunConclusion": "success",
+      "measuredAtUtc": "2026-12-20T04:51:28.8076983Z",
+      "limitations": "Synthetic legacy only; small fixture, all public-table contents matched; no production, R2 upload, sequence/role rebind, real application readiness or split full logical recovery claim."
+    }
   }
 }
