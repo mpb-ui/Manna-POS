@@ -1,6 +1,6 @@
 # Phase 2A.6 readiness
 
-**Scope freeze 20 December 2026 — rehearsal GO; production execution HOLD.** All prior mandatory controlled rehearsal/validation gates are evidenced PASS for the pinned executable candidate. Production Backup V2 activation is not verified; no scope waiver or production execution approval. See fixed gate list in current manifest. Use the [current manifest](phase-2a6-release.json). Keep operational evidence private.
+**Scope freeze 20 December 2026 — rehearsal GO; production execution HOLD.** All prior mandatory controlled rehearsal/validation gates are evidenced PASS for the pinned executable candidate. G1 targeted managed Backup V2 operator implementation PASS ([CI 50584451588](https://github.com/mpb-ui/Manna-POS/actions/runs/50584451588), 3 passed/0 failed/0 skipped); immutable separate operator source/image pinned in the manifest. Production configuration, actual legacy/split backup and independent recovery verification remain G2/G3. No scope waiver or production execution approval. See fixed gate list in current manifest. Use the [current manifest](phase-2a6-release.json). Keep operational evidence private.
 
 | Check | Result |
 | --- | --- |

@@ -233,15 +233,15 @@
       "Verify production pre-cutover recovery point and last acknowledged transaction; approval to reopen public admission after private validation."
     ]
   },
-  "productionExecutionDecision": "HOLD_PENDING_BACKUP_V2_OR_EXPLICIT_OWNER_APPROVED_VERIFIED_ALTERNATIVE_AND_FINAL_EXECUTION_APPROVAL",
+  "productionExecutionDecision": "HOLD_PENDING_G2_PRODUCTION_RECOVERY_CONFIGURATION_AND_FINAL_EXECUTION_APPROVAL",
   "scopeFreeze": {
     "dateWITA": "2026-12-20",
     "scopeFrozen": true,
     "rehearsalDecision": "GO_PREVIOUS_MANDATORY_REHEARSAL_PASS",
-    "productionExecutionDecision": "HOLD_PENDING_BACKUP_V2_OR_EXPLICIT_OWNER_APPROVED_VERIFIED_ALTERNATIVE_AND_FINAL_EXECUTION_APPROVAL",
+    "productionExecutionDecision": "HOLD_PENDING_G2_PRODUCTION_RECOVERY_CONFIGURATION_AND_FINAL_EXECUTION_APPROVAL",
     "candidate": "b980302c01dd6e0321225b64df19b61a6ac8d81b",
     "fallback": "c7c8fc4df6b9c3f260c31ab88ab90382941c5187",
-    "reviewedPrHead": "2dd9761a660ec2856152c61096cf55ed14d3613e",
+    "reviewedPrHead": "361e4c72efb62eec3a05b5cfa19ea910d5bb51b9",
     "priorPassPreserved": true,
     "productionChanged": false,
     "sourceRuntimeChanged": false,
@@ -250,8 +250,8 @@
       {
         "id": "G1",
         "phase": "before final execution approval",
-        "status": "BLOCKED",
-        "requirements": "Managed V2 capture, recovery allocation, identity/fence, strict TLS and targeted proof; OR explicit Owner-approved deferral with isolated split logical checkpoint/restore verification, repeatable independent archive schedule, managed PITR and prior PASS. No silent waiver."
+        "status": "PASS_TARGETED_MANAGED_BACKUP_V2_OPERATOR",
+        "requirements": "Managed V2 operator implemented, pinned and targeted validation PASS; no deferral. Actual production capture/restore and configuration remain G2/G3, no production activation claim."
       },
       {
         "id": "G2",
@@ -302,6 +302,34 @@
       "verifiedRunConclusion": "success",
       "measuredAtUtc": "2026-12-20T04:51:28.8076983Z",
       "limitations": "Synthetic legacy only; small fixture, all public-table contents matched; no production, R2 upload, sequence/role rebind, real application readiness or split full logical recovery claim."
+    },
+    "managedBackupV2Operator": {
+      "status": "PASS_TARGETED_MANAGED_BACKUP_V2_OPERATOR",
+      "scope": "Separate operator executable only. Disposable PostgreSQL TLS fixture, independent empty database and distinct dedicated roles, local S3-compatible emulator; previous real R2 A/B evidence remains unchanged. No production credentials, data, provisioning, deploy or migration.",
+      "branch": "validation/136-managed-backup-v2",
+      "commit": "8b236f90ae1cb40b0249f505098968c64bbadce8",
+      "operatorImage": "ghcr.io/mpb-ui/manna-pos-136-2b170676cffe@sha256:6995aef8d50adf883e45314813217352a7550aeab456d23fbd95eaba5ca23913",
+      "baseImage": "node@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f",
+      "runId": 50584451588,
+      "jobId": 156084531779,
+      "artifactId": 17348981525,
+      "artifactProviderDigest": "sha256:d0e980c88e3b30b83210a0884b650f67e08c9a4053ed4fb4f86c13ebf4b3fc46",
+      "artifactRetainUntil": "2027-03-20T05:09:46Z",
+      "verifiedRunConclusion": "success",
+      "verifiedAtUtc": "2026-12-20T05:11:12.0292909Z",
+      "tests": {
+        "pass": 3,
+        "fail": 0,
+        "skipped": 0,
+        "managedTLSReadOnlyCaptureIndependentRestore": 6375.68187,
+        "s3ConditionalLockAndIntegrity": 2028.120364,
+        "syntheticBackupV2RestoreRegression": 6063.007858
+      },
+      "digestPullVerified": true,
+      "sourceRuntimeChanged": false,
+      "productionChanged": false,
+      "alternativeSelected": false,
+      "limitations": "Targeted synthetic proof not live production activation. Target on same disposable PostgreSQL server uses distinct database/hostname/role/OID; distinct managed provider resource, exact source TLS, R2 credentials, independent retention/custody, real legacy/split backup/restores, scheduled backup execution and approval remain G2/G3 operational checks; no production capacity/timing or historical key recovery claim. Operator source pinned on separate branch (no new PR), not added to app image."
     }
   }
 }
