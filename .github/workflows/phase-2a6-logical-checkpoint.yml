@@ -1,0 +1,164 @@
+name: PR 136 isolated logical checkpoint validation
+on:
+  push:
+    branches: [validation/136-legacy-checkpoint]
+    paths: [".github/workflows/phase-2a6-logical-checkpoint.yml"]
+permissions:
+  contents: read
+env:
+  MANNA_PERF_ISOLATED: '1'
+  MANNA_MIGRATION_REHEARSAL: '1'
+  PERF_DATABASE_URL: postgresql://manna_perf:synthetic-phase26-only@127.0.0.1:55438/manna_perf_admin
+jobs:
+  checkpoint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-phase26-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55438:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - name: Prepare disposable TLS and local encryption tool
+        shell: bash
+        env:
+          PG_SERVICE: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          if ! command -v age >/dev/null; then sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends age; fi
+          cert="$RUNNER_TEMP/manna-checkpoint.crt"
+          key="$RUNNER_TEMP/manna-checkpoint.key"
+          openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext 'subjectAltName=DNS:localhost' -keyout "$key" -out "$cert" 2>/dev/null
+          docker cp "$cert" "$PG_SERVICE:/tmp/manna-checkpoint.crt"
+          docker cp "$key" "$PG_SERVICE:/tmp/manna-checkpoint.key"
+          docker exec --user root "$PG_SERVICE" chown postgres:postgres /tmp/manna-checkpoint.key /tmp/manna-checkpoint.crt
+          docker exec --user root "$PG_SERVICE" chmod 600 /tmp/manna-checkpoint.key
+          sql() { docker exec "$PG_SERVICE" psql -v ON_ERROR_STOP=1 -U manna_perf -d manna_perf_admin -Atc "$1"; }
+          sql "ALTER SYSTEM SET ssl_cert_file='/tmp/manna-checkpoint.crt'"
+          sql "ALTER SYSTEM SET ssl_key_file='/tmp/manna-checkpoint.key'"
+          sql "ALTER SYSTEM SET ssl='on'"
+          sql 'SELECT pg_reload_conf()'
+          for attempt in $(seq 1 20); do
+            if [[ "$(sql 'SHOW ssl')" == on ]]; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Targeted encrypted logical pre-cutover checkpoint
+        shell: bash
+        env:
+          PG_SERVICE: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { createHash, randomBytes } from 'node:crypto';
+          import { execFileSync, spawnSync } from 'node:child_process';
+          import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+          import { join } from 'node:path';
+          import pg from 'pg';
+          import { withRuntimeFixture } from './scripts/performance/split-fixture.js';
+          import { withDatabase, guardIsolated } from './scripts/performance/support.js';
+          import { requireRehearsal } from './lib/migration-data.js';
+          guardIsolated();
+          assert.match(process.env.PG_SERVICE ?? '',/^[a-f0-9]{64}$/);
+          const { PG_SERVICE: container } = process.env;
+          const role='manna_checkpoint_'+randomBytes(6).toString('hex');
+          const password=randomBytes(24).toString('hex');
+          const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'manna-checkpoint-'));
+          const tlsArgs=['-e','PGSSLMODE=verify-full','-e','PGSSLROOTCERT=/tmp/manna-checkpoint.crt'];
+          const adminPassword='synthetic-phase26-only';
+          function docker(command,db,user,secret,args=[],input,host='localhost') {
+            assert.match(db,/^manna_perf_[a-f0-9]{18}$/);
+            return spawnSync('docker',['exec','-i',...tlsArgs,'-e','PGPASSWORD='+secret,container,
+              command,'-h',host,'-U',user,'-d',db,...args],{input,maxBuffer:64*1024*1024});
+          }
+          function ok(result,label){ assert.equal(result.error,undefined,label);assert.equal(result.status,0,label);return result.stdout; }
+          async function sql(url,fn) {
+            const client=new pg.Client({connectionString:url});
+            await client.connect();
+            try{return await fn(client)}finally{await client.end()}
+          }
+          async function fingerprints(url){
+            return sql(url,async c=>{
+              const {rows:tables}=await c.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename");
+              const rows={};
+              for(const {tablename:t} of tables){
+                assert.match(t,/^[a-z_][a-z0-9_]*$/);
+                const {rows:[v]}=await c.query("SELECT count(*)::int AS n, encode(sha256(convert_to(COALESCE(string_agg(to_jsonb(x)::text,E'\\n' ORDER BY to_jsonb(x)::text COLLATE \"C\"),''),'UTF8')),'hex') AS digest FROM public."+t+" x");
+                rows[t]=v;
+              }
+              return rows;
+            });
+          }
+          const sha=b=>createHash('sha256').update(b).digest('hex');
+          try {
+            await withRuntimeFixture({orders:8,jobs:2,rehearsal:'migration'},async source=>{
+              requireRehearsal(source);
+              const name=new URL(source).pathname.slice(1);
+              await sql(source,async c=>{
+                await c.query("CREATE TABLE IF NOT EXISTS pos_daily_backups(id text PRIMARY KEY,created_at timestamptz NOT NULL DEFAULT now(),data jsonb NOT NULL,digest text NOT NULL)");
+                await c.query("CREATE ROLE "+role+" LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+password+"'");
+                await c.query("GRANT CONNECT ON DATABASE "+name+" TO "+role+"; GRANT USAGE ON SCHEMA public TO "+role+"; GRANT SELECT ON ALL TABLES IN SCHEMA public TO "+role+"; GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO "+role);
+              });
+              const before=await fingerprints(source);
+              const p=ok(docker('psql',name,role,password,['-At','-v','ON_ERROR_STOP=1','-c',"SELECT ssl AND version IN ('TLSv1.2','TLSv1.3') FROM pg_stat_ssl WHERE pid=pg_backend_pid()"]),'TLS');
+              assert.equal(p.toString().trim(),'t');
+              assert.notEqual(docker('psql',name,role,password,['-At','-c','SELECT 1'],undefined,'127.0.0.1').status,0,'hostname mismatch rejected');
+              assert.notEqual(docker('psql',name,role,password,['-v','ON_ERROR_STOP=1','-c',"BEGIN; UPDATE public.app_state SET data=data; ROLLBACK"]).status,0,'source write denied');
+              const started=Date.now();
+              const dump=ok(docker('pg_dump',name,role,password,['-Fc','--no-acl','--no-owner']),'logical snapshot');
+              // Small synthetic data only. Production must stream into encryption, never persist plaintext.
+              const identity=join(dir,'reader-key'); const encrypted=join(dir,'checkpoint.age');
+              execFileSync('age-keygen',['-o',identity],{stdio:['ignore','ignore','ignore']});
+              const recipient=execFileSync('age-keygen',['-y',identity],{encoding:'utf8'}).trim();
+              execFileSync('age',['-r',recipient,'-o',encrypted],{input:dump,stdio:['pipe','pipe','pipe']}); dump.fill(0);
+              const hash=sha(await readFile(encrypted));
+              const wrong=join(dir,'wrong');
+              execFileSync('age-keygen',['-o',wrong],{stdio:['ignore','ignore','ignore']});
+              assert.notEqual(spawnSync('age',['-d','-i',wrong,encrypted],{stdio:'ignore'}).status,0,'wrong key rejected');
+              const corrupt=join(dir,'corrupt.age');const altered=await readFile(encrypted);altered[altered.length-1]^=1;await writeFile(corrupt,altered,{mode:0o600});
+              assert.notEqual(spawnSync('age',['-d','-i',identity,corrupt],{stdio:'ignore'}).status,0,'corrupt archive rejected');
+              const captureMs=Date.now()-started;
+              await withDatabase(async target=>{
+                const targetName=new URL(target).pathname.slice(1);
+                assert.notEqual(targetName,name);
+                assert.deepEqual(await fingerprints(target),{},'fresh target');
+                assert.equal(sha(await readFile(encrypted)),hash);
+                const restoredBytes=execFileSync('age',['-d','-i',identity,encrypted],{maxBuffer:64*1024*1024});
+                const restoreStart=Date.now();
+                ok(docker('pg_restore',targetName,'manna_perf',adminPassword,['--single-transaction','--exit-on-error','--no-owner','--no-acl'],restoredBytes),'restore');
+                restoredBytes.fill(0);
+                assert.deepEqual(await fingerprints(target),before,'all public tables and rows match');
+                assert.deepEqual(await fingerprints(source),before,'source unchanged');
+                const stats={status:'PASS_LOGICAL_CHECKPOINT_ISOLATED_LEGACY',scope:'disposable TLS PostgreSQL, actual canonical legacy fixture; local authenticated encryption only; no R2 or production credentials / no PITR, soak or fallback repeat',tables:Object.keys(before).length,sourceReadOnlyRole:true,strictTLS:true,wrongHostRejected:true,wrongKeyRejected:true,corruptionRejected:true,sourceUnchanged:true,independentTarget:true,allRowsMatch:true,archiveBytes:(await readFile(encrypted)).length,encryptedSha256:hash,captureMs,restoreReconciledMs:Date.now()-restoreStart,commit:process.env.GITHUB_SHA};
+                console.log(JSON.stringify(stats));
+                await writeFile(join(process.env.RUNNER_TEMP,'checkpoint-evidence.json'),JSON.stringify(stats,null,2)+'\n');
+              });
+            });
+          } finally {
+            await sql(process.env.PERF_DATABASE_URL,c=>c.query('DROP ROLE IF EXISTS '+role));
+            await rm(dir,{recursive:true,force:true});
+          }
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: isolated-logical-checkpoint
+          path: ${{ runner.temp }}/checkpoint-evidence.json
+          retention-days: 14
