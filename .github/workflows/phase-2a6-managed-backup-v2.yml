@@ -1,0 +1,96 @@
+name: Phase 2A.6 managed Backup V2 targeted validation
+on:
+  push:
+    branches: [validation/136-managed-backup-v2]
+permissions:
+  contents: read
+  packages: write
+env:
+  MANNA_PERF_ISOLATED: '1'
+  MANNA_MIGRATION_REHEARSAL: '1'
+  PERF_DATABASE_URL: postgresql://manna_perf:synthetic-phase26-only@127.0.0.1:55438/manna_perf_admin
+jobs:
+  managed-backup-v2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: manna_perf
+          POSTGRES_PASSWORD: synthetic-phase26-only
+          POSTGRES_DB: manna_perf_admin
+        ports: ['55438:5432']
+        options: >-
+          --health-cmd "pg_isready -U manna_perf -d manna_perf_admin"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - name: Enable verified TLS on the disposable database
+        shell: bash
+        env:
+          PG_SERVICE: ${{ job.services.postgres.id }}
+        run: |
+          echo '127.0.0.1 recovery.localhost' | sudo tee -a /etc/hosts
+          cert="$RUNNER_TEMP/manna-server.crt"
+          key="$RUNNER_TEMP/manna-server.key"
+          openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext 'subjectAltName=DNS:localhost,DNS:recovery.localhost' -keyout "$key" -out "$cert" 2>/dev/null
+          docker cp "$cert" "$PG_SERVICE:/tmp/manna-server.crt"
+          docker cp "$key" "$PG_SERVICE:/tmp/manna-server.key"
+          docker exec --user root "$PG_SERVICE" chown postgres:postgres /tmp/manna-server.key /tmp/manna-server.crt
+          docker exec --user root "$PG_SERVICE" chmod 600 /tmp/manna-server.key
+          sql() { docker exec "$PG_SERVICE" psql -v ON_ERROR_STOP=1 -U manna_perf -d manna_perf_admin -Atc "$1"; }
+          sql "ALTER SYSTEM SET ssl_cert_file='/tmp/manna-server.crt'"
+          sql "ALTER SYSTEM SET ssl_key_file='/tmp/manna-server.key'"
+          sql "ALTER SYSTEM SET ssl='on'"
+          sql 'SELECT pg_reload_conf()'
+          for attempt in $(seq 1 20); do
+            if [[ "$(sql 'SHOW ssl')" == on ]]; then
+              printf 'MANNA_TEST_TLS_CA=%s\n' "$cert" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - name: Targeted managed V2 and unchanged synthetic entry point
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$MANNA_TEST_TLS_CA"
+          mkdir -p "$RUNNER_TEMP/g1-evidence"
+          node --test --test-concurrency=1 test/managed-backup-v2-postgres.test.js | tee "$RUNNER_TEMP/g1-evidence/managed-v2.txt"
+          node --test --test-name-pattern='S3 publication resumes' test/backup-v2-object-storage.test.js | tee "$RUNNER_TEMP/g1-evidence/object-lock.txt"
+          node --test --test-name-pattern='Backup V2 restores verified large records' test/split-migration-postgres.test.js | tee "$RUNNER_TEMP/g1-evidence/synthetic-guard.txt"
+      - name: Publish separate immutable operator image
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker pull node:26.15.0-bookworm-slim
+          base=$(docker image inspect --format '{{index .RepoDigests 0}}' node:26.15.0-bookworm-slim)
+          [[ "$base" =~ ^node@sha256:[a-f0-9]{64}$ ]]
+          image=ghcr.io/mpb-ui/manna-pos-136-2b170676cffe:managed-backup-v2-$GITHUB_SHA
+          docker build --build-arg NODE_BASE="$base" --build-arg MANNA_COMMIT="$GITHUB_SHA" -f scripts/operations/Dockerfile.managed-backup-v2 -t "$image" .
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          [[ "$digest" =~ @sha256:[a-f0-9]{64}$ ]]
+          docker pull "$digest"
+          [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$digest")" == "$GITHUB_SHA" ]]
+          printf 'commit=%s\nbase=%s\noperator=%s\n' "$GITHUB_SHA" "$base" "$digest" | tee "$RUNNER_TEMP/g1-evidence/image.txt"
+          docker logout ghcr.io
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: managed-backup-v2-targeted
+          path: ${{ runner.temp }}/g1-evidence

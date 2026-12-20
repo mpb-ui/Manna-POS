@@ -1,0 +1,11 @@
+ARG NODE_BASE
+FROM $NODE_BASE
+ARG MANNA_COMMIT
+LABEL org.opencontainers.image.revision=$MANNA_COMMIT org.opencontainers.image.title="Manna POS managed Backup V2 operator"
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+COPY . .
+USER node
+ENV NODE_ENV=production
+ENTRYPOINT ["node","scripts/operations/managed-backup-v2.js"]

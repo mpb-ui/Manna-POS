@@ -116,6 +116,17 @@ test('S3 publication resumes interrupted objects and authenticates all bytes bef
     assert.ok(dropped && objects.has(marker));
     assert.deepEqual(await store.publish(local.directory,key),published);
     assert.equal(objects.size,4);
+    setFault((req,res,name)=>{
+      if(req.method!=='PUT') return false;
+      respond(res,409,'ObjectLockedByBucketPolicy'); return true;
+    });
+    assert.deepEqual(await store.publish(local.directory,key),published);
+    setFault((req,res,name)=>{
+      if(req.method!=='PUT') return false;
+      respond(res,409,'Conflict'); return true;
+    });
+    await assert.rejects(()=>store.publish(local.directory,key),{name:'Conflict'});
+    setFault(()=>false);
 
     const badAccess=createBackupV2ObjectStore({ ...credentials,endpoint,bucket,accessKeyId:'synthetic-rejected' });
     try { await assert.rejects(()=>badAccess.publish(local.directory,key),{name:'AccessDenied'}); }
