@@ -1,0 +1,76 @@
+services:
+- type: worker
+  name: manna136-sg-legacy-writer
+  runtime: image
+  region: singapore
+  plan: 1c-2g
+  numInstances: 1
+  autoDeployTrigger: 'off'
+  image:
+    url: docker.io/amd64/postgres@sha256:e7213419f07ddec4185ba84d357ab644cf19c52e7ef95ac59ff37cb6c8e1c763
+  dockerCommand: "bash -lc '#!/usr/bin/env bash\nset -euo pipefail\numask 077\n# Part A only: no source connection, group, credential, data, or scheduled service.\nfor v in DATABASE_URL PGHOST PGPASSWORD MANNA_BACKUP_V2_SOURCE_URL MANNA_BACKUP_V2_SOURCE_OPERATOR_URL MANNA_BACKUP_V2_S3_ACCESS_KEY_ID MANNA_BACKUP_V2_S3_SECRET_ACCESS_KEY MANNA_BACKUP_V2_ARCHIVE_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do\n  if [ -n \"${!v-}\" ]; then printf '\"'\"'%s\\n'\"'\"' '\"'\"'M136 PREP BLOCKED: unexpected credential/connection configuration'\"'\"' >&2; exit 1; fi\ndone\ntest \"$(uname -m)\" = x86_64\nexport DEBIAN_FRONTEND=noninteractive\napt-get -qq update\napt-get -qq install -y --no-install-recommends ca-certificates curl awscli openssl\nw=\"$(mktemp -d)\"\ntrap '\"'\"'rm -rf \"$w\"'\"'\"' EXIT\ncurl --fail --silent --show-error --location --proto '\"'\"'=https'\"'\"' --tlsv1.2 --retry 2 --max-time 180 '\"'\"'https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz'\"'\"' -o \"$w/age.tar.gz\"\nprintf '\"'\"'%s  %s\\n'\"'\"' '\"'\"'63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd'\"'\"' \"$w/age.tar.gz\" | sha256sum -c -\ntar -xzf \"$w/age.tar.gz\" -C \"$w\" age/age age/age-keygen\ninstall -m 0755 \"$w/age/age\" \"$w/age/age-keygen\" /usr/local/bin/\ntest \"$(age --version)\" = v1.4.0\npg_dump --version | grep -E '\"'\"'PostgreSQL\\) 18\\.'\"'\"'\npg_restore --version | grep -E '\"'\"'PostgreSQL\\) 18\\.'\"'\"'\npsql --version | grep -E '\"'\"'PostgreSQL\\) 18\\.'\"'\"'\nage --version\naws --version\nprintf '\"'\"'%s\\n'\"'\"' '\"'\"'M136 LEGACY RUNTIME READY; AGE official release SHA256 verified; no source connection'\"'\"'\nfingerprint=036a9cab1c2120ab8314c74ec68ce0cecc90e25a50ad2adfdd1d0f2b5e6738c5\nprintf '\"'\"'%s\\n'\"'\"' '\"'\"'Manna136 Singapore isolated benign AGE PQ runtime checkpoint v1'\"'\"' >\"$w/expected\"\nexpected=\"$(sha256sum \"$w/expected\" | cut -d'\"'\"' '\"'\"' -f1)\"\ncase \"${M136_ROLE-}\" in\n  writer)\n    test ! -e /etc/secrets/legacy-age-identity.txt\n    test -n \"${M136_AGE_PUBLIC_RECIPIENT-}\"\n    test \"$(printf %s \"$M136_AGE_PUBLIC_RECIPIENT\" | sha256sum | cut -d'\"'\"' '\"'\"' -f1)\" = \"$fingerprint\"\n    printf '\"'\"'%s\\n'\"'\"' \"$M136_AGE_PUBLIC_RECIPIENT\" >\"$w/recipient.txt\"\n    age -R \"$w/recipient.txt\" -o \"$w/cipher.age\" \"$w/expected\"\n    printf '\"'\"'M136 AGE WRITER PASS recipient=%s plaintext=%s ciphertext=%s\\n'\"'\"' \"$fingerprint\" \"$expected\" \"$(sha256sum \"$w/cipher.age\" | cut -d'\"'\"' '\"'\"' -f1)\"\n    printf '\"'\"'M136 BENIGN_CIPHERTEXT_BASE64 %s\\n'\"'\"' \"$(base64 -w0 \"$w/cipher.age\")\"\n    ;;\n  reader)\n    if [ -n \"${M136_BENIGN_CIPHERTEXT_BASE64-}\" ]; then\n      id=/etc/secrets/legacy-age-identity.txt\n      test -s \"$id\" || { echo '\"'\"'M136 AGE READER BLOCKED: independent identity secret file missing'\"'\"'; exit 1; }\n      got=\"$(timeout 30s age-keygen -y \"$id\" 2>/dev/null | tr -d '\"'\"'\\r\\n'\"'\"' | sha256sum\
+    \ | cut -d'\"'\"' '\"'\"' -f1)\"\n      test \"$got\" = \"$fingerprint\" || { echo '\"'\"'M136 AGE READER BLOCKED: recipient mismatch'\"'\"'; exit 1; }\n      printf %s \"$M136_BENIGN_CIPHERTEXT_BASE64\" | base64 -d >\"$w/cipher.age\"\n      test \"$(sha256sum \"$w/cipher.age\" | cut -d'\"'\"' '\"'\"' -f1)\" = \"${M136_CIPHERTEXT_SHA256:?}\"\n      timeout 30s age -d -i \"$id\" -o \"$w/decrypted\" \"$w/cipher.age\" 2>/dev/null || { echo '\"'\"'M136 AGE READER BLOCKED: authenticated decrypt failed'\"'\"'; exit 1; }\n      cmp -s \"$w/expected\" \"$w/decrypted\" || { echo '\"'\"'M136 AGE READER BLOCKED: sample mismatch'\"'\"'; exit 1; }\n      printf '\"'\"'M136 AGE INDEPENDENT READER PASS recipient=%s plaintext=%s ciphertext=%s byte-identical\\n'\"'\"' \"$fingerprint\" \"$expected\" \"$M136_CIPHERTEXT_SHA256\"\n    else\n      echo '\"'\"'M136 AGE READER WAITING: benign ciphertext and Owner independent secret file'\"'\"'\n    fi\n    ;;\n  *) echo '\"'\"'M136 ROLE MISSING'\"'\"'; exit 1 ;;\nesac\n# Target-only certificate handshake (no DB account or authentication). Internal and approved external are distinct.\nif [ -n \"${M136_PREP_TLS_HOST-}\" ] && [ -n \"${M136_PREP_TLS_PORT-}\" ]; then\n  if timeout 10s openssl s_client -starttls postgres -connect \"${M136_PREP_TLS_HOST}:${M136_PREP_TLS_PORT}\" -servername \"$M136_PREP_TLS_HOST\" -verify_hostname \"$M136_PREP_TLS_HOST\" -verify_return_error -CAfile /etc/ssl/certs/ca-certificates.crt </dev/null >\"$w/tls\" 2>&1 &&\n     grep -q '\"'\"'Verify return code: 0 (ok)'\"'\"' \"$w/tls\"; then\n    echo '\"'\"'M136 ISOLATED TARGET TLS certificate+hostname PASS'\"'\"'\n  else\n    echo '\"'\"'M136 ISOLATED TARGET TLS internal not proven; no downgrade or authentication attempted'\"'\"'\n  fi\nfi\nrm -rf \"$w\"; trap - EXIT\nexec sleep infinity\n'"
+  envVars:
+  - key: M136_ROLE
+    value: writer
+  - key: M136_PREP_TLS_HOST
+    fromDatabase:
+      name: manna136-sg-legacy
+      property: host
+  - key: M136_PREP_TLS_PORT
+    fromDatabase:
+      name: manna136-sg-legacy
+      property: port
+  - key: M136_AGE_PUBLIC_RECIPIENT
+    sync: false
+- type: worker
+  name: manna136-sg-legacy-reader
+  runtime: image
+  region: singapore
+  plan: 1c-2g
+  numInstances: 1
+  autoDeployTrigger: 'off'
+  image:
+    url: docker.io/amd64/postgres@sha256:e7213419f07ddec4185ba84d357ab644cf19c52e7ef95ac59ff37cb6c8e1c763
+  dockerCommand: "bash -lc '#!/usr/bin/env bash\nset -euo pipefail\numask 077\n# Part A only: no source connection, group, credential, data, or scheduled service.\nfor v in DATABASE_URL PGHOST PGPASSWORD MANNA_BACKUP_V2_SOURCE_URL MANNA_BACKUP_V2_SOURCE_OPERATOR_URL MANNA_BACKUP_V2_S3_ACCESS_KEY_ID MANNA_BACKUP_V2_S3_SECRET_ACCESS_KEY MANNA_BACKUP_V2_ARCHIVE_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do\n  if [ -n \"${!v-}\" ]; then printf '\"'\"'%s\\n'\"'\"' '\"'\"'M136 PREP BLOCKED: unexpected credential/connection configuration'\"'\"' >&2; exit 1; fi\ndone\ntest \"$(uname -m)\" = x86_64\nexport DEBIAN_FRONTEND=noninteractive\napt-get -qq update\napt-get -qq install -y --no-install-recommends ca-certificates curl awscli openssl\nw=\"$(mktemp -d)\"\ntrap '\"'\"'rm -rf \"$w\"'\"'\"' EXIT\ncurl --fail --silent --show-error --location --proto '\"'\"'=https'\"'\"' --tlsv1.2 --retry 2 --max-time 180 '\"'\"'https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz'\"'\"' -o \"$w/age.tar.gz\"\nprintf '\"'\"'%s  %s\\n'\"'\"' '\"'\"'63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd'\"'\"' \"$w/age.tar.gz\" | sha256sum -c -\ntar -xzf \"$w/age.tar.gz\" -C \"$w\" age/age age/age-keygen\ninstall -m 0755 \"$w/age/age\" \"$w/age/age-keygen\" /usr/local/bin/\ntest \"$(age --version)\" = v1.4.0\npg_dump --version | grep -E '\"'\"'PostgreSQL\\) 18\\.'\"'\"'\npg_restore --version | grep -E '\"'\"'PostgreSQL\\) 18\\.'\"'\"'\npsql --version | grep -E '\"'\"'PostgreSQL\\) 18\\.'\"'\"'\nage --version\naws --version\nprintf '\"'\"'%s\\n'\"'\"' '\"'\"'M136 LEGACY RUNTIME READY; AGE official release SHA256 verified; no source connection'\"'\"'\nfingerprint=036a9cab1c2120ab8314c74ec68ce0cecc90e25a50ad2adfdd1d0f2b5e6738c5\nprintf '\"'\"'%s\\n'\"'\"' '\"'\"'Manna136 Singapore isolated benign AGE PQ runtime checkpoint v1'\"'\"' >\"$w/expected\"\nexpected=\"$(sha256sum \"$w/expected\" | cut -d'\"'\"' '\"'\"' -f1)\"\ncase \"${M136_ROLE-}\" in\n  writer)\n    test ! -e /etc/secrets/legacy-age-identity.txt\n    test -n \"${M136_AGE_PUBLIC_RECIPIENT-}\"\n    test \"$(printf %s \"$M136_AGE_PUBLIC_RECIPIENT\" | sha256sum | cut -d'\"'\"' '\"'\"' -f1)\" = \"$fingerprint\"\n    printf '\"'\"'%s\\n'\"'\"' \"$M136_AGE_PUBLIC_RECIPIENT\" >\"$w/recipient.txt\"\n    age -R \"$w/recipient.txt\" -o \"$w/cipher.age\" \"$w/expected\"\n    printf '\"'\"'M136 AGE WRITER PASS recipient=%s plaintext=%s ciphertext=%s\\n'\"'\"' \"$fingerprint\" \"$expected\" \"$(sha256sum \"$w/cipher.age\" | cut -d'\"'\"' '\"'\"' -f1)\"\n    printf '\"'\"'M136 BENIGN_CIPHERTEXT_BASE64 %s\\n'\"'\"' \"$(base64 -w0 \"$w/cipher.age\")\"\n    ;;\n  reader)\n    if [ -n \"${M136_BENIGN_CIPHERTEXT_BASE64-}\" ]; then\n      id=/etc/secrets/legacy-age-identity.txt\n      test -s \"$id\" || { echo '\"'\"'M136 AGE READER BLOCKED: independent identity secret file missing'\"'\"'; exit 1; }\n      got=\"$(timeout 30s age-keygen -y \"$id\" 2>/dev/null | tr -d '\"'\"'\\r\\n'\"'\"' | sha256sum\
+    \ | cut -d'\"'\"' '\"'\"' -f1)\"\n      test \"$got\" = \"$fingerprint\" || { echo '\"'\"'M136 AGE READER BLOCKED: recipient mismatch'\"'\"'; exit 1; }\n      printf %s \"$M136_BENIGN_CIPHERTEXT_BASE64\" | base64 -d >\"$w/cipher.age\"\n      test \"$(sha256sum \"$w/cipher.age\" | cut -d'\"'\"' '\"'\"' -f1)\" = \"${M136_CIPHERTEXT_SHA256:?}\"\n      timeout 30s age -d -i \"$id\" -o \"$w/decrypted\" \"$w/cipher.age\" 2>/dev/null || { echo '\"'\"'M136 AGE READER BLOCKED: authenticated decrypt failed'\"'\"'; exit 1; }\n      cmp -s \"$w/expected\" \"$w/decrypted\" || { echo '\"'\"'M136 AGE READER BLOCKED: sample mismatch'\"'\"'; exit 1; }\n      printf '\"'\"'M136 AGE INDEPENDENT READER PASS recipient=%s plaintext=%s ciphertext=%s byte-identical\\n'\"'\"' \"$fingerprint\" \"$expected\" \"$M136_CIPHERTEXT_SHA256\"\n    else\n      echo '\"'\"'M136 AGE READER WAITING: benign ciphertext and Owner independent secret file'\"'\"'\n    fi\n    ;;\n  *) echo '\"'\"'M136 ROLE MISSING'\"'\"'; exit 1 ;;\nesac\n# Target-only certificate handshake (no DB account or authentication). Internal and approved external are distinct.\nif [ -n \"${M136_PREP_TLS_HOST-}\" ] && [ -n \"${M136_PREP_TLS_PORT-}\" ]; then\n  if timeout 10s openssl s_client -starttls postgres -connect \"${M136_PREP_TLS_HOST}:${M136_PREP_TLS_PORT}\" -servername \"$M136_PREP_TLS_HOST\" -verify_hostname \"$M136_PREP_TLS_HOST\" -verify_return_error -CAfile /etc/ssl/certs/ca-certificates.crt </dev/null >\"$w/tls\" 2>&1 &&\n     grep -q '\"'\"'Verify return code: 0 (ok)'\"'\"' \"$w/tls\"; then\n    echo '\"'\"'M136 ISOLATED TARGET TLS certificate+hostname PASS'\"'\"'\n  else\n    echo '\"'\"'M136 ISOLATED TARGET TLS internal not proven; no downgrade or authentication attempted'\"'\"'\n  fi\nfi\nrm -rf \"$w\"; trap - EXIT\nexec sleep infinity\n'"
+  envVars:
+  - key: M136_ROLE
+    value: reader
+  - key: M136_PREP_TLS_HOST
+    fromDatabase:
+      name: manna136-sg-legacy
+      property: host
+  - key: M136_PREP_TLS_PORT
+    fromDatabase:
+      name: manna136-sg-legacy
+      property: port
+- type: worker
+  name: manna136-sg-image-verifier
+  runtime: image
+  region: singapore
+  plan: 1c-2g
+  numInstances: 1
+  autoDeployTrigger: 'off'
+  image:
+    url: ghcr.io/mpb-ui/manna-pos-136-2b170676cffe@sha256:d92f64c54d6f445ed545b7db6d9f06960a77a2b3961b3654902a957b5076b1c3
+  dockerCommand: node -e 'const fs=require('"'"'node:fs'"'"'),crypto=require('"'"'node:crypto'"'"');if(process.env.DATABASE_URL||process.env.MANNA_BACKUP_V2_SOURCE_URL)process.exit(17);const h=crypto.createHash('"'"'sha256'"'"').update(fs.readFileSync('"'"'package-lock.json'"'"')).digest('"'"'hex'"'"');if(h!=='"'"'604b9b56772e21a8876b410adf5910e40acf2ce946f009bf274f8f6671efca56'"'"')process.exit(18);console.log('"'"'M136 SG CANDIDATE IDENTITY '"'"'+h);setInterval(()=>{},3600000)'
+databases:
+- name: manna136-sg-legacy
+  databaseName: manna136_sg_legacy
+  user: manna136_sg_legacy_admin
+  plan: 1c-4g
+  region: singapore
+  postgresMajorVersion: '18'
+  diskSizeGB: 5
+  storageAutoscalingEnabled: false
+  ipAllowList: []
+- name: manna136-sg-v2
+  databaseName: manna136_sg_v2
+  user: manna136_sg_v2_admin
+  plan: 1c-4g
+  region: singapore
+  postgresMajorVersion: '18'
+  diskSizeGB: 5
+  storageAutoscalingEnabled: false
+  ipAllowList: []
